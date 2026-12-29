@@ -132,6 +132,8 @@ static void run(char *line) {
     cycle.slow = hw::slowUsed() - host::memoryUsed(); cycle.fast = hw::fastFree(); say("OK");
   }
   else if (sscanf(line, "bench3d %d %d %d", &x, &y, &f) >= 1) { char s[300]; engine::bench(x, s, sizeof s, y, f > 1 ? f : 1); say("%s", s); holdPicture = true; }
+  else if (!strcmp(line, "m4")) say(hw::secondCoreStarts() ? "The second processor starts by itself. 'm4 off' stops that for good." : "The second processor stays off.");
+  else if (!strcmp(line, "m4 off")) { say("OK"); hw::sleep(100); hw::keepSecondCoreOff(); }
   else if (!strcmp(line, "memtest")) testMemory();
   else if (!strcmp(line, "state")) say("%s %s", shell::appId(), shell::hasFailed() ? "failed" : "running");
   else if (!strcmp(line, "crash")) { say("OK"); hw::sleep(50); ((void (*)())0xDEAD0001)(); }   // to test the restart after a crash

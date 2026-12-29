@@ -52,6 +52,12 @@ size_t programSize();
 bool runWithStack(void (*task)(), size_t stackSize);
 bool inTask();             // true inside that task
 
+// The chip has a second processor, the M4. Aordos does not use it. But a setting in the chip can make it start by
+// itself, and then it takes whatever lies at 768 KB of the program memory for its own program. Aordos is larger
+// than that, so the M4 would run random bytes. Switching the setting off is permanent, and restarts the GIGA.
+bool secondCoreStarts();
+void keepSecondCoreOff();
+
 // The stack Aordos itself runs on
 void startMain(void (*task)());
 size_t mainStackSize();

@@ -71,12 +71,14 @@ void BasePart::entered() {
   if (body < 0) { world.message("There is no room for more parts"); return; }
   world.scene[body].owner = this;
   show(); world.scene.place(body, cf); world.physics.added(body);
+  world.jointsChanged = true;
   if (Humanoid *h = humanOf(*this)) world.scene[body].group = h->walker.group;
 }
 void BasePart::left() {
   if (body < 0) return;
   follow();
   world.physics.removed(body); world.scene.remove(body); body = -1;
+  world.findJointsNow();
 }
 
 // ==== Models ====
@@ -113,12 +115,12 @@ CLASS(WeldConstraintClass, "WeldConstraint", ObjectClass, NEW, CONSTRAINT_MEMBER
 void JointInstance::refresh() {
   BasePart *a = (BasePart *)world.find(part0), *b = (BasePart *)world.find(part1);
   joint.a = a ? a->body : -1; joint.b = b ? b->body : -1; joint.on = enabled; joint.transform = transform;
-  if (&cls == &WeldConstraintClass) { if (a && b) { joint.c0 = inverse(a->cf) * b->cf; joint.c1 = IDENTITY; } }   // keeps them as they are now
+  if (&cls == &WeldConstraintClass) { if (a && b && !measured) { joint.c0 = inverse(a->cf) * b->cf; joint.c1 = IDENTITY; measured = true; } }   // keeps them as they were when they were joined
   else { joint.c0 = c0; joint.c1 = c1; }
 }
-void JointInstance::changed(const Member &m) { if (&m == &MOTOR_MEMBERS[0]) joint.transform = transform; else refresh(); }
-void JointInstance::entered() { refresh(); world.physics.joints.add(&joint); }
-void JointInstance::left() { int i = world.physics.joints.find(&joint); if (i >= 0) world.physics.joints.removeAt(i); }
+void JointInstance::changed(const Member &m) { if (&m == &MOTOR_MEMBERS[0]) joint.transform = transform; else { measured = false; world.jointsChanged = true; } }
+void JointInstance::entered() { joint.a = joint.b = -1; world.physics.joints.add(&joint); world.joints.add(this); world.jointsChanged = true; }
+void JointInstance::left() { int i = world.physics.joints.find(&joint); if (i >= 0) world.physics.joints.removeAt(i); i = world.joints.find(this); if (i >= 0) world.joints.removeAt(i); }
 
 // ==== Humanoid ====
 static Humanoid &human(Object &o) { return (Humanoid &)o; }

@@ -190,6 +190,20 @@ size_t programSize() {
   return (uint32_t)&__etext - 0x08040000 + ((uint32_t)&__data_end__ - (uint32_t)&__data_start__);
 }
 
+// ---- The second processor ----
+bool secondCoreStarts() { return FLASH->OPTSR_CUR & FLASH_OPTSR_BCM4; }
+void keepSecondCoreOff() {   // the same steps as cm4_kick() in Arduino's RPC library
+  FLASH_OBProgramInitTypeDef o;
+  o.Banks = FLASH_BANK_1;
+  HAL_FLASHEx_OBGetConfig(&o);
+  if (!(o.USERConfig & FLASH_OPTSR_BCM4)) return;
+  o.OptionType = OPTIONBYTE_USER; o.USERType = OB_USER_BCM4; o.USERConfig = 0;
+  if (HAL_FLASH_OB_Unlock() != HAL_OK || HAL_FLASH_Unlock() != HAL_OK) return;
+  bool done = HAL_FLASHEx_OBProgram(&o) == HAL_OK && HAL_FLASH_OB_Launch() == HAL_OK;
+  HAL_FLASH_OB_Lock(); HAL_FLASH_Lock();
+  if (done) NVIC_SystemReset();
+}
+
 // ---- Tasks ----
 static osThreadId_t taskThread = nullptr;
 bool runWithStack(void (*task)(), size_t stackSize) {
@@ -231,6 +245,11 @@ size_t mainStackPeak() {
 
 // ---- USB ----
 int usbRead() { return Serial.available() ? Serial.read() : -1; }
-void usbWrite(const void *data, size_t size) { Serial.write((const uint8_t *)data, size); }
+void usbWrite(const void *data, size_t size) {
+  // USB sends packets of 64 bytes, and the PC only passes a message on after a shorter one. So when the size is
+  // a multiple of 64, the last byte goes in a packet of its own. Without this, answers got stuck now and then.
+  const uint8_t *d = (const uint8_t *)data;
+  if (size && size % 64 == 0) { Serial.write(d, size - 1); Serial.write(d + size - 1, 1); } else Serial.write(d, size);
+}
 
 }

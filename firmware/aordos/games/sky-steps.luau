@@ -143,14 +143,15 @@ end
 coin(Vector3.new(0, 24, -161))
 checkpoint(4, Vector3.new(0, 21.5, -188))
 
--- Stage 4: spinning bars
+-- Stage 4: spinning arms. Wait until one has passed, then run, or jump over it
 local bridge = part("Bridge", Vector3.new(9, 1, 46), Vector3.new(0, 21.5, -216), SAND)
 local bars = {}
 for i = 1, 3 do
-	local bar = part("Bar", Vector3.new(14, 1, 1), Vector3.new(0, 23.2, -200 - (i - 1) * 14), LAVA)
+	local middle = Vector3.new(0, 23.2, -201 - (i - 1) * 15)
+	local bar = part("Bar", Vector3.new(6, 1, 1), middle, LAVA)
 	deadly(bar)
-	part("Post", Vector3.new(1.4, 3, 1.4), bar.Position - Vector3.new(0, 0.3, 0), STONE)
-	table.insert(bars, bar)
+	part("Post", Vector3.new(1.4, 3, 1.4), middle - Vector3.new(0, 0.3, 0), STONE)
+	table.insert(bars, { part = bar, middle = middle, speed = (1.3 + i * 0.3) * (if i % 2 == 0 then -1 else 1) })
 end
 checkpoint(5, Vector3.new(0, 21.5, -244))
 local flag = part("Flagpole", Vector3.new(0.6, 14, 0.6), Vector3.new(3.5, 29, -247), STONE)
@@ -169,8 +170,8 @@ end
 
 RunService.Heartbeat:Connect(function(dt)
 	local t = time()
-	for i, bar in bars do
-		bar.CFrame = CFrame.new(bar.Position) * CFrame.Angles(0, t * (1.3 + i * 0.35) * (if i % 2 == 0 then -1 else 1), 0)
+	for _, bar in bars do
+		bar.part.CFrame = CFrame.new(bar.middle) * CFrame.Angles(0, t * bar.speed, 0) * CFrame.new(3.2, 0, 0)
 	end
 	for _, c in coins do
 		if c.Parent then c.CFrame = CFrame.new(c.Position) * CFrame.Angles(0, t * 2.5, 0) end

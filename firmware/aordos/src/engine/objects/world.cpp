@@ -56,6 +56,11 @@ World::~World() {
   closing = true;   // no object is asked to clean up after others any more
   for (int i = 0; i < slots.count; i++) if (slots[i].object) { Object *o = slots[i].object; slots[i].object = nullptr; delete o; }
 }
+void World::findJoints() {
+  if (!jointsChanged) return;
+  jointsChanged = false;
+  for (int i = 0; i < joints.count; i++) joints[i]->refresh();
+}
 void World::cleanUp() { while (released.count) { Object *o = released[--released.count]; o->release(); } }
 
 void World::message(const char *format, ...) {

@@ -192,6 +192,17 @@ human:Move(Vector3.new(1, 0, 0))
 task.wait(1)
 local way = root.Position.X - far.X
 check("walks 16 studs a second", way > 14 and way < 17)
+local function bodyTogether()
+	local head, leg = character.Head.Position - root.Position, character["Left Leg"].Position - root.Position
+	return math.abs(head.Y - 1.6) < 0.3 and math.abs(head.X) < 0.5 and leg.Y < -1 and leg.Magnitude < 3
+end
+check("the whole body walks along", bodyTogether())
+if not bodyTogether() then print("   head at", character.Head.Position - root.Position, "leg at", character["Left Leg"].Position - root.Position) end
+local camera = workspace.CurrentCamera
+local away = (camera.CFrame.Position - root.Position).Magnitude
+check("the camera follows from behind", away > 8 and away < 20)
+local seen, inView = camera:WorldToViewportPoint(root.Position)
+check("the character is in the picture", inView and seen.Z > 0)
 if way <= 14 or way >= 17 then print("   walked", way) end
 put(0, 4, 0)
 local highest = 0
@@ -250,6 +261,33 @@ put(0, 4, 0)
 check("not touched yet", touched == 0)
 put(0, 4, 10)
 check("Touched", touched > 0)
+local feet = {}
+local pad = Instance.new("SpawnLocation")
+pad.Enabled = false
+pad.Anchored = true
+pad.Size = Vector3.new(8, 1, 8)
+pad.Position = far + Vector3.new(-15, 0.5, 0)
+pad.Touched:Connect(function(part) feet[part.Name] = true end)
+local left = 0
+pad.TouchEnded:Connect(function() left += 1 end)
+pad.Parent = workspace
+put(-15, 6, 0)
+check("feet touch what they stand on", feet["Left Leg"] and feet["Right Leg"] and not feet.Head)
+check("stands on the pad", near(root.Position.Y, 4))
+put(0, 5, 0)
+check("TouchEnded", left >= 2)
+local box, lid = Instance.new("Part"), Instance.new("Part")
+box.Anchored, lid.Anchored = true, true
+box.Position, lid.Position = far + Vector3.new(0, 20, 0), far + Vector3.new(0, 21, 0)
+local weld = Instance.new("WeldConstraint")
+weld.Part0, weld.Part1 = box, lid
+weld.Parent = box -- before the parts are in the world
+lid.Parent, box.Parent = workspace, workspace
+task.wait(0.1)
+box.CFrame = CFrame.new(far + Vector3.new(5, 20, 0)) * CFrame.Angles(0, 0, math.rad(90))
+task.wait(0.1)
+check("WeldConstraint", nearV(lid.Position, far + Vector3.new(4, 20, 0)))
+if not nearV(lid.Position, far + Vector3.new(4, 20, 0)) then print("   lid at", lid.Position - far) end
 local died = false
 human.Died:Connect(function() died = true end)
 game.Players.RespawnTime = 0.3

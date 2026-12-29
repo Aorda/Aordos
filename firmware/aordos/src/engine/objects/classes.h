@@ -47,6 +47,7 @@ public:
   Link part0, part1; CF c0 = IDENTITY, c1 = IDENTITY, transform = IDENTITY; bool enabled = true;
   Joint joint;
   using Object::Object;
+  bool measured = false;                      // WeldConstraint: knows how the parts lie to each other
   void refresh();                             // looks up the bodies again
 protected:
   void changed(const Member &) override;

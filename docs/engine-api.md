@@ -68,4 +68,4 @@ Measured on the GIGA, 29 December 2026:
 | `CFrame * CFrame.Angles(...)` | 11 |
 
 ## Tests
-`aordos.ps1 test games` runs `tests/games/selftest.luau`, which checks 60 things against Roblox's behaviour, and nine games that misbehave on purpose. Add a check to the self-test for everything new.
+`aordos.ps1 test games` runs `tests/games/selftest.luau`, which checks 67 things against Roblox's behaviour, and nine games that misbehave on purpose. Add a check to the self-test for everything new.

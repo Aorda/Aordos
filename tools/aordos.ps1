@@ -75,9 +75,10 @@ public static class AordosShot { public static int Read(System.IO.Ports.SerialPo
 '@ }
   for ($try = 1; ; $try++) {   # now and then the USB line loses a few bytes of a picture; then ask again
     try {
-      $port.ReadTimeout = 2500; $port.WriteLine('shot'); $w, $h = ($port.ReadLine() -split ' ')[1, 2] | ForEach-Object { [int]$_ }
+      $port.ReadTimeout = 2500; $port.WriteLine('shot'); $head = $port.ReadLine(); if ($head -notmatch '^SHOT (\d+) (\d+)') { throw "Unexpected answer: $head" }
+      $w = [int]$Matches[1]; $h = [int]$Matches[2]
       $px = New-Object int[] ($w * $h); [void][AordosShot]::Read($port, $px); break
-    } catch { if ($try -eq 4) { throw }; Start-Sleep -Milliseconds 300; $port.DiscardInBuffer() }
+    } catch { if ($try -eq 4) { throw }; for ($i = 0; $i -lt 30; $i++) { $port.DiscardInBuffer(); Start-Sleep -Milliseconds 300; if (-not $port.BytesToRead) { break } } }   # wait until the rest of the damaged one has arrived
     finally { $port.ReadTimeout = 12000 }
   }
   $bmp = New-Object Drawing.Bitmap $w, $h; $d = $bmp.LockBits((New-Object Drawing.Rectangle 0, 0, $w, $h), 'WriteOnly', 'Format32bppArgb')

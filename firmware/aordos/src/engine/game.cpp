@@ -181,6 +181,7 @@ void update(float dt) {
   while (leftover >= Physics::STEP) {
     leftover -= Physics::STEP;
     humans([](Humanoid &h) { h.before(); });
+    w.findJoints();
     w.physics.step();
     for (int i = 0; i < w.physics.walkers.count; i++) if (w.physics.walkers[i]->body >= 0) ((BasePart *)w.scene[w.physics.walkers[i]->body].owner)->follow();
     for (int i = 0; i < w.physics.joints.count; i++) { Joint &j = *w.physics.joints[i]; if (j.on && j.b >= 0 && w.scene[j.b].used) ((BasePart *)w.scene[j.b].owner)->follow(); }
@@ -191,6 +192,7 @@ void update(float dt) {
   s.wake(w.time); fire(R_Heartbeat, &delta, 1); fire(R_PostSimulation, &delta, 1);
   w.players->step(dt); s.flush();
   humans([&](Humanoid &h) { h.animate(dt); });
+  w.findJoints();
   w.physics.drawBetween(leftover / Physics::STEP);
   follow(dt);
   s.renderStep(dt); fire(R_PreRender, &delta, 1); fire(R_RenderStepped, &delta, 1);
