@@ -1,5 +1,5 @@
 # Roblox on Aordos: options and plan
-Written 29 December 2026. Numbers marked *estimate* have not been measured on real hardware.
+Written 29 December 2026. Numbers marked *estimate* have not been measured on real hardware. Frame rates were measured on the real GIGA the same day.
 
 ## Goal
 Be the first to get Roblox running on an Arduino, and build Aordos from day one so this stays possible.
@@ -8,7 +8,7 @@ Be the first to get Roblox running on an Arduino, and build Aordos from day one 
 
 | | What runs | Where | Verdict |
 |---|---|---|---|
-| A | Tesvi's own Roblox games, on an engine we write | GIGA, natively | **Main goal.** Core parts tested in an emulator |
+| A | Tesvi's own Roblox games, on an engine we write | GIGA, natively | **Main goal.** Test engine runs on the real board |
 | B | Aordos joins a live Roblox server of our own game | GIGA + a small relay | **Second goal.** Allowed by Roblox's normal tools |
 | C | The real Roblox app | Arduino UNO Q (runs Linux) | **Later experiment.** Possible on paper, account risk |
 
@@ -40,7 +40,20 @@ In an emulator of the GIGA's processor type (Cortex-M7), with the official Luau 
 | 300-part scene, 400x240 | 2.5 million instructions per frame |
 | 1000-part scene, 400x240 | 6.2 million instructions per frame |
 
-The GIGA runs at 480 MHz. If real memory delays cut it to a third of its ideal speed, that is about 60 fps for 300 parts and 25 fps for 1000 (*estimate*). This leaves out scaling the picture to the full screen, sound, physics and networking. The emulator counts instructions; it does not model memory speed. **Repeat the test on the real board before relying on it.**
+### Measured on the real GIGA, 29 December 2026
+`prototypes/giga-engine-test` on the GIGA R1 with the Display Shield, board package 4.6.0. Four rounds of 150 frames each; the numbers repeated within 0.1 fps.
+
+| Scene | Frames per second | Script | 3D | To screen, including the wait | Script + 3D alone | Luau memory, peak |
+|---|---|---|---|---|---|---|
+| 100 parts | **25.5** | 0.7 ms | 3.7 ms | 34.8 ms | 4.4 ms (228 fps) | 104 KB |
+| 300 parts | **25.5** | 0.7 ms | 6.7 ms | 31.9 ms | 7.4 ms (135 fps) | 120 KB |
+| 1000 parts | **25.4** | 0.7 ms | 18.6 ms | 20.0 ms | 19.3 ms (52 fps) | 134 KB |
+
+- **The engine is about twice as fast as we estimated** (60 fps for 300 parts, 25 for 1000).
+- **The screen step is the limit.** Arduino's display settings refresh the screen 50.9 times a second (worked out from the library's timing values), and each picture waits for a refresh. All three scenes miss the first refresh and take the second: 2 x 19.6 ms = 25.5 fps.
+- Doubling the picture and copying it to the screen memory therefore takes roughly 15-20 ms (*worked out from the table, not measured separately*).
+- To reach 50.9 fps, script, 3D and copy together must fit in 19.6 ms. For 300 parts the copy must drop to about 12 ms. For 1000 parts it must run in the background, for example with the chip's DMA2D copy unit, and even then it is tight.
+- Not included: sound, physics, networking.
 
 For comparison, Quake already runs at 27 fps on an Arduino Nano Matter, a slower board with 256 KB of RAM.
 
@@ -100,7 +113,7 @@ These are cheap today and expensive to change later.
 Each stage ends with something that can be shown.
 
 1. **Board alive.** Screen, touch and one key working on the real GIGA. Choose the board package, and check that fast internal RAM of the size above is really available. *Done when a moving picture runs without flicker.*
-2. **Real speed test.** Upload `prototypes/giga-engine-test`. *Done when we have true frame rates. This decides how far option A can go.*
+2. **Real speed test.** Upload `prototypes/giga-engine-test`. *Done when we have true frame rates. This decides how far option A can go.* **Done 29 December 2026:** 25.5 fps with up to 1000 parts, limited by the copy to the screen, not by the engine.
 3. **Aordos core.** PC simulator, launcher, Pong and Feed Okan in C++, same code on both. *Done when you can open, close and switch between both apps on the GIGA without a restart or lost memory.*
 4. **3D engine.** The Roblox app: Luau, parts, camera, character movement, box collisions, sound. *Done when a small obstacle course written in Luau is playable on Aordos.*
 5. **First games.** A classic Roblox level first (Sword Fight in the Dark, then Crossroads; MIT licensed), then one simple Tesvi game, both through the PC tool. *This is the first public claim: a Roblox game running natively on an Arduino.*

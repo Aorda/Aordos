@@ -1,5 +1,5 @@
 # Engine speed test for the real GIGA
-Runs `scene.luau` with 100, 300 and 1000 parts, draws it on the Display Shield and prints the real frame times. **It builds, and its parts were checked in an emulator, but it has not run on a physical board yet.**
+Runs `scene.luau` with 100, 300 and 1000 parts, draws it on the Display Shield and prints the real frame times. **It ran on the real GIGA on 29 December 2026.** Results are in `docs/roblox-plan.md`.
 
 1. Copy `libraries/Luau` into your Arduino libraries folder, or pass `--libraries <Aordos folder>/libraries` to arduino-cli.
 2. Open `giga_engine_test`, choose the Arduino GIGA R1 (main core) and upload.

@@ -15,17 +15,18 @@ A handheld computer that Arda is building, running his own "OS" on an Arduino. I
 This project was planned in another chat. This file and those two hold everything decided there.
 
 ## Status (29 Dec 2026, evening)
-- The GIGA has arrived and is connected over USB-C. It first showed no lights because the wrong port was used. Windows now sees it on COM4, so the cable carries data.
-- Arduino CLI was not found on the PC. No board package yet.
+- The GIGA has arrived and is connected over USB-C. It first showed no lights because the wrong port was used. It is detected and uploads work. Its port was COM3 while a program runs, COM4 in upload mode.
+- Arduino CLI 1.6.1 and board package `arduino:mbed_giga` 4.6.0 are installed, with the USB drivers.
 - No Aordos code exists yet. `firmware/` and `simulator/` are empty.
-- `prototypes/giga-engine-test` builds for the GIGA but has never run on a real board.
+- `prototypes/blink` runs on the real board (checked over USB).
+- `prototypes/giga-engine-test` runs on the real board: 25.5 fps with 100, 300 and 1000 parts. The copy to the screen is the limit, not the engine. Details in `docs/roblox-plan.md`.
 - BerryBase parts are due 29-31 Dec, the printed case 4-8 Jan. Nothing is wired yet.
 
 ## First session, in order
-1. Get the board powered and detected.
-2. `git init`, first commit.
-3. Install the board package, then build and upload a blink sketch.
-4. Upload `prototypes/giga-engine-test`. Save the printed numbers in `docs/roblox-plan.md`, replacing the estimates.
+1. Done: get the board powered and detected.
+2. Done: `git init`, first commit.
+3. Done: install the board package, then build and upload a blink sketch.
+4. Done: upload `prototypes/giga-engine-test` and save the numbers in `docs/roblox-plan.md`.
 5. A test that shows touch points and a USB mouse on the screen.
 6. Then stage 3: the C++ core and the PC simulator.
 
@@ -49,7 +50,7 @@ arduino-cli monitor -p COMx --config baudrate=115200
 - `--run-post-install` installs the USB drivers. Windows may ask Arda for permission.
 - Only one program can use the serial port. Close monitors before uploading.
 - The COM number can change after a double reset. Run `board list` again.
-- **Board package:** Arduino's Mbed package for the GIGA reached end of life in July 2026. The newer Zephyr package is stable, but its display support looked incomplete when last checked. Use the Mbed package, note its version here, and do not upgrade it without a reason.
+- **Board package:** Arduino's Mbed package for the GIGA reached end of life in July 2026. The newer Zephyr package is stable, but its display support looked incomplete when last checked. Use the Mbed package, installed version **4.6.0**, and do not upgrade it without a reason.
 
 ## Working rules
 - Arda has made Roblox games since 2011 and knows Luau very well. He last used Arduino in high school. Explain hardware steps plainly, one at a time, and say what he should see.
