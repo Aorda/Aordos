@@ -18,7 +18,6 @@ This project was planned in another chat. This file and those two hold everythin
 ## Status (29 Dec 2026, evening)
 - The GIGA has arrived and is connected over USB-C. It first showed no lights because the wrong port was used. It is detected and uploads work. Its port was COM3 while a program runs, COM4 in upload mode.
 - Arduino CLI 1.6.1 and board package `arduino:mbed_giga` 4.6.0 are installed, with the USB drivers.
-- No Aordos code exists yet. `firmware/` and `simulator/` are empty.
 - `prototypes/blink` runs on the real board (checked over USB).
 - `prototypes/giga-engine-test` runs on the real board: 25.5 fps with 100, 300 and 1000 parts. Arda confirmed the picture is upright (USB ports on the left) and smooth. The copy to the screen is the limit, not the engine. Details in `docs/roblox-plan.md`.
 - `prototypes/touch-test` runs on the real board: touch works. Five targets were hit within 26 pixels, and three fingers at once were recorded. Four and five fingers and the outer edges are not tested yet.
@@ -31,7 +30,7 @@ This project was planned in another chat. This file and those two hold everythin
 3. Done: install the board package, then build and upload a blink sketch.
 4. Done: upload `prototypes/giga-engine-test` and save the numbers in `docs/roblox-plan.md`.
 5. Done: a test that shows touch points on the screen.
-6. Then stage 3: the C++ core and the PC simulator.
+6. Then stage 3: the C++ core and the first Luau apps.
 
 ## Board shows no life
 - With working power, the power light is lit. It is marked ON, next to the USB-C port. The Display Shield mounts on the underside of the GIGA, so it does not cover the lights.
@@ -69,7 +68,7 @@ arduino-cli monitor -p COMx --config baudrate=115200
 - A script error or a script that hangs returns to the launcher; it must not crash the device.
 - The launcher is built into the firmware, so Aordos starts without an SD card. Other apps are files on the card.
 - **Every app has the same interface:** start, update, draw, input, stop. On stop it gives back all memory.
-- **Three layers:** hardware (only place that includes Arduino headers), core with the 3D engine, apps. The same core and apps must also run on a PC.
+- **Three layers:** hardware (only place that includes Arduino headers), core with the 3D engine, apps. There is no PC simulator (dropped by Arda, 29 December 2026): everything is built and tested on the GIGA, with screenshots and taps over USB.
 - 3D is drawn at 400x240 and doubled to 800x480. Text and menus are drawn at full size.
 - **Scripts are compiled on the GIGA** (decided by Arda, 29 December 2026). Apps and games are stored as Luau source text, never as bytecode files: Luau does not check bytecode for damage. Give the compiler about 1 MB of slow memory as its stack, see `prototypes/compiler-test`.
 - Games, levels, pictures and sounds live on the microSD card.
