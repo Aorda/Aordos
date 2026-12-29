@@ -67,14 +67,19 @@ function Open-Giga {
 }
 function Read-Bytes([int]$n) { $b = New-Object byte[] $n; $k = 0; while ($k -lt $n) { $k += $port.Read($b, $k, $n - $k) }; , $b }
 function Save-Shot([string]$file) {
-  $port.WriteLine('shot'); $w, $h = ($port.ReadLine() -split ' ')[1, 2] | ForEach-Object { [int]$_ }
   Add-Type -AssemblyName System.Drawing
   if (-not ('AordosShot' -as [type])) { Add-Type -TypeDefinition @'
 public static class AordosShot { public static int Read(System.IO.Ports.SerialPort s, int[] px) { int k = 0; var b = new byte[4];
   while (k < px.Length) { int n = 0; while (n < 4) n += s.Read(b, n, 4 - n); int run = b[0] | b[1] << 8, c = b[2] | b[3] << 8;
     int r = c >> 11, g = c >> 5 & 63, l = c & 31, v = unchecked((int)0xFF000000) | (r * 255 / 31) << 16 | (g * 255 / 63) << 8 | l * 255 / 31; while (run-- > 0) px[k++] = v; } return k; } }
 '@ }
-  $px = New-Object int[] ($w * $h); [void][AordosShot]::Read($port, $px)
+  for ($try = 1; ; $try++) {   # now and then the USB line loses a few bytes of a picture; then ask again
+    try {
+      $port.ReadTimeout = 2500; $port.WriteLine('shot'); $w, $h = ($port.ReadLine() -split ' ')[1, 2] | ForEach-Object { [int]$_ }
+      $px = New-Object int[] ($w * $h); [void][AordosShot]::Read($port, $px); break
+    } catch { if ($try -eq 4) { throw }; Start-Sleep -Milliseconds 300; $port.DiscardInBuffer() }
+    finally { $port.ReadTimeout = 12000 }
+  }
   $bmp = New-Object Drawing.Bitmap $w, $h; $d = $bmp.LockBits((New-Object Drawing.Rectangle 0, 0, $w, $h), 'WriteOnly', 'Format32bppArgb')
   [Runtime.InteropServices.Marshal]::Copy($px, 0, $d.Scan0, $px.Length); $bmp.UnlockBits($d)
   $full = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($file); $bmp.Save($full, [Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose(); "Saved $full"
