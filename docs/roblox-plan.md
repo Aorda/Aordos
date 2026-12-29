@@ -91,9 +91,9 @@ The UNO Q could later sit next to the GIGA and send it pictures over USB, using 
 ## Decisions to make now
 These are cheap today and expensive to change later.
 
-1. **Aordos and its own apps are written in C++.** Launcher, home screen, Pong, Feed Okan, music and so on. Luau is used only inside the Roblox app: the engine is C++, the games it runs are Luau. This replaces the earlier idea of writing apps in Lua.
-2. **Every app follows one interface:** start, update, draw, input, stop. The launcher treats the Roblox app like any other. Apps free everything they used when they stop, so the Roblox app can have the memory to itself. Inside the Roblox app, the Luau commands copy Roblox's names and behaviour.
-3. **Three layers, kept apart:** hardware layer (screen, touch, keys, sound, storage, network), core (app switching, memory, 2D drawing, input, sound, files), apps. The Luau engine belongs to the Roblox app, not the core. Only the hardware layer may include Arduino headers.
+1. **The core is C++, all apps are Luau.** Launcher, home screen, Pong, Feed Okan, music and the Roblox app's own menus are Luau. The core and the 3D engine are C++. Rule: C++ does anything that touches many pixels or runs thousands of times per frame, Luau decides what happens. Decided by Arda on 29 December 2026; it replaces the earlier plan of writing apps in C++. In the test on the real board the script took 0.7 ms per frame and the 3D up to 18.6 ms.
+2. **Every app follows one interface:** start, update, draw, input, stop. The launcher treats the Roblox app like any other. Apps free everything they used when they stop, so the Roblox app can have the memory to itself. App commands borrow Roblox's style where it fits (`:Connect`, `task.wait`). Roblox games get Roblox's own names and behaviour, in a separate Luau space that cannot touch Aordos.
+3. **Three layers, kept apart:** hardware layer (screen, touch, keys, sound, storage, network), core (app switching, memory, 2D drawing, input, sound, files, running Luau, the 3D engine), apps. Only the hardware layer may include Arduino headers.
 4. **The same core runs on a PC.** Build the simulator first; add a memory limit to it that matches the GIGA.
 5. **3D is drawn at 400x240 and doubled to 800x480.** Text and menus are drawn at full size on top.
 6. **A game world is a list of objects plus updates.** Local scripts (A), the live relay (B) and later features all feed the same list. Video (D) is a separate full-screen mode.
@@ -106,7 +106,7 @@ These are cheap today and expensive to change later.
 | 3D picture, 400x240 | second fast bank (M4 core unused) | 188 KB |
 | Depth buffer, 400x240 | main fast RAM | 188 KB |
 | Two full-screen pictures, 800x480 | SDRAM | 1.5 MB |
-| Luau, only while the Roblox app is open | SDRAM | 2 MB |
+| Luau, for the open app and a Roblox game | SDRAM | 2 MB |
 | World objects, meshes, sounds | SDRAM | 3 MB |
 | Network, files, spare | SDRAM | 1.5 MB |
 
@@ -115,8 +115,8 @@ Each stage ends with something that can be shown.
 
 1. **Board alive.** Screen, touch and one key working on the real GIGA. Choose the board package, and check that fast internal RAM of the size above is really available. *Done when a moving picture runs without flicker.* **Partly done 29 December 2026:** the moving picture runs smoothly and the fast memory is available. Touch works too. A key is still to test.
 2. **Real speed test.** Upload `prototypes/giga-engine-test`. *Done when we have true frame rates. This decides how far option A can go.* **Done 29 December 2026:** 25.5 fps with up to 1000 parts, limited by the copy to the screen, not by the engine.
-3. **Aordos core.** PC simulator, launcher, Pong and Feed Okan in C++, same code on both. *Done when you can open, close and switch between both apps on the GIGA without a restart or lost memory.*
-4. **3D engine.** The Roblox app: Luau, parts, camera, character movement, box collisions, sound. *Done when a small obstacle course written in Luau is playable on Aordos.*
+3. **Aordos core.** PC simulator, the core in C++, then launcher, Pong and Feed Okan in Luau, same code on both. *Done when you can open, close and switch between both apps on the GIGA without a restart or lost memory.*
+4. **3D engine.** The Roblox app: Roblox's API, parts, camera, character movement, box collisions, sound. *Done when a small obstacle course written in Luau is playable on Aordos.*
 5. **First games.** A classic Roblox level first (Sword Fight in the Dark, then Crossroads; MIT licensed), then one simple Tesvi game, both through the PC tool. *This is the first public claim: a Roblox game running natively on an Arduino.*
 6. **Live link.** Option B in a test place. *Second claim: an Arduino playing in a live Roblox server.*
 7. **UNO Q experiment.** Only after asking Roblox. *Third claim: the real app on an Arduino.*

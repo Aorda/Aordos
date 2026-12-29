@@ -61,9 +61,13 @@ arduino-cli monitor -p COMx --config baudrate=115200
 - Commit after every working step.
 
 ## Software design
-- **Aordos and its own apps are C++.** Launcher, home screen, Pong, Feed Okan, music. Luau is used only inside the Roblox app: its engine is C++, the games it runs are Luau.
+- **The core is C++, all apps are Luau** (decided by Arda, 29 December 2026). Launcher, home screen, Pong, Feed Okan, music and the Roblox app's menus are Luau. The core, the 3D engine and the hardware layer are C++.
+- **What goes where:** C++ does anything that touches many pixels or runs thousands of times per frame. Luau decides what happens.
+- Roblox games are Luau too. Each runs in its own separate Luau space, with Roblox's API, and cannot touch Aordos.
+- A script error or a script that hangs returns to the launcher; it must not crash the device.
+- The launcher is built into the firmware, so Aordos starts without an SD card. Other apps are files on the card.
 - **Every app has the same interface:** start, update, draw, input, stop. On stop it gives back all memory.
-- **Three layers:** hardware (only place that includes Arduino headers), core, apps. The same core and apps must also build on a PC.
+- **Three layers:** hardware (only place that includes Arduino headers), core with the 3D engine, apps. The same core and apps must also run on a PC.
 - 3D is drawn at 400x240 and doubled to 800x480. Text and menus are drawn at full size.
 - Scripts are compiled on the PC. Games, levels, pictures and sounds live on the microSD card.
 - `libraries/Luau` is Roblox's Luau, slimmed for the GIGA. Rebuild it with its `build-luau.sh`.
