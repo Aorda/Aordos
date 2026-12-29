@@ -20,6 +20,7 @@ This project was planned in another chat. This file and those two hold everythin
 - No Aordos code exists yet. `firmware/` and `simulator/` are empty.
 - `prototypes/blink` runs on the real board (checked over USB).
 - `prototypes/giga-engine-test` runs on the real board: 25.5 fps with 100, 300 and 1000 parts. Arda confirmed the picture is upright (USB ports on the left) and smooth. The copy to the screen is the limit, not the engine. Details in `docs/roblox-plan.md`.
+- `prototypes/touch-test` runs on the real board: touch works. Five targets were hit within 26 pixels, and three fingers at once were recorded. Four and five fingers and the outer edges are not tested yet.
 - BerryBase parts are due 29-31 Dec, the printed case 4-8 Jan. Nothing is wired yet.
 
 ## First session, in order
@@ -27,7 +28,7 @@ This project was planned in another chat. This file and those two hold everythin
 2. Done: `git init`, first commit.
 3. Done: install the board package, then build and upload a blink sketch.
 4. Done: upload `prototypes/giga-engine-test` and save the numbers in `docs/roblox-plan.md`.
-5. A test that shows touch points and a USB mouse on the screen.
+5. A test that shows touch points and a USB mouse on the screen. Touch is done, the mouse is not.
 6. Then stage 3: the C++ core and the PC simulator.
 
 ## Board shows no life
@@ -75,7 +76,7 @@ All sources become the same kind of event in one queue (key down, key up, pointe
 | Source | Connection | Notes |
 |---|---|---|
 | M5Stack keyboard | I2C + INT pin | Reports press and release. Main input |
-| Touchscreen | built into the shield | Up to 5 fingers. Library `Arduino_GigaDisplayTouch`. Some shields have a different touch setup that the library handles badly, so test early |
+| Touchscreen | built into the shield | Tested, works. Chip GT911 at 0x5D on `Wire1`. Lying down with the USB ports on the left: x = touch y, y = 479 - touch x. Use the library `Arduino_GigaDisplayTouch` 1.1.2 only to start the chip and read the fingers directly, as `prototypes/touch-test` does: the library reports "no fingers" and "nothing new" as the same thing, and has room for 5 fingers while this chip is set up for 10 |
 | USB mouse | GIGA USB-A port | Later. Set PA_15 HIGH to power the port. `USBHostGiga` is still alpha; `Arduino_USBHostMbed5` is the other library |
 
 ## Hardware

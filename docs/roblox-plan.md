@@ -113,7 +113,7 @@ These are cheap today and expensive to change later.
 ## Stages
 Each stage ends with something that can be shown.
 
-1. **Board alive.** Screen, touch and one key working on the real GIGA. Choose the board package, and check that fast internal RAM of the size above is really available. *Done when a moving picture runs without flicker.* **Partly done 29 December 2026:** the moving picture runs smoothly and the fast memory is available. Touch and a key are still to test.
+1. **Board alive.** Screen, touch and one key working on the real GIGA. Choose the board package, and check that fast internal RAM of the size above is really available. *Done when a moving picture runs without flicker.* **Partly done 29 December 2026:** the moving picture runs smoothly and the fast memory is available. Touch works too. A key is still to test.
 2. **Real speed test.** Upload `prototypes/giga-engine-test`. *Done when we have true frame rates. This decides how far option A can go.* **Done 29 December 2026:** 25.5 fps with up to 1000 parts, limited by the copy to the screen, not by the engine.
 3. **Aordos core.** PC simulator, launcher, Pong and Feed Okan in C++, same code on both. *Done when you can open, close and switch between both apps on the GIGA without a restart or lost memory.*
 4. **3D engine.** The Roblox app: Luau, parts, camera, character movement, box collisions, sound. *Done when a small obstacle course written in Luau is playable on Aordos.*
