@@ -65,15 +65,63 @@ void begin() {
   readNote();
   Serial.begin(115200);
   display.begin();   // also starts the slow memory, right behind the two screen pictures
+  __HAL_RCC_DMA2D_CLK_ENABLE(); __HAL_RCC_D2SRAM1_CLK_ENABLE(); __HAL_RCC_D2SRAM2_CLK_ENABLE();
   touchStart.begin();
+  Wire1.setClock(400000);   // the library sets this too early, so it would stay at 100000
   for (uint8_t a : { 0x5D, 0x14 }) {
     Wire1.beginTransmission(a);
     if (!touchAddress && Wire1.endTransmission() == 0) touchAddress = a;
   }
 }
-uint16_t *frame() { return (uint16_t *)dsi_getCurrentFrameBuffer(); }
+static bool swapping = false;       // a finished picture is waiting for the next refresh
+static uint32_t lastSwap = 0;       // when the last one appeared
+static int pace = 1;
+static void waitForSwap() {
+  if (!swapping) return;
+  while (LTDC->SRCR & LTDC_SRCR_VBR) {}
+  lastSwap = ::micros(); swapping = false;
+}
+uint16_t *frame() { waitForSwap(); return (uint16_t *)dsi_getCurrentFrameBuffer(); }
 const uint16_t *shown() { return (const uint16_t *)dsi_getActiveFrameBuffer(); }
-void show() { SCB_CleanDCache(); dsi_drawCurrentFrameBuffer(); }
+void setPace(int refreshes) { pace = refreshes; }
+void show() {
+  waitForSwap();
+  SCB_CleanDCache();
+  // With a slower pace, let the earlier refreshes pass first
+  while (pace > 1 && ::micros() - lastSwap < (pace - 1) * REFRESH_US + 1000) {}
+  dsi_drawCurrentFrameBuffer(false);
+  LTDC->SRCR = LTDC_SRCR_VBR;
+  swapping = true;
+}
+
+// ---- 3D picture (measured in prototypes/copy-test) ----
+// It lives in the second fast bank, which is free as long as the M4 core is not used.
+uint16_t *picture3d() { return (uint16_t *)0x30000000; }
+static void blit(const void *from, uint16_t *to, int lines) {
+  while (DMA2D->CR & DMA2D_CR_START) {}
+  DMA2D->CR = 0; DMA2D->FGPFCCR = 2; DMA2D->OPFCCR = 2;   // plain copy, 16 bits per pixel
+  DMA2D->FGMAR = (uint32_t)from; DMA2D->FGOR = 0; DMA2D->OMAR = (uint32_t)to; DMA2D->OOR = H; DMA2D->NLR = H << 16 | lines;
+  DMA2D->CR = DMA2D_CR_START;
+}
+#pragma GCC push_options
+#pragma GCC optimize("O3")
+void show3d() {
+  static const int LINES = 16;
+  alignas(32) static uint32_t strip[2][LINES * H3];
+  uint16_t *out = frame();
+  const uint32_t *in = (const uint32_t *)picture3d();
+  SCB_CleanInvalidateDCache();   // the graphics unit writes behind the processor's cache
+  for (int x = 0, k = 0; x < W3; x += LINES, k ^= 1) {
+    uint32_t *a = strip[k];
+    for (int i = 0; i < LINES * H3 / 2; i++) { uint32_t two = *in++, lo = two & 0xFFFF, hi = two >> 16; *a++ = lo | lo << 16; *a++ = hi | hi << 16; }
+    SCB_CleanDCache_by_Addr(strip[k], sizeof strip[k]);
+    blit(strip[k], out + x * 2 * H, LINES);
+    blit(strip[k], out + x * 2 * H + H, LINES);
+  }
+  while (DMA2D->CR & DMA2D_CR_START) {}
+  SCB_CleanInvalidateDCache();
+}
+#pragma GCC pop_options
 
 // ---- Touch: Goodix GT911, read directly (see prototypes/touch-test) ----
 int fingers(Finger out[MAX_FINGERS]) {
@@ -114,6 +162,8 @@ static void tick() {
 void every100ms(void (*task)()) { tickTask = task; lastAlive = ::millis(); ticker.attach(mbed::callback(tick), std::chrono::milliseconds(100)); }
 
 // ---- Memory ----
+void *fastAlloc(size_t size) { return malloc(size); }
+void fastFree(void *p) { free(p); }
 static size_t used = 0;
 void *slowAlloc(size_t size) {
   size_t *p = (size_t *)SDRAM.malloc(size + 8);

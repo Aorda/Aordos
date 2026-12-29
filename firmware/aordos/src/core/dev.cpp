@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "../engine/bench.h"
 #include "../hw/hw.h"
 #include "apps.h"
 #include "events.h"
@@ -84,6 +85,7 @@ static void stepCycle() {
   } else { shell::open(cycle.id); cycle.inApp = true; }
 }
 
+static bool holdPicture = false;   // leaves a test picture on the screen long enough for a screenshot
 static void run(char *line) {
   char a[24] = "", b[24] = ""; int x = 0, y = 0, f = 0;
   if (!strcmp(line, "ping")) say("AORDOS 2.0");
@@ -104,6 +106,7 @@ static void run(char *line) {
     snprintf(cycle.id, sizeof cycle.id, "%s", a); cycle.left = x; cycle.wait = 2; cycle.inApp = false;
     cycle.slow = hw::slowUsed() - host::memoryUsed(); cycle.fast = hw::fastFree(); say("OK");
   }
+  else if (sscanf(line, "bench3d %d %d", &x, &y) >= 1) { char s[300]; engine::bench(x, s, sizeof s, y); say("%s", s); holdPicture = true; }
   else if (!strcmp(line, "state")) say("%s %s", shell::appId(), shell::hasFailed() ? "failed" : "running");
   else if (!strcmp(line, "crash")) { say("OK"); hw::sleep(50); ((void (*)())0xDEAD0001)(); }   // to test the restart after a crash
   else if (!strcmp(line, "hang")) { say("OK"); for (;;) {} }                                     // to test the watchdog
@@ -121,7 +124,13 @@ void poll() {
   static char line[100]; static size_t n = 0;
   stepCycle();
   for (int c; (c = hw::usbRead()) >= 0;) {
-    if (c == '\n') { line[n] = 0; n = 0; run(line); return; }
+    if (c == '\n') {
+      line[n] = 0; n = 0; run(line);
+      for (uint32_t t = hw::millis(); holdPicture && hw::millis() - t < 300;)
+        if ((c = hw::usbRead()) == '\n') { line[n] = 0; n = 0; run(line); break; } else if (c >= 32 && n < sizeof line - 1) line[n++] = c;
+      holdPicture = false;
+      return;
+    }
     if (c != '\r' && n < sizeof line - 1) line[n++] = c;
   }
 }

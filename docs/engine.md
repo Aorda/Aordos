@@ -17,13 +17,19 @@ Started 29 December 2026. It runs Roblox-style games written in Luau, inside Aor
 
 3. **Bodies live in one dense array.** Position, size, shape, colour and flags of every visible or solid part sit next to each other. The renderer and the physics read only that array, so both stay fast and can be replaced separately.
 
-4. **Every shape answers the same two questions.** Which faces to draw, and how far a point is from the surface (a signed distance). Collisions and raycasts are written once and work for boxes, balls, cylinders, wedges, and later meshes.
+4. **Every shape answers the same three questions.** Which faces to draw, how far a point is from the surface (a signed distance, for collisions), and where a ray hits. Characters and raycasts are written once and work for boxes, balls, cylinders, wedges, and later meshes.
 
-5. **Roblox's behaviour is the specification.** Names, units (studs, 196.2 gravity), order of events in a frame, events delivered after the running code ("deferred"), and errors that stop only the script that caused them. When Aordos cannot do something, the script gets a clear message, never a silent wrong result.
+5. **Roblox's behaviour is the specification.** Names, units (studs, 196.2 gravity), order of events in a frame, and errors that stop only the script that caused them. When Aordos cannot do something, the script gets a clear message, never a silent wrong result.
 
-6. **Physics runs in fixed steps of 1/60 second**, however fast pictures are drawn. The same input gives the same result.
+6. **Physics runs in fixed steps of 1/60 second**, however fast pictures are drawn. The same input gives the same result. The screen shows 50.9 pictures a second, so moving things are drawn between two steps; otherwise they would stutter. After a slow picture, at most 4 steps are caught up.
 
 7. **A game cannot harm Aordos.** It runs in its own Luau space with its own memory and time limits. The app around it stays in control and draws the menus.
+
+8. **Objects belong to whoever still needs them.** The parent in the tree and every Luau variable count as owners; the object goes away with the last one. There is exactly one Luau handle per object, so `==` and tables with parts as keys work. `Destroy` removes an object from the tree for good and disconnects its events, but a script that still holds it can keep reading it, as in Roblox.
+
+9. **Events can be immediate or deferred.** Roblox has both: `Workspace.SignalBehavior`. New games use deferred; old levels expect immediate.
+
+10. **A steady picture rate beats a high one.** The screen only allows 50.9, 25.5, 17 pictures a second. When a scene is too heavy for 50.9, Aordos stays at 25.5 until there is clearly room again, instead of flipping between the two.
 
 ## One frame
 Same order as Roblox:

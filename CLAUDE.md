@@ -12,9 +12,10 @@ A handheld computer that Arda is building, running his own "OS" on an Arduino. I
 ## Read first
 - `docs/roblox-plan.md`: the options, the decisions and the stages. **Follow its stages.**
 - `docs/open-source-and-budget.md`: what Roblox has published, measured sizes, space rules, first games.
+- `docs/engine.md`: the architecture of the 3D engine. **Its numbered rules must not be broken without asking Arda.**
 - `docs/apps.md`: how to write an Aordos app, and every command apps can use. Keep it up to date.
 
-This project was planned in another chat. This file and the first two hold everything decided there.
+This project was planned in another chat. This file and the first two hold everything decided there. The others came later.
 
 ## Status (29 Dec 2026, evening)
 - The GIGA has arrived and is connected over USB-C. It first showed no lights because the wrong port was used. It is detected and uploads work. Its port was COM3 while a program runs, COM4 in upload mode.

@@ -9,9 +9,16 @@ namespace hw {
 const int W = 800, H = 480;
 void begin();              // screen, touch and USB
 bool touchWorks();
-uint16_t *frame();         // the picture being drawn; pixel (x, y) is frame()[x * H + H - 1 - y]
-const uint16_t *shown();   // the picture on the screen now
-void show();               // swaps the two, waits for the screen
+uint16_t *frame();         // the picture being drawn; pixel (x, y) is frame()[x * H + H - 1 - y]. Waits until it is free
+const uint16_t *shown();   // the last finished picture
+void show();               // puts the drawn picture on the screen at its next refresh, without waiting for it
+void setPace(int refreshes);        // 1 = a picture at every refresh, 2 = every second one, ...
+const uint32_t REFRESH_US = 19642;  // the screen refreshes 50.9 times a second
+
+// 3D is drawn at half size in the fastest free memory, then doubled onto the frame.
+const int W3 = 400, H3 = 240;
+uint16_t *picture3d();     // pixel (x, y) is picture3d()[x * H3 + H3 - 1 - y]. Waits until it is free
+void show3d();             // doubles it onto the whole frame; draw 2D on top afterwards
 
 // Touch
 const int MAX_FINGERS = 5;
@@ -27,6 +34,8 @@ void setClock(int64_t seconds);
 void every100ms(void (*task)());        // runs in an interrupt: keep it tiny
 
 // Memory. "Slow" is the 8 MB memory, "fast" the memory inside the chip.
+void *fastAlloc(size_t size);           // nullptr when there is not enough
+void fastFree(void *p);
 void *slowAlloc(size_t size);
 void slowFree(void *p);
 bool isSlow(const void *p);
