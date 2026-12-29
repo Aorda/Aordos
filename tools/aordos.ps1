@@ -122,6 +122,7 @@ function Invoke-Test([string]$which) {
   }
   foreach ($app in $(if ($which -in '', 'cycles') { 'pong', 'system', 'worlds sky-steps' })) { [void](Get-Log); Send-Line "cycle $app 50"; $done = $null; for ($i = 0; $i -lt 120 -and -not $done; $i++) { Start-Sleep -Milliseconds 250; $done = Get-Log | Where-Object { $_ -match 'done|stopped|behind' } }
     $ok = "$done" -match 'slow memory \+0 bytes'; if (-not $ok) { $bad++ }; '{0}  {1}' -f $(if ($ok) { 'ok  ' } else { 'FAIL' }), "$done" }
+  $m = Get-Answer 'memtest'; if ($m -notmatch ' 0 mistakes, everything back') { $bad++; 'FAIL' }; $m
   Get-Answer 'stat'
   Send-Line 'restart'   # forgets the test apps
   if ($bad) { throw "$bad problems" } else { 'All good.' }

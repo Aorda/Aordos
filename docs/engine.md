@@ -25,7 +25,7 @@ Started 29 December 2026. It runs Roblox-style games written in Luau, inside Aor
 
 7. **A game cannot harm Aordos.** It runs in its own Luau space with its own memory and time limits. The app around it stays in control and draws the menus.
 
-8. **Objects belong to whoever still needs them.** The parent in the tree and every Luau variable count as owners; the object goes away with the last one. There is exactly one Luau handle per object, so `==` and tables with parts as keys work. `Destroy` removes an object from the tree for good and disconnects its events, but a script that still holds it can keep reading it, as in Roblox.
+8. **Objects belong to whoever still needs them.** The parent in the tree and every Luau variable count as owners, but not properties that point to an object; the object goes away with the last one. There is exactly one Luau handle per object, so `==` and tables with parts as keys work. `Destroy` removes an object from the tree for good and disconnects its events, but a script that still holds it can keep reading it, as in Roblox.
 
 9. **Events can be immediate or deferred.** Roblox has both: `Workspace.SignalBehavior`. New games use deferred; old levels expect immediate.
 
@@ -57,7 +57,7 @@ Same order as Roblox:
 Closing a game gives everything back. That is tested the same way as for apps.
 
 ## What games can use
-Kept in `docs/engine-api.md`.
+Kept in `docs/engine-api.md`, with the differences from Roblox and the measured speed.
 
 ## Later, and where it fits
 | Feature | Where it goes |

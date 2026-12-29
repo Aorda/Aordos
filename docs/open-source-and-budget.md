@@ -36,7 +36,7 @@ No, even with the compiler on board. The sketch has 1,792 KB of usable storage (
 | + Wi-Fi with secure connections | 611 KB | 33% |
 | + Luau compiler | about 863 KB (*added up, not built*) | 47% |
 
-**The first real Aordos, 29 December 2026:** 714,060 bytes (697 KB, 39%) with the core, Luau, the compiler, the font (about 100 KB) and three apps. No Wi-Fi and no 3D engine yet. The build tool reports 397 KB for Luau and its compiler; the C++ runtime they pull in adds roughly 50 KB more.
+**The first real Aordos, 29 December 2026:** 714,060 bytes (697 KB, 39%) with the core, Luau, the compiler, the font (about 100 KB) and three apps. No Wi-Fi and no 3D engine yet. **With the 3D engine and its first game, the same evening:** 853,868 bytes (834 KB, 47%). The build tool reports 397 KB for Luau and its compiler; the C++ runtime they pull in adds roughly 50 KB more.
 
 Luau and the test engine together add **201 KB, 11%**. The 3D engine and Roblox-style objects are only about 10 KB of that. A real engine will be bigger: plan for 150 KB more for physics, sound, UI and more of the API (*estimate*).
 

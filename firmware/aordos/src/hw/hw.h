@@ -44,6 +44,7 @@ void slowFree(void *p);
 bool isSlow(const void *p);
 size_t slowUsed();
 size_t slowTotal();
+size_t slowLargest();      // the largest piece that is still in one
 size_t fastFree();
 size_t programSize();
 

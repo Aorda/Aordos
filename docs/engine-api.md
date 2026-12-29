@@ -1,0 +1,71 @@
+# Making games for Aordos
+A game is Luau with Roblox's API. The example is `firmware/aordos/games/sky-steps.luau`; it is ordinary Roblox code.
+
+Try a game on the GIGA without uploading the firmware. It stays until the next restart:
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\aordos.ps1 push my-game.luau
+```
+The file must have `--@game` among its first lines. `--@name`, `--@color` and `--@|` work as for apps (`docs/apps.md`). To build it in, put it in `firmware/aordos/games`.
+
+For now a game is one file. It runs like a `Script` in `ServerScriptService`, before the player's character appears. `Players.LocalPlayer` already exists. Client and server are the same place, so `RunService:IsClient()` and `IsServer()` are both true, and `RemoteEvent`s arrive directly.
+
+## Objects
+| Kind | Classes |
+|---|---|
+| Parts | `Part` (Block, Ball, Cylinder, Wedge, CornerWedge), `WedgePart`, `CornerWedgePart`, `SpawnLocation` |
+| Groups and joints | `Model`, `Folder`, `Configuration`, `Motor6D`, `Weld`, `WeldConstraint` |
+| Characters | `Humanoid`, `Player`, `Players`, a blocky R6 body with walking and jumping |
+| World | `Workspace`, `Camera`, `Lighting` (`ClockTime`, `Brightness`, `Ambient`, `OutdoorAmbient`) |
+| Values | `BoolValue`, `IntValue`, `NumberValue`, `StringValue`, `ObjectValue`, `Vector3Value`, `CFrameValue`, `Color3Value` |
+| Scripts and messages | `Script`, `LocalScript`, `ModuleScript` with `require`, `BindableEvent`, `RemoteEvent` |
+| Services | `RunService`, `UserInputService`, `TweenService`, `Debris`, `ReplicatedStorage`, `ServerStorage` and the other containers |
+
+**All objects:** `Name`, `Parent`, `ClassName`, `Archivable`, attributes, `Clone`, `Destroy`, `ClearAllChildren`, `FindFirstChild` and its relatives, `WaitForChild`, `GetChildren`, `GetDescendants`, `IsA`, `IsDescendantOf`, `GetFullName`, `Changed`, `GetPropertyChangedSignal`, `ChildAdded`, `ChildRemoved`, `DescendantAdded`, `DescendantRemoving`, `AncestryChanged`, `Destroying`.
+
+**Parts:** `CFrame`, `Position`, `Orientation`, `Rotation`, `Size`, `Color`, `Transparency` (visible or, from 0.98, invisible), `Anchored`, `CanCollide`, `CanTouch`, `CanQuery`, `Material`, `Touched`, `TouchEnded`, `GetPivot`, `PivotTo`, `GetTouchingParts`.
+
+**Workspace:** `Raycast` with `RaycastParams`, `GetPartBoundsInBox`, `Gravity`, `FallenPartsDestroyHeight`, `CurrentCamera`, `SignalBehavior`.
+
+**Humanoid:** `Health`, `MaxHealth`, `WalkSpeed`, `JumpPower`, `JumpHeight`, `UseJumpPower`, `Jump`, `AutoRotate`, `HipHeight`, `PlatformStand`, `MoveDirection`, `FloorMaterial`, `Move`, `MoveTo`, `TakeDamage`, `GetState`, `Died`, `HealthChanged`, `StateChanged`, `Jumping`, `FreeFalling`, `MoveToFinished`, `Touched`.
+
+**Types:** `Vector3`, `Vector2`, `CFrame`, `Color3`, `Enum`, `Random`, `TweenInfo`, `RaycastParams`, `RaycastResult`, and the whole `task` library.
+
+**On the screen:** an `IntValue`, `NumberValue` or `StringValue` in a `leaderstats` folder of the player shows up in the top right corner. `print` shows for five seconds.
+
+The exact list is the table in `src/engine/objects/classes.cpp` and the methods at the end of `src/engine/script/library.cpp`.
+
+## Different from Roblox
+Aordos says so when a script uses something it does not have: unknown classes, services and members raise an error, and properties without effect write a message once.
+
+- **Parts that are not anchored do not fall yet.** They stay where they are. Only characters move by themselves.
+- No meshes, textures, materials, lights, shadows, fog or partly transparent parts yet: `Transparency` below 0.98 is drawn solid.
+- No `ScreenGui`, sound, particles, tools, teams, data stores or `BrickColor` yet.
+- `Touched` only fires between a character and a part, not between two parts. For balls, cylinders and wedges it is close, not exact.
+- A property such as `ObjectValue.Value` or `Player.Character` does not keep a removed object alive.
+- `RaycastParams` takes up to 32 objects.
+- A module cannot wait while it loads.
+
+## Limits and speed
+| | |
+|---|---|
+| Luau memory | 2 MB per game |
+| Objects and parts | 3 MB together: about 8,100 plain parts |
+| One script without waiting | 2 seconds, then it is stopped |
+| Events that cause each other | 10 deep |
+
+Measured on the GIGA, 29 December 2026:
+
+| | |
+|---|---|
+| Sky Steps: 122 parts, 115 in view | 14 ms of the 19.6 ms for one picture, so 50.9 pictures a second |
+| Drawing 300 parts, with the way to the screen | 11.4 ms |
+| Drawing 1000 parts, with the way to the screen | 19.7 ms |
+| `Instance.new("Part")` | 15 to 37 microseconds |
+| Setting `Parent` | 11 to 15 |
+| Setting a property | 4 |
+| Reading `part.Position.X` | 3 |
+| Adding and multiplying `Vector3` | 0.6 |
+| `CFrame * CFrame.Angles(...)` | 11 |
+
+## Tests
+`aordos.ps1 test games` runs `tests/games/selftest.luau`, which checks 60 things against Roblox's behaviour, and nine games that misbehave on purpose. Add a check to the self-test for everything new.

@@ -70,6 +70,11 @@ Positions start at the top left. Edges are smooth, and positions may have decima
 
 The normal Luau libraries work: `math`, `string`, `table`, `coroutine`, `buffer`, `vector`, `os.date` and so on.
 
+## Running a 3D game inside an app
+The Worlds app does this with the `engine` library; see `firmware/aordos/apps/worlds.luau`. `engine.open(gameId)`, `engine.update(dt)`, `engine.input(event)`, `engine.close()`, `engine.state()` for controls, health and leaderstats, `engine.message(n)`, `engine.numbers()`.
+
+`engine.draw(shapes?)` draws the world. The optional function may draw shapes into the 3D picture before it is enlarged, which costs a quarter of the time. Text and icons come after `engine.draw`.
+
 ## Lines at the top of the file
 | Line | |
 |---|---|

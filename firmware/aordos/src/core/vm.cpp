@@ -17,9 +17,11 @@ Vm &Vm::of(lua_State *L) { return *(Vm *)lua_callbacks(L)->userdata; }
 void *Vm::alloc(void *self, void *p, size_t oldSize, size_t newSize) {
   Vm &v = *(Vm *)self;
   if (!newSize) { v.used -= oldSize; hw::slowFree(p); return nullptr; }
-  if (v.limit && newSize > oldSize && v.used - oldSize + newSize > v.limit) return nullptr;
-  void *q = hw::slowAlloc(newSize);
-  if (!q) return nullptr;
+  void *q = v.limit && newSize > oldSize && v.used - oldSize + newSize > v.limit ? nullptr : hw::slowAlloc(newSize);
+  if (!q) {
+    shell::log("out of memory: wanted %u bytes for %u, %u in use, limit %u, %u of all slow memory in use", (unsigned)newSize, (unsigned)oldSize, (unsigned)v.used, (unsigned)v.limit, (unsigned)hw::slowUsed());
+    return nullptr;
+  }
   if (p) { memcpy(q, p, oldSize < newSize ? oldSize : newSize); hw::slowFree(p); }
   v.used += newSize - oldSize;
   return q;

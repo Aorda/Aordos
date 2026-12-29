@@ -6,6 +6,7 @@
 #include "Arduino_H7_Video.h"
 #include "SDRAM.h"
 #include "dsi.h"
+#include "heap.h"
 #include "hw.h"
 
 static Arduino_H7_Video display(480, 800, GigaDisplayShield);
@@ -64,7 +65,8 @@ bool touchWorks() { return touchAddress != 0; }
 void begin() {
   readNote();
   Serial.begin(115200);
-  display.begin();   // also starts the slow memory, right behind the two screen pictures
+  display.begin();   // also starts the slow memory
+  heap::begin((void *)dsi_getFramebufferEnd(), slowTotal());   // all of it that is behind the two screen pictures
   __HAL_RCC_DMA2D_CLK_ENABLE(); __HAL_RCC_D2SRAM1_CLK_ENABLE(); __HAL_RCC_D2SRAM2_CLK_ENABLE();
   touchStart.begin();
   Wire1.setClock(400000);   // the library sets this too early, so it would stay at 100000
@@ -171,21 +173,12 @@ void every100ms(void (*task)()) { tickTask = task; lastAlive = ::millis(); ticke
 // ---- Memory ----
 void *fastAlloc(size_t size) { return malloc(size); }
 void fastFree(void *p) { free(p); }
-static size_t used = 0;
-void *slowAlloc(size_t size) {
-  size_t *p = (size_t *)SDRAM.malloc(size + 8);
-  if (!p) return nullptr;
-  p[0] = size; used += size;
-  return p + 2;
-}
-void slowFree(void *p) {
-  if (!p) return;
-  size_t *q = (size_t *)p - 2;
-  used -= q[0];
-  SDRAM.free(q);
-}
+// Arduino's own SDRAM.malloc is not used: it cut the free memory into pieces that were too small (see heap.h).
+void *slowAlloc(size_t size) { return heap::take(size); }
+void slowFree(void *p) { heap::giveBack(p); }
 bool isSlow(const void *p) { return (uint32_t)p >= SDRAM_START_ADDRESS && (uint32_t)p < SDRAM_END_ADDRESS; }
-size_t slowUsed() { return used; }
+size_t slowUsed() { return heap::used(); }
+size_t slowLargest() { return heap::largest(); }
 size_t slowTotal() { return SDRAM_END_ADDRESS - dsi_getFramebufferEnd(); }
 size_t fastFree() {
   mbed_stats_heap_t heap; mbed_stats_heap_get(&heap);
@@ -200,7 +193,7 @@ size_t programSize() {
 // ---- Tasks ----
 static osThreadId_t taskThread = nullptr;
 bool runWithStack(void (*task)(), size_t stackSize) {
-  unsigned char *stack = (unsigned char *)SDRAM.malloc(stackSize);
+  unsigned char *stack = (unsigned char *)slowAlloc(stackSize);
   if (!stack) return false;
   {
     rtos::Thread t(osPriorityNormal, stackSize, stack, "task");
@@ -208,7 +201,7 @@ bool runWithStack(void (*task)(), size_t stackSize) {
     t.start([] { taskThread = rtos::ThisThread::get_id(); job(); taskThread = nullptr; });
     t.join();
   }
-  SDRAM.free(stack);
+  slowFree(stack);
   return true;
 }
 bool inTask() { return taskThread && rtos::ThisThread::get_id() == taskThread; }

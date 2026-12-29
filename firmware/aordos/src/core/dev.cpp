@@ -1,10 +1,12 @@
 #include "dev.h"
 #include <stdarg.h>
+#include <initializer_list>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "../engine/bench.h"
 #include "../engine/game.h"
+#include "../hw/heap.h"
 #include "../hw/hw.h"
 #include "apps.h"
 #include "events.h"
@@ -71,6 +73,28 @@ static void receive(const char *id, size_t size) {
   say("\nOK");
 }
 
+// Takes and returns random pieces of memory, writes to every one, and looks for damage
+static void testMemory() {
+  static struct { uint8_t *p; uint32_t size, mark; } piece[600];
+  uint32_t seed = 1, longest = 0, total = 0; int bad = 0, full = 0; const int ROUNDS = 60000;
+  auto roll = [&] { seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5; return seed; };
+  size_t before = hw::slowUsed(), large = hw::slowLargest();
+  for (auto &x : piece) x.p = nullptr;
+  for (int i = 0; i < ROUNDS; i++) {
+    auto &x = piece[roll() % 600];
+    if (x.p) for (int j = 0; j < 3; j++) { uint32_t k = (j == 0 ? 0 : j == 1 ? x.size / 2 : x.size - 4) / 4 * 4; if (*(uint32_t *)(x.p + k) != x.mark + k) bad++; }
+    uint32_t t = hw::micros();
+    if (x.p) { hw::slowFree(x.p); x.p = nullptr; }
+    else { uint32_t r = roll(); x.size = 4 + roll() % (r % 100 == 0 ? 200000 : r % 10 == 0 ? 20000 : 300); x.p = (uint8_t *)hw::slowAlloc(x.size); }
+    t = hw::micros() - t; total += t; if (t > longest) longest = t;
+    if (x.p) { if ((uintptr_t)x.p & 7) bad++; x.mark = roll(); for (int j = 0; j < 3; j++) { uint32_t k = (j == 0 ? 0 : j == 1 ? x.size / 2 : x.size - 4) / 4 * 4; *(uint32_t *)(x.p + k) = x.mark + k; } } else if (x.size > 0) full++;
+    if (i % 5000 == 0) { hw::alive(); if (!heap::check()) bad += 1000; }
+  }
+  for (auto &x : piece) { hw::slowFree(x.p); x.p = nullptr; }
+  bool whole = heap::check() && hw::slowUsed() == before && hw::slowLargest() == large;
+  say("memory test: %d mistakes, %s | %.2f us each, longest %u us", bad, whole ? "everything back in one piece" : "NOT WHOLE AGAIN", (float)total / ROUNDS, (unsigned)longest);
+}
+
 // Opens and closes an app many times, to see whether memory gets lost
 // The memory of the running app itself is left out, because that changes all the time.
 static struct { char id[16], argument[16]; int left, wait; size_t slow, fast; bool inApp; } cycle;
@@ -108,6 +132,7 @@ static void run(char *line) {
     cycle.slow = hw::slowUsed() - host::memoryUsed(); cycle.fast = hw::fastFree(); say("OK");
   }
   else if (sscanf(line, "bench3d %d %d %d", &x, &y, &f) >= 1) { char s[300]; engine::bench(x, s, sizeof s, y, f > 1 ? f : 1); say("%s", s); holdPicture = true; }
+  else if (!strcmp(line, "memtest")) testMemory();
   else if (!strcmp(line, "state")) say("%s %s", shell::appId(), shell::hasFailed() ? "failed" : "running");
   else if (!strcmp(line, "crash")) { say("OK"); hw::sleep(50); ((void (*)())0xDEAD0001)(); }   // to test the restart after a crash
   else if (!strcmp(line, "hang")) { say("OK"); for (;;) {} }                                     // to test the watchdog
@@ -118,8 +143,8 @@ static void run(char *line) {
   }
   else if (!strcmp(line, "stat")) {
     auto &t = host::frame;
-    say("fps %.1f | input %.2f ms, update %.2f ms, draw %.2f ms, show %.2f ms | app memory %u KB | slow memory %u of %u KB | fast memory free %u KB | stack %u of %u bytes",
-      t.fps, t.inputMs, t.updateMs, t.drawMs, t.showMs, (unsigned)(host::memoryUsed() / 1024), (unsigned)(hw::slowUsed() / 1024), (unsigned)(hw::slowTotal() / 1024),
+    say("fps %.1f | input %.2f ms, update %.2f ms, draw %.2f ms, show %.2f ms | app memory %u KB | slow memory %u of %u KB, largest free %u KB | fast memory free %u KB | stack %u of %u bytes",
+      t.fps, t.inputMs, t.updateMs, t.drawMs, t.showMs, (unsigned)(host::memoryUsed() / 1024), (unsigned)(hw::slowUsed() / 1024), (unsigned)(hw::slowTotal() / 1024), (unsigned)(hw::slowLargest() / 1024),
       (unsigned)(hw::fastFree() / 1024), (unsigned)hw::mainStackPeak(), (unsigned)hw::mainStackSize());
   }
   else if (line[0]) say("ERR what is '%.40s'?", line);
