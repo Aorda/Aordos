@@ -53,6 +53,7 @@ In an emulator of the GIGA's processor type (Cortex-M7), with the official Luau 
 - **The screen step is the limit.** Arduino's display settings refresh the screen 50.9 times a second (worked out from the library's timing values), and each picture waits for a refresh. All three scenes miss the first refresh and take the second: 2 x 19.6 ms = 25.5 fps. With this wait the only possible speeds are 50.9, 25.5, 17.0, 12.7 fps and so on. The 1000-part scene has at most about 5 ms to spare before it drops to 17 fps.
 - Doubling the picture and copying it to the screen memory therefore takes roughly 15-20 ms (*worked out from the table, not measured separately*).
 - To reach 50.9 fps, script, 3D and copy together must fit in 19.6 ms. For 300 parts the copy must drop to about 12 ms. For 1000 parts it would have to run in the background while the next picture is drawn, and even then it is tight. How to do that is open: the copy also enlarges and turns the picture, which the chip's DMA2D copy unit cannot do.
+- Arda checked the screen: the picture is upright and smooth with the GIGA's USB ports on the left, as in the case. So `FLIP` stays 0.
 - Not included: sound, physics, networking.
 
 For comparison, Quake already runs at 27 fps on an Arduino Nano Matter, a slower board with 256 KB of RAM.
@@ -112,7 +113,7 @@ These are cheap today and expensive to change later.
 ## Stages
 Each stage ends with something that can be shown.
 
-1. **Board alive.** Screen, touch and one key working on the real GIGA. Choose the board package, and check that fast internal RAM of the size above is really available. *Done when a moving picture runs without flicker.*
+1. **Board alive.** Screen, touch and one key working on the real GIGA. Choose the board package, and check that fast internal RAM of the size above is really available. *Done when a moving picture runs without flicker.* **Partly done 29 December 2026:** the moving picture runs smoothly and the fast memory is available. Touch and a key are still to test.
 2. **Real speed test.** Upload `prototypes/giga-engine-test`. *Done when we have true frame rates. This decides how far option A can go.* **Done 29 December 2026:** 25.5 fps with up to 1000 parts, limited by the copy to the screen, not by the engine.
 3. **Aordos core.** PC simulator, launcher, Pong and Feed Okan in C++, same code on both. *Done when you can open, close and switch between both apps on the GIGA without a restart or lost memory.*
 4. **3D engine.** The Roblox app: Luau, parts, camera, character movement, box collisions, sound. *Done when a small obstacle course written in Luau is playable on Aordos.*

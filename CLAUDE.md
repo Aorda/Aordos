@@ -19,7 +19,7 @@ This project was planned in another chat. This file and those two hold everythin
 - Arduino CLI 1.6.1 and board package `arduino:mbed_giga` 4.6.0 are installed, with the USB drivers.
 - No Aordos code exists yet. `firmware/` and `simulator/` are empty.
 - `prototypes/blink` runs on the real board (checked over USB).
-- `prototypes/giga-engine-test` runs on the real board: 25.5 fps with 100, 300 and 1000 parts. The copy to the screen is the limit, not the engine. Details in `docs/roblox-plan.md`.
+- `prototypes/giga-engine-test` runs on the real board: 25.5 fps with 100, 300 and 1000 parts. Arda confirmed the picture is upright (USB ports on the left) and smooth. The copy to the screen is the limit, not the engine. Details in `docs/roblox-plan.md`.
 - BerryBase parts are due 29-31 Dec, the printed case 4-8 Jan. Nothing is wired yet.
 
 ## First session, in order
