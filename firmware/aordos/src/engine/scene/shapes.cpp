@@ -4,11 +4,11 @@ namespace engine {
 
 static const float D = 0.70710678f;
 static const V3 WEDGE_CORNERS[] = { { -1, -1, -1 }, { 1, -1, -1 }, { -1, -1, 1 }, { 1, -1, 1 }, { -1, 1, 1 }, { 1, 1, 1 } };   // the slope goes up towards +Z
-static const Face WEDGE_FACES[] = {
+static Face WEDGE_FACES[] = {
   { { 0, -1, 0 }, 4, { 0, 1, 3, 2 } }, { { 0, 0, 1 }, 4, { 2, 3, 5, 4 } }, { { 0, D, -D }, 4, { 0, 4, 5, 1 } },
   { { -1, 0, 0 }, 3, { 0, 2, 4 } }, { { 1, 0, 0 }, 3, { 1, 5, 3 } } };
 static const V3 CORNER_CORNERS[] = { { -1, -1, -1 }, { 1, -1, -1 }, { -1, -1, 1 }, { 1, -1, 1 }, { 1, 1, -1 } };
-static const Face CORNER_FACES[] = {
+static Face CORNER_FACES[] = {
   { { 0, -1, 0 }, 4, { 0, 1, 3, 2 } }, { { 1, 0, 0 }, 3, { 1, 4, 3 } }, { { 0, 0, -1 }, 3, { 0, 4, 1 } },
   { { -D, D, 0 }, 3, { 0, 2, 4 } }, { { 0, D, D }, 3, { 2, 3, 4 } } };
 
@@ -17,6 +17,18 @@ static const int SIDES = 12, RINGS = 6;
 static V3 cylinderCorners[SIDES * 2]; static Face cylinderFaces[SIDES + 4];
 static V3 ballCorners[SIDES * (RINGS - 1) + 2]; static Face ballFaces[SIDES * RINGS];
 static Mesh meshes[SHAPES];
+
+// A face is only drawn when its corners go anticlockwise seen from outside. In the wrong order the renderer takes the
+// outside for the inside, and the shape looks hollow ("inverted normals"). So every shape is checked once and put right.
+static void turnOutwards(Mesh &m, Face *faces) {
+  for (int i = 0; i < m.faceCount; i++) {
+    Face &f = faces[i];
+    V3 a = m.corners[f.corner[0]], n = cross(m.corners[f.corner[1]] - a, m.corners[f.corner[2]] - a);
+    if (dot(f.normal, a) < 0) f.normal = -f.normal;   // all shapes lie around the middle, so outwards is away from it
+    if (dot(n, f.normal) < 0) for (int j = 0, k = f.count - 1; j < k; j++, k--) { uint8_t t = f.corner[j]; f.corner[j] = f.corner[k]; f.corner[k] = t; }
+  }
+  m.faces = faces;
+}
 
 void prepareShapes() {
   if (meshes[WEDGE].corners) return;
@@ -57,6 +69,8 @@ void prepareShapes() {
       c.normal = unit(sum);
     }
   meshes[BALL] = { ballCorners, n, ballFaces, f };
+  turnOutwards(meshes[WEDGE], WEDGE_FACES); turnOutwards(meshes[CORNER_WEDGE], CORNER_FACES);
+  turnOutwards(meshes[CYLINDER], cylinderFaces); turnOutwards(meshes[BALL], ballFaces);
 }
 const Mesh &meshOf(Shape s) { return meshes[s]; }
 

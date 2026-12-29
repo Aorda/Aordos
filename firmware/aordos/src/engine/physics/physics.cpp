@@ -1,17 +1,18 @@
 #pragma GCC optimize("O2")
 #include "physics.h"
+#include "../scene/shapes.h"
 #include "shape.h"
 
 namespace engine {
 
-Physics::~Physics() {}
+Physics::Physics(Scene &s) : scene(s) { prepareShapes(); }
+Physics::~Physics() { for (int i = 0; i < movers.count; i++) drop(movers[i]); }
 
 // ---- Finding what is near: a grid of columns ----
 static V3 reach(const Body &b) {   // half the size of the upright box around it
   const float *r = b.cf.r; V3 h = b.half;
   return { fabsf(r[0]) * h.x + fabsf(r[1]) * h.y + fabsf(r[2]) * h.z, fabsf(r[3]) * h.x + fabsf(r[4]) * h.y + fabsf(r[5]) * h.z, fabsf(r[6]) * h.x + fabsf(r[7]) * h.y + fabsf(r[8]) * h.z };
 }
-static int cellOf(float v, int size) { return (int)floorf(clampf(v, -500000, 500000) / size); }
 
 void Physics::put(int id) {
   Body &b = scene[id]; V3 r = reach(b);
@@ -33,6 +34,8 @@ void Physics::takeOut(int id) {
 void Physics::added(int id) { while (seen.count <= id) if (!seen.add(0)) return; put(id); }
 void Physics::moved(int id) {
   Body &b = scene[id];
+  if (!b.mover && !b.group && movers.count && disturbed.count < 128) disturbed.add(id);   // whatever sleeps next to it must wake up
+  if (b.anchored) jointsMoved = true;
   if (!b.inGrid) return;
   V3 r = reach(b);
   if (cellOf(b.cf.p.x - r.x, CELL) == b.cell[0] && cellOf(b.cf.p.z - r.z, CELL) == b.cell[1] && cellOf(b.cf.p.x + r.x, CELL) == b.cell[2] && cellOf(b.cf.p.z + r.z, CELL) == b.cell[3]) return;
@@ -40,18 +43,8 @@ void Physics::moved(int id) {
 }
 void Physics::removed(int id) {
   takeOut(id);
+  if (movers.count) for (int i = 0; i < movers.count; i++) { Mover &m = *movers[i]; V3 d = scene[m.body].cf.p - scene[id].cf.p; float r = scene[id].radius + 12; if (m.asleep && dot(d, d) < r * r) { m.asleep = false; m.calm = 0; } }
   for (int i = touching.count - 1; i >= 0; i--) if (touching[i].a == id || touching[i].b == id) touching.removeFast(i);
-}
-template <class F> void Physics::near(float ax, float az, float bx, float bz, F f) {
-  stamp++;
-  for (int i = 0; i < large.count; i++) f(large[i]);
-  int x0 = cellOf(ax, CELL), x1 = cellOf(bx, CELL), z0 = cellOf(az, CELL), z1 = cellOf(bz, CELL);
-  if (x1 - x0 >= CELLS) x1 = x0 + CELLS - 1;
-  if (z1 - z0 >= CELLS) z1 = z0 + CELLS - 1;
-  for (int x = x0; x <= x1; x++) for (int z = z0; z <= z1; z++) {
-    List<int> &l = grid[(x & (CELLS - 1)) * CELLS + (z & (CELLS - 1))];
-    for (int i = 0; i < l.count; i++) { int id = l[i]; if (seen[id] != stamp) { seen[id] = stamp; f(id); } }
-  }
 }
 
 // ---- Questions ----
@@ -124,7 +117,7 @@ void Physics::collide(Walker &w, V3 &p) {
     if (dot(d, d) < r * r) close[n++] = id;
   });
   for (int round = 0; round < 4; round++) {
-    float worst = 0.001f; V3 push = {};
+    float worst = 0.001f; V3 push = {}; int what = -1;
     for (int i = 0; i < n; i++) {
       Body &b = scene[close[i]];
       V3 a = toObject(b.cf, { p.x, p.y + low, p.z }), up = unrotate(b.cf, { 0, high - low, 0 }), m;
@@ -132,12 +125,16 @@ void Physics::collide(Walker &w, V3 &p) {
       float t0 = 0, t1 = 1;
       for (int k = 0; k < 9; k++) { float u = t0 + (t1 - t0) * 0.38f, v = t0 + (t1 - t0) * 0.62f; if (distanceTo(b, a + up * u, m) < distanceTo(b, a + up * v, m)) t1 = v; else t0 = u; }
       float in = WIDTH - distanceTo(b, a + up * ((t0 + t1) / 2), m);
-      if (in > worst) { worst = in; push = rotate(b.cf, m); }
+      if (in > worst) { worst = in; push = rotate(b.cf, m); what = close[i]; }
     }
     if (worst <= 0.001f) break;
     p += push * worst;
     float into = dot(w.velocity, push);
-    if (into < 0) w.velocity = w.velocity - push * into;   // slides along the wall
+    if (Mover *m = scene[what].mover) {   // a loose part: push it, and be slowed down by its weight
+      const float OWN = 14;
+      float gap = into - dot(m->velocity, push);
+      if (gap < 0) { wake(what); m->velocity += push * (gap * OWN / (OWN + m->mass)); w.velocity = w.velocity - push * (gap * m->mass / (OWN + m->mass)); }
+    } else if (into < 0) w.velocity = w.velocity - push * into;   // slides along the wall
   }
 }
 
@@ -188,18 +185,27 @@ void Physics::walk(Walker &w) {
 }
 
 void Physics::holdJoints(bool drawn) {
-  for (int i = 0; i < joints.count; i++) {
-    Joint &j = *joints[i];
-    if (!j.on || j.a < 0 || j.b < 0) continue;
-    Body &a = scene[j.a], &b = scene[j.b];
-    CF at = (drawn ? a.drawn : a.cf) * j.c0 * j.transform * inverse(j.c1);
-    if (drawn) b.drawn = at; else { b.cf = at; b.drawn = at; moved(j.b); }
+  bool all = jointsMoved;
+  if (!drawn) jointsMoved = false;
+  for (int i = 0; i < chain.count; i++) {
+    Joint &j = *chain[i].joint; bool back = chain[i].back;
+    Body &from = scene[back ? j.b : j.a], &to = scene[back ? j.a : j.b];
+    if (scene[from.root].anchored) { if (!all || drawn) continue; }   // hangs on something that stands still
+    else if (from.mover && from.mover->asleep) continue;
+    CF own = j.c0 * j.transform * inverse(j.c1), at = (drawn ? from.drawn : from.cf) * (back ? inverse(own) : own);
+    if (drawn) to.drawn = at; else { to.cf = at; to.drawn = at; moved(back ? j.a : j.b); }
   }
 }
 
 void Physics::contacts() {
-  for (int i = 0; i < touching.count; i++) touching[i].still = false;
+  auto rests = [&](int id) { Body &b = scene[id]; return b.mover ? b.mover->asleep : !b.group; };
+  for (int i = 0; i < touching.count; i++) touching[i].still = rests(touching[i].a) && rests(touching[i].b);   // nothing changed there
   List<Pair> began;
+  auto touch = [&](int a, int b) {
+    int k = 0; while (k < touching.count && !((touching[k].a == a && touching[k].b == b) || (touching[k].a == b && touching[k].b == a))) k++;
+    if (k < touching.count) touching[k].still = true; else { touching.add({ a, b, true }); began.add({ a, b, true }); }
+  };
+  for (int i = 0; i < looseTouch.count && touching.count < 600; i++) touch(looseTouch[i].a, looseTouch[i].b);
   for (int i = 0; i < walkers.count; i++) {
     Walker &w = *walkers[i];
     if (w.body < 0) continue;
@@ -211,26 +217,29 @@ void Physics::contacts() {
       if (b.touchable && n < 64 && dot(d, d) < r * r) close[n++] = id;
     });
     for (int a = 0; a < n; a++) for (int o = 0; o < m; o++) {
-      if (!overlap(own[o], close[a], 0.08f)) continue;
-      int k = 0; while (k < touching.count && !(touching[k].a == own[o] && touching[k].b == close[a])) k++;
-      if (k < touching.count) touching[k].still = true; else began.add({ own[o], close[a], true });
+      if (overlap(own[o], close[a], 0.08f)) touch(own[o], close[a]);
     }
   }
   // Scripts may react at once and remove bodies, so first finish the lists, then tell
   List<Pair> ended;
   for (int i = touching.count - 1; i >= 0; i--) if (!touching[i].still) { ended.add(touching[i]); touching.removeFast(i); }
-  for (int i = 0; i < began.count; i++) touching.add(began[i]);
   auto tell = [&](List<Pair> &l, bool start) { for (int i = 0; i < l.count; i++) if (listener && scene[l[i].a].used && scene[l[i].b].used) listener->contact(l[i].a, l[i].b, start); };
   tell(ended, false); tell(began, true);
 }
 
 void Physics::step() {
   for (int i = 0; i < walkers.count; i++) if (walkers[i]->body >= 0) walk(*walkers[i]);
+  moveLoose();
   holdJoints(false);
   contacts();
+  // Below the bottom of the world? Tell last, because this removes bodies
+  List<int> gone;
+  for (int i = 0; i < movers.count; i++) for (int k = 0; k < movers[i]->parts.count; k++) if (scene[movers[i]->parts[k]].cf.p.y < bottom) gone.add(movers[i]->parts[k]);
+  for (int i = 0; i < gone.count; i++) if (listener && scene[gone[i]].used) listener->fell(gone[i]);
 }
 void Physics::drawBetween(float t) {
   for (int i = 0; i < walkers.count; i++) { Walker &w = *walkers[i]; if (w.body >= 0) scene[w.body].drawn = mix(w.before, scene[w.body].cf, t); }
+  for (int i = 0; i < movers.count; i++) { Mover &m = *movers[i]; Body &b = scene[m.body]; b.drawn = m.asleep ? b.cf : mix(m.before, b.cf, t); }
   holdJoints(true);
 }
 

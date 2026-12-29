@@ -62,7 +62,7 @@ bool open(const char *name, const char *source, size_t size, char *error, int er
   scripts->startUnder(*world->game, true);
   scripts->flush();
   world->cleanUp();
-  if (Humanoid *h = human()) if (BasePart *r = h->root()) { float x, z; toAngles(r->cf, x, yaw, z); }
+  if (Humanoid *h = human()) if (BasePart *r = h->root()) { float x, z; toAngles(r->where(), x, yaw, z); }
   return true;
 }
 void close() {
@@ -149,7 +149,10 @@ static void follow(float dt) {
   yaw -= turnX * 0.0065f; pitch = clampf(pitch - turnY * 0.005f, -1.35f, 1.2f); turnX = turnY = 0;
   if (c->type != 5) return;
   Object *s = world->find(c->subject); Body *b = nullptr; float up = 0;
-  if (s && isA(s->cls, HumanoidClass)) { BasePart *r = ((Humanoid *)s)->root(); if (r && r->body >= 0) { b = &world->scene[r->body]; up = 1.5f; } }
+  if (s && isA(s->cls, HumanoidClass)) {
+    BasePart *r = ((Humanoid *)s)->root();
+    if (((Humanoid *)s)->dead && s->parent) if (Object *head = s->parent->findChild("Head")) if (isA(head->cls, BasePartClass)) r = (BasePart *)head;   // the root falls through the floor, so look at the head
+    if (r && r->body >= 0) { b = &world->scene[r->body]; up = 1.5f; } }
   else if (s && isA(s->cls, BasePartClass) && ((BasePart *)s)->body >= 0) b = &world->scene[((BasePart *)s)->body];
   if (!b) return;
   V3 eye = b->drawn.p + V3{ 0, up, 0 };
@@ -183,8 +186,6 @@ void update(float dt) {
     humans([](Humanoid &h) { h.before(); });
     w.findJoints();
     w.physics.step();
-    for (int i = 0; i < w.physics.walkers.count; i++) if (w.physics.walkers[i]->body >= 0) ((BasePart *)w.scene[w.physics.walkers[i]->body].owner)->follow();
-    for (int i = 0; i < w.physics.joints.count; i++) { Joint &j = *w.physics.joints[i]; if (j.on && j.b >= 0 && w.scene[j.b].used) ((BasePart *)w.scene[j.b].owner)->follow(); }
     humans([](Humanoid &h) { h.after(Physics::STEP); });
     s.flush();
   }

@@ -41,6 +41,13 @@ Same order as Roblox:
 5. Camera follows, `RunService.RenderStepped` / `PreRender`
 6. Draw the scene at 400x240, double it to 800x480, then the app draws text and controls on top at full size
 
+## Loose parts
+- **Touching** (`physics/touch.cpp`): first the direction in which two shapes overlap least, then the two sides that face each other are cut against each other. Up to four points are left. This works for every shape with flat sides, so for meshes too.
+- **Moving** (`physics/loose.cpp`): the speeds are corrected at all touching points, ten times per step, starting from the answer of the last step. Overlapping parts are moved apart without giving them speed.
+- **Together** : joined parts form one piece. The anchored part, the character or the largest part leads, and the others follow along the joints. `Physics::arrange` works that out again when parts or joints change.
+- **Resting**: a piece that is quiet for half a second sleeps, until something bumps it or moves next to it.
+- `tests/physics` runs the same code on the PC. Use it for every change to the physics; most mistakes show there within seconds.
+
 ## The picture
 - 400x240, 16-bit colour, stored **in the screen's order**: one line in memory is one column of the picture, from bottom to top. That makes the copy 5.5 ms instead of 15.7, with the processor busy for only 1.2 ms (`prototypes/copy-test`).
 - Depth is 16 bits per pixel, in the main fast memory. Near things are drawn first, so hidden pixels cost little.
@@ -64,7 +71,7 @@ Kept in `docs/engine-api.md`, with the differences from Roblox and the measured 
 |---|---|
 | `.rbxl` place files | New reader that fills objects through the class table |
 | `ScreenGui` and other 2D | New classes, drawn on top at full size by `core/gfx` |
-| Falling, rolling parts | `physics`, more kinds of movement for the same bodies |
+| Hinges, springs, ropes | `physics/loose.cpp`, as more conditions for the same solver |
 | Meshes, textures, transparency | `render`, new shapes and materials; bodies already have room for them |
 | Sound | New classes and a sound layer in `hw` |
 | Live link to a Roblox server | Changes objects through the class table, like a script |

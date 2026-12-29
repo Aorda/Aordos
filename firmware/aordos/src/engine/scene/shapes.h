@@ -1,7 +1,7 @@
 // Faces of the basic shapes, in a cube from -1 to 1. Corners go anticlockwise seen from outside.
 #pragma once
 #include "../math.h"
-#include "../scene/scene.h"
+#include "scene.h"
 
 namespace engine {
 struct Face { V3 normal; uint8_t count, corner[8]; };

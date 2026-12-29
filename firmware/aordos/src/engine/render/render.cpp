@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <string.h>
 #include "../../hw/hw.h"
-#include "shapes.h"
+#include "../scene/shapes.h"
 
 namespace engine {
 namespace render {

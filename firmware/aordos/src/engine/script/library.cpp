@@ -78,7 +78,7 @@ METHOD(getService) {
   pushObject(L, s); return 1;
 }
 METHOD(findService) { pushObject(L, worldOf(L).service(luaL_checkstring(L, 2))); return 1; }
-METHOD(getPivot) { Object *o = toObject(L, 1); pushCFrame(L, isA(o->cls, BasePartClass) ? ((BasePart *)o)->cf : ((Model *)o)->pivot()); return 1; }
+METHOD(getPivot) { Object *o = toObject(L, 1); pushCFrame(L, isA(o->cls, BasePartClass) ? ((BasePart *)o)->where() : ((Model *)o)->pivot()); return 1; }
 METHOD(pivotTo) { Object *o = toObject(L, 1); CF c = toCFrame(L, 2); if (isA(o->cls, BasePartClass)) ((BasePart *)o)->place(c); else ((Model *)o)->pivotTo(c); return 0; }
 METHOD(moveTo) { Model *m = (Model *)toObject(L, 1); CF c = m->pivot(); c.p = toVector3(L, 2); m->pivotTo(c); return 0; }
 METHOD(translateBy) { Model *m = (Model *)toObject(L, 1); CF c = m->pivot(); c.p += toVector3(L, 2); m->pivotTo(c); return 0; }
@@ -88,9 +88,13 @@ METHOD(getMass) { V3 s = ((BasePart *)toObject(L, 1))->size; lua_pushnumber(L, s
 static void pushBodies(lua_State *L, World &w, const int *ids, int n, int skip) { lua_newtable(L); int k = 0; for (int i = 0; i < n; i++) if (ids[i] != skip) { pushObject(L, (Object *)w.scene[ids[i]].owner); lua_rawseti(L, -2, ++k); } }
 METHOD(getTouching) {
   BasePart *p = (BasePart *)toObject(L, 1); World &w = worldOf(L); int ids[64], n = 0;
-  if (p->body >= 0) { n = w.physics.inBox(p->cf, p->size * 0.5f, ids, 64); int k = 0; for (int i = 0; i < n; i++) if (ids[i] != p->body && w.physics.overlap(p->body, ids[i], 0)) ids[k++] = ids[i]; n = k; }
+  if (p->body >= 0) { n = w.physics.inBox(p->where(), p->size * 0.5f, ids, 64); int k = 0; for (int i = 0; i < n; i++) if (ids[i] != p->body && w.physics.overlap(p->body, ids[i], 0)) ids[k++] = ids[i]; n = k; }
   pushBodies(L, w, ids, n, p->body); return 1;
 }
+
+METHOD(applyImpulse) { BasePart *p = (BasePart *)toObject(L, 1); V3 j = toVector3(L, 2); World &w = worldOf(L); w.findJoints(); if (p->body >= 0) if (Mover *m = w.scene[p->body].mover) w.physics.push(p->body, j, toWorld(w.scene[m->body].cf, m->middle)); return 0; }
+METHOD(applyImpulseAt) { BasePart *p = (BasePart *)toObject(L, 1); V3 j = toVector3(L, 2), at = toVector3(L, 3); World &w = worldOf(L); w.findJoints(); if (p->body >= 0) w.physics.push(p->body, j, at); return 0; }
+METHOD(breakAll) { breakJoints(*toObject(L, 1)); return 0; }
 
 // ==== Rays ====
 struct RayParams { Link list[32]; int count; int type; bool respect; };
@@ -223,7 +227,7 @@ const Method METHODS[] = {
   { &ObjectClass, "GetFullName", getFullName }, { &ObjectClass, "Destroy", destroy }, { &ObjectClass, "destroy", destroy }, { &ObjectClass, "Remove", destroy }, { &ObjectClass, "remove", destroy }, { &ObjectClass, "Clone", cloneObject }, { &ObjectClass, "clone", cloneObject }, { &ObjectClass, "ClearAllChildren", clearAll }, { &ObjectClass, "GetPropertyChangedSignal", propertySignal },
   { &ObjectClass, "SetAttribute", setAttribute }, { &ObjectClass, "GetAttribute", getAttribute }, { &ObjectClass, "GetAttributes", getAttributes },
   { &DataModelClass, "GetService", getService }, { &DataModelClass, "service", getService }, { &DataModelClass, "FindService", findService },
-  { &BasePartClass, "GetPivot", getPivot }, { &BasePartClass, "PivotTo", pivotTo }, { &BasePartClass, "GetMass", getMass }, { &BasePartClass, "GetTouchingParts", getTouching },
+  { &BasePartClass, "GetPivot", getPivot }, { &BasePartClass, "PivotTo", pivotTo }, { &BasePartClass, "GetMass", getMass }, { &BasePartClass, "GetTouchingParts", getTouching }, { &BasePartClass, "ApplyImpulse", applyImpulse }, { &BasePartClass, "ApplyImpulseAtPosition", applyImpulseAt }, { &BasePartClass, "BreakJoints", breakAll }, { &ModelClass, "BreakJoints", breakAll },
   { &ModelClass, "GetPivot", getPivot }, { &ModelClass, "PivotTo", pivotTo }, { &ModelClass, "SetPrimaryPartCFrame", pivotTo }, { &ModelClass, "GetPrimaryPartCFrame", getPivot }, { &ModelClass, "MoveTo", moveTo }, { &ModelClass, "TranslateBy", translateBy }, { &ModelClass, "GetBoundingBox", getBounds }, { &ModelClass, "GetExtentsSize", getExtents },
   { &WorkspaceClass, "Raycast", raycast }, { &WorkspaceClass, "GetPartBoundsInBox", boxQuery },
   { &HumanoidClass, "TakeDamage", takeDamage }, { &HumanoidClass, "Move", humanMove }, { &HumanoidClass, "MoveTo", humanMoveTo }, { &HumanoidClass, "GetState", getState }, { &HumanoidClass, "ChangeState", changeState },

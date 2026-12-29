@@ -277,7 +277,7 @@ check("stands on the pad", near(root.Position.Y, 4))
 put(0, 5, 0)
 check("TouchEnded", left >= 2)
 local box, lid = Instance.new("Part"), Instance.new("Part")
-box.Anchored, lid.Anchored = true, true
+box.Anchored = true
 box.Position, lid.Position = far + Vector3.new(0, 20, 0), far + Vector3.new(0, 21, 0)
 local weld = Instance.new("WeldConstraint")
 weld.Part0, weld.Part1 = box, lid
@@ -288,11 +288,133 @@ box.CFrame = CFrame.new(far + Vector3.new(5, 20, 0)) * CFrame.Angles(0, 0, math.
 task.wait(0.1)
 check("WeldConstraint", nearV(lid.Position, far + Vector3.new(4, 20, 0)))
 if not nearV(lid.Position, far + Vector3.new(4, 20, 0)) then print("   lid at", lid.Position - far) end
+
+-- Loose parts, on the same floor
+local function loose(size, x, y, z, className)
+	local p = Instance.new(className or "Part")
+	p.Size = size
+	p.Position = far + Vector3.new(x, y, z)
+	p.Parent = workspace
+	return p
+end
+put(-20, 4, -20)
+local crate = loose(Vector3.new(2, 2, 2), 0, 6, 0)
+local hitFloor = 0
+crate.Touched:Connect(function(o) if o == floor then hitFloor += 1 end end)
+local still = Instance.new("Part")
+still.Anchored = true
+still.Position = far + Vector3.new(0, 12, 0)
+still.Parent = workspace
+task.wait(0.2)
+check("loose parts fall", crate.Position.Y < 5.9 and crate.AssemblyLinearVelocity.Y < -10)
+task.wait(2)
+check("and land on the floor", near(crate.Position.Y, 1) and crate.AssemblyLinearVelocity.Magnitude < 0.01)
+if not near(crate.Position.Y, 1) then print("   crate at", crate.Position - far) end
+check("anchored parts stay", still.Position == far + Vector3.new(0, 12, 0))
+check("a loose part touches the floor", hitFloor >= 1)
+crate.AssemblyLinearVelocity = Vector3.new(0, 40, 0)
+task.wait(0.2)
+check("throwing a part up", crate.Position.Y > 3)
+crate:Destroy()
+local tower = {}
+for i = 1, 4 do tower[i] = loose(Vector3.new(2, 2, 2), 0, i * 2 - 1, 0) end
+task.wait(2)
+local stands = true
+for i, p in tower do if (p.Position - far - Vector3.new(0, i * 2 - 1, 0)).Magnitude > 0.1 then stands = false end end
+check("a tower of boxes stands", stands)
+if not stands then for i, p in tower do print("   box", i, p.Position - far) end end
+tower[1]:Destroy()
+task.wait(1)
+check("it comes down when the lowest is taken away", math.abs(tower[2].Position.Y - 1) < 0.1 and tower[4].Position.Y < 5.2)
+for _, p in tower do p:Destroy() end
+local a1, a2 = loose(Vector3.new(4, 1, 1), 0, 6, 0), loose(Vector3.new(1, 1, 1), 2, 7, 0)
+local joint = Instance.new("WeldConstraint")
+joint.Part0, joint.Part1 = a1, a2
+joint.Parent = a1
+task.wait(2)
+check("joined parts fall as one", nearV(a1.CFrame:PointToObjectSpace(a2.Position), Vector3.new(2, 1, 0)) and a1.Position.Y < 2 and a1.AssemblyRootPart == a2.AssemblyRootPart)
+joint:Destroy()
+a2.AssemblyLinearVelocity = Vector3.new(30, 20, 0)
+task.wait(0.3)
+check("and come apart without the joint", (a1.Position - a2.Position).Magnitude > 4)
+a1:Destroy() a2:Destroy()
+local thin = Instance.new("Part")
+thin.Anchored = true
+thin.Size = Vector3.new(0.4, 12, 12)
+thin.Position = far + Vector3.new(12, 6, 0)
+thin.Parent = workspace
+local bullet = loose(Vector3.new(0.6, 0.6, 0.6), 0, 5, 0)
+bullet.AssemblyLinearVelocity = Vector3.new(300, 0, 0)
+task.wait(0.3)
+check("fast parts do not fly through thin walls", bullet.Position.X < far.X + 12)
+if bullet.Position.X >= far.X + 12 then print("   bullet at", bullet.Position - far) end
+thin:Destroy() bullet:Destroy()
+crate = loose(Vector3.new(2, 2, 2), 4, 1, 0)
+put(0, 4, 0)
+human:Move(Vector3.new(1, 0, 0))
+task.wait(0.8)
+human:Move(Vector3.zero)
+check("a character can push a crate", crate.Position.X > far.X + 6)
+if crate.Position.X <= far.X + 6 then print("   crate at", crate.Position - far, "character at", root.Position - far) end
+crate:Destroy()
+
+-- The bottom of the world
+workspace.FallenPartsDestroyHeight = -60
+local box2 = Instance.new("Model", workspace)
+local low, high = loose(Vector3.new(1, 1, 1), 100, 5, 0), loose(Vector3.new(1, 1, 1), 104, 75, 0)
+low.Parent, high.Parent = box2, box2
+still.Position = far + Vector3.new(100, -80, 0)
+local gone = false
+low.AncestryChanged:Connect(function() gone = true end)
+task.wait(0.95)
+check("parts below FallenPartsDestroyHeight are removed", low.Parent == nil and gone and high.Parent == box2 and box2.Parent == workspace)
+task.wait(0.6)
+check("and models that are empty now", high.Parent == nil and box2.Parent == nil)
+check("but not anchored parts", still.Parent == workspace)
+workspace.FallHeightEnabled = false
+low = loose(Vector3.new(1, 1, 1), 100, -50, 0)
+task.wait(0.6)
+check("FallHeightEnabled", low.Parent == workspace and low.Position.Y < -60)
+workspace.FallHeightEnabled = true
+task.wait(0.1)
+check("FallHeightEnabled back on", low.Parent == nil)
+
+-- Falling apart
 local died = false
 human.Died:Connect(function() died = true end)
-game.Players.RespawnTime = 0.3
+game.Players.RespawnTime = 2
+put(0, 4, 0)
+local neck = character:FindFirstChild("Neck", true)
+check("alive: joined", neck and neck.Parent ~= nil and character.Head.AssemblyRootPart == root)
 human:TakeDamage(1000)
+task.wait(1.6)
+local lying, spread = 0, 0
+for _, p in character:GetChildren() do
+	if p:IsA("BasePart") and p ~= root then
+		if p.Position.Y < 1.1 then lying += 1 end
+		spread = math.max(spread, (p.Position - character.Torso.Position).Magnitude)
+	end
+end
+check("falls apart: every part lies on the floor", neck.Parent == nil and lying >= 5 and spread > 2)
+if lying < 5 or spread <= 2 then for _, p in character:GetChildren() do if p:IsA("BasePart") then print("   " .. p.Name, p.Position - far) end end end
 local new = player.CharacterAdded:Wait()
 check("dies and comes back", died and human.Health == 0 and new ~= character and new.Humanoid.Health == 100 and character.Parent == nil)
+human, root = new.Humanoid, new.HumanoidRootPart
+root.CFrame = CFrame.new(far + Vector3.new(0, 4, 0))
+task.wait(0.4)
+human.BreakJointsOnDeath = false
+human.Health = 0
+task.wait(0.5)
+check("BreakJointsOnDeath = false keeps it together", new.Head.AssemblyRootPart == new.Torso.AssemblyRootPart and new:FindFirstChild("Neck", true) ~= nil)
+new = player.CharacterAdded:Wait()
+task.wait(0.3)
+new:BreakJoints()
+task.wait(0.1)
+check("BreakJoints kills", new.Humanoid.Health == 0)
+new = player.CharacterAdded:Wait()
+task.wait(0.3)
+new.Head:Destroy()
+task.wait(0.1)
+check("RequiresNeck: no head, no life", new.Humanoid.Health == 0)
 
 print(good .. " checks passed, " .. bad .. " failed")

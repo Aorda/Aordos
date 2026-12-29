@@ -16,10 +16,10 @@ public:
   int material = 256;
   V3 velocity = {}, spin = {};
   int body = -1;                              // its place in the scene while it is in the Workspace
+  const CF &where() const;                    // where it is now; cf only counts while it is not in the Workspace
   using Object::Object;
   virtual Shape shape() const { return BOX; }
   void place(const CF &c, bool tell = true);  // moves it
-  void follow();                              // takes over the position the physics gave its body
   static void add(Class &c);
 protected:
   void changed(const Member &m) override;
@@ -59,6 +59,7 @@ public:
   float health = 100, maxHealth = 100, walkSpeed = 16, jumpPower = 50, jumpHeight = 7.2f, hipHeight = 0;
   bool useJumpPower = true, autoRotate = true, jump = false, platformStand = false, sit = false, dead = false;
   int state = 8;
+  bool breaks = true, needsNeck = true;       // BreakJointsOnDeath, RequiresNeck
   V3 moveDirection = {}, goal = {}; bool hasGoal = false; float goalTime = 0;
   Walker walker; float stride = 0, amount = 0;
   using Object::Object;
@@ -73,13 +74,13 @@ protected:
   void entered() override; void left() override;
 private:
   bool attach(); void detach(); void setState(int s);
-  Link limbs[4]; bool attached = false;
+  Link limbs[4], neck; bool attached = false; void fallApart();
 };
 
 class Camera : public Object { public: CF cf = lookAt({ 0, 20, 30 }, { 0, 5, 0 }), focus = IDENTITY; float fov = 70; int type = 5; Link subject; using Object::Object; };
 class Player : public Object { public: Link character, team; double userId = 1; float respawn = -1; using Object::Object; };
 class Players : public Object { public: Link local; bool autoLoad = true; float respawnTime = 5; using Object::Object; Player *join(const char *name); void announce(Player &p); void spawn(Player &p); void step(float dt); };
-class Workspace : public Model { public: Link camera; float gravity = 196.2f, bottom = -500; int signals = 2; using Model::Model; protected: void changed(const Member &m) override; };
+class Workspace : public Model { public: Link camera; float gravity = 196.2f, bottom = -500; bool falling = true; int signals = 2; using Model::Model; protected: void changed(const Member &m) override; };
 class Lighting : public Object {
 public:
   float clock = 14, brightness = 2, fogStart = 0, fogEnd = 100000, latitude = 0; V3 ambient = { 0.27f, 0.27f, 0.27f }, outdoor = { 0.5f, 0.5f, 0.5f }, fog = { 0.75f, 0.75f, 0.75f }; bool shadows = true;
@@ -112,6 +113,7 @@ public:
   void play(); void stop(bool cancel); bool step(float dt);   // false when it is finished
 };
 float ease(int style, int direction, float t);
+void breakJoints(Object &o);                  // removes all joints below an object, and those of a part
 
 extern Class PVInstanceClass, BasePartClass, PartClass, WedgePartClass, CornerWedgeClass, SpawnClass, ModelClass, WorkspaceClass, JointClass, MotorClass, WeldClass, WeldConstraintClass,
   HumanoidClass, CameraClass, PlayerClass, PlayersClass, LightingClass, DataModelClass, BaseScriptClass, ScriptClass, LocalScriptClass, ModuleScriptClass, InputObjectClass, TweenClass,

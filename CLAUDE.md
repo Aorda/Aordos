@@ -23,7 +23,7 @@ This project was planned in another chat. This file and the first two hold every
 - Arduino CLI 1.6.1 and board package `arduino:mbed_giga` 4.6.0 are installed, with the USB drivers.
 - **Aordos boots on the GIGA** (`firmware/aordos`): home screen, Pong and System in Luau, status bar, error screen, automatic restart after a crash. 51 pictures per second. Tested on the board with injected taps and keys, 18 misbehaving apps and 9 misbehaving games. Arda played Pong with real fingers and used the Home button at the screen edge: both work well. Not tested yet: the real keyboard, which is not wired.
 - Known limit: if even the interrupts stop, only the hardware watchdog restarts the GIGA. Then no reason is shown and it does not count towards safe mode.
-- **The 3D engine runs** (`src/engine`): a Roblox-style obstacle course, Sky Steps, in the Worlds app, with a walking character, touch controls, camera, collisions, tweens, events and leaderstats. 122 parts at 50.9 pictures per second. 67 checks against Roblox's behaviour pass on the board. A script (`tests/pilot`) finished the course. Not tested yet: real fingers in a 3D game.
+- **The 3D engine runs** (`src/engine`): a Roblox-style obstacle course, Sky Steps, in the Worlds app, with a walking character, touch controls, camera, collisions, tweens, events and leaderstats. 122 parts at 50.9 pictures per second. 88 checks against Roblox's behaviour pass on the board. Loose parts fall, tumble and stack; characters fall apart when they die. A script (`tests/pilot`) finished the course. Not tested yet: real fingers in a 3D game.
 - **Open: the second processor (M4) starts by itself and runs random bytes.** A setting in the chip (option byte BCM4) makes it start at 0x08100000. Aordos is larger than 768 KB, so its own data lies there. In some builds this made the copy to the screen take 9.8 ms instead of 5.1, and it could cause other strange faults. Arduino's RPC library switches the setting off; `aordos.ps1 do "m4 off"` does the same, for good. **Waiting for Arda's yes.** `do m4` shows the state.
 - Feed Okan is not built: ask Arda how the game works.
 - `prototypes/blink` runs on the real board (checked over USB).
@@ -56,6 +56,7 @@ powershell -ExecutionPolicy Bypass -File tools\aordos.ps1 push my-app.luau     #
 powershell -ExecutionPolicy Bypass -File tools\aordos.ps1 do "open pong; wait 500; shot a.png; stat; log"
 powershell -ExecutionPolicy Bypass -File tools\aordos.ps1 test                 # run after every change to the core
 ```
+- `firmware/aordos/tests/physics/run.ps1` tests the physics on the PC. That is a test, not a simulator: Arda does not want a PC version of Aordos.
 - Use `shot` to look at the screen yourself before asking Arda. Look closely, and during play: all tests were green while the character's body stood still at the start, because only a picture showed it.
 - An answer over USB whose length is a multiple of 64 bytes got stuck in the PC. `hw::usbWrite` now prevents that.
 - If the GIGA hangs, opening its port can hang too. Run these commands with a time limit.

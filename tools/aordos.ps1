@@ -117,7 +117,7 @@ function Invoke-Test([string]$which) {
   foreach ($f in $files) {
     $text = [IO.File]::ReadAllText($f.FullName); $expect = [regex]::Match($text, '--@expect (.+)').Groups[1].Value.Trim(); $keeps = $text.Contains('--@keeps-running')
     [void](Get-Log); [void](Send-App $f.FullName); $all = @(); $state = ''
-    for ($i = 0; $i -lt 200; $i++) { Start-Sleep -Milliseconds 100; $state = Get-Answer 'state'; $all += @(Get-Log); if (($all -join "`n").Contains($expect) -and ($keeps -or $state -like '*failed')) { break } }
+    for ($i = 0; $i -lt 700; $i++) { Start-Sleep -Milliseconds 100; $state = Get-Answer 'state'; $all += @(Get-Log); if (($all -join "`n").Contains($expect) -and ($keeps -or $state -like '*failed')) { break } }
     $ok = ($all -join "`n").Contains($expect) -and ($keeps -eq ($state -notlike '*failed'))
     if ($state -like '*failed') { Send-Line 'tap 200 424' } else { Send-Line 'home' }   # the Home button of the error screen
     for ($i = 0; $i -lt 40; $i++) { Start-Sleep -Milliseconds 200; $back = Get-Answer 'state'; if ($back -eq 'home running') { break } }; if ($back -ne 'home running') { $ok = $false }

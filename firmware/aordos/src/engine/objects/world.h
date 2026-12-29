@@ -26,7 +26,6 @@ public:
   Players *players = nullptr;
   Lighting *lighting = nullptr;
   List<JointInstance *> joints; bool jointsChanged = false;  // set when parts or joints come, go or change
-  void findJointsNow() { if (joints.count) { jointsChanged = true; findJoints(); } }   // a body is gone: nothing may point to it any more
   void findJoints();                                      // call before a physics step
   List<Humanoid *> humanoids;                             // all that are in the Workspace
   double time = 0;                                        // seconds since the game started
@@ -45,6 +44,7 @@ public:
 
   void cleanUp();                                         // deletes what was released for later
   void contact(int bodyA, int bodyB, bool began) override;
+  void fell(int body) override;
 
 private:
   friend class Object;

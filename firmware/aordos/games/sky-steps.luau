@@ -13,7 +13,8 @@
 --@|............
 --@|####........
 --@|####........
--- A small obstacle course. Ordinary Roblox code: it would also run in Roblox Studio.
+-- A small obstacle course. Ordinary Roblox code; in Roblox Studio only FallenPartsDestroyHeight has to be set by hand,
+-- in the properties of Workspace, because scripts may not change it there.
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -21,7 +22,7 @@ local TweenService = game:GetService("TweenService")
 local Lighting = game:GetService("Lighting")
 
 Lighting.ClockTime = 10
-Players.RespawnTime = 1.5
+Players.RespawnTime = 2.5
 workspace.FallenPartsDestroyHeight = -40
 
 local course = Instance.new("Folder")

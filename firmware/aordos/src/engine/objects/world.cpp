@@ -60,6 +60,25 @@ void World::findJoints() {
   if (!jointsChanged) return;
   jointsChanged = false;
   for (int i = 0; i < joints.count; i++) joints[i]->refresh();
+  physics.arrange();
+}
+// A falling part went below FallenPartsDestroyHeight: it leaves the world, and so do models that are empty now
+void World::fell(int body) {
+  if (!workspace->falling) return;
+  Object *p = (Object *)scene[body].owner;
+  if (!p) return;
+  p->hold();
+  Object *m = p->parent;
+  if (m) m->hold();
+  p->setParent(nullptr);
+  while (m && m != (Object *)workspace && isA(m->cls, ModelClass) && !m->findClass(BasePartClass, false, true)) {
+    Object *up = m->parent;
+    if (up) up->hold();
+    m->setParent(nullptr); m->release();
+    m = up;
+  }
+  if (m) m->release();
+  p->release();
 }
 void World::cleanUp() { while (released.count) { Object *o = released[--released.count]; o->release(); } }
 

@@ -22,6 +22,12 @@ For now a game is one file. It runs like a `Script` in `ServerScriptService`, be
 
 **All objects:** `Name`, `Parent`, `ClassName`, `Archivable`, attributes, `Clone`, `Destroy`, `ClearAllChildren`, `FindFirstChild` and its relatives, `WaitForChild`, `GetChildren`, `GetDescendants`, `IsA`, `IsDescendantOf`, `GetFullName`, `Changed`, `GetPropertyChangedSignal`, `ChildAdded`, `ChildRemoved`, `DescendantAdded`, `DescendantRemoving`, `AncestryChanged`, `Destroying`.
 
+**Falling and moving parts:** parts that are not `Anchored` fall, tumble, bounce, push each other and come to rest. Parts joined by a `Weld`, `WeldConstraint` or `Motor6D` move as one. `AssemblyLinearVelocity`, `AssemblyAngularVelocity`, `AssemblyMass`, `AssemblyRootPart`, `ApplyImpulse`, `ApplyImpulseAtPosition`, `BreakJoints`. Characters can push them.
+
+**The bottom of the world:** loose parts below `Workspace.FallenPartsDestroyHeight` are removed, and models that become empty with them. `FallHeightEnabled` switches this off. In Roblox, scripts may only read these two; on Aordos they may set them, because there is no properties window.
+
+**Dying:** the joints break and every body part becomes a loose part, with the speed the character had. `Humanoid.BreakJointsOnDeath = false` prevents that. A character also dies when its neck joint or head is gone, unless `RequiresNeck` is false.
+
 **Parts:** `CFrame`, `Position`, `Orientation`, `Rotation`, `Size`, `Color`, `Transparency` (visible or, from 0.98, invisible), `Anchored`, `CanCollide`, `CanTouch`, `CanQuery`, `Material`, `Touched`, `TouchEnded`, `GetPivot`, `PivotTo`, `GetTouchingParts`.
 
 **Workspace:** `Raycast` with `RaycastParams`, `GetPartBoundsInBox`, `Gravity`, `FallenPartsDestroyHeight`, `CurrentCamera`, `SignalBehavior`.
@@ -37,10 +43,10 @@ The exact list is the table in `src/engine/objects/classes.cpp` and the methods 
 ## Different from Roblox
 Aordos says so when a script uses something it does not have: unknown classes, services and members raise an error, and properties without effect write a message once.
 
-- **Parts that are not anchored do not fall yet.** They stay where they are. Only characters move by themselves.
+- All loose parts have the same friction, bounce and weight per stud, whatever their `Material`. Springs, hinges and other constraints are missing.
 - No meshes, textures, materials, lights, shadows, fog or partly transparent parts yet: `Transparency` below 0.98 is drawn solid.
 - No `ScreenGui`, sound, particles, tools, teams, data stores or `BrickColor` yet.
-- `Touched` only fires between a character and a part, not between two parts. For balls, cylinders and wedges it is close, not exact.
+- `Touched` fires for characters and loose parts, not between two anchored parts, as in Roblox. For parts that do not collide it is exact for boxes and balls and close for the other shapes.
 - A property such as `ObjectValue.Value` or `Player.Character` does not keep a removed object alive.
 - `RaycastParams` takes up to 32 objects.
 - A module cannot wait while it loads.
@@ -58,6 +64,7 @@ Measured on the GIGA, 29 December 2026:
 | | |
 |---|---|
 | Sky Steps: 122 parts, 115 in view | 14 ms of the 19.6 ms for one picture, so 50.9 pictures a second |
+| Loose parts tumbling at the same time | about 25 at the full 50.9 pictures; 45 took 18 ms, so 25 pictures a second. Parts at rest cost almost nothing |
 | Drawing 300 parts, with the way to the screen | 11.4 ms |
 | Drawing 1000 parts, with the way to the screen | 19.7 ms |
 | `Instance.new("Part")` | 15 to 37 microseconds |
@@ -68,4 +75,4 @@ Measured on the GIGA, 29 December 2026:
 | `CFrame * CFrame.Angles(...)` | 11 |
 
 ## Tests
-`aordos.ps1 test games` runs `tests/games/selftest.luau`, which checks 67 things against Roblox's behaviour, and nine games that misbehave on purpose. Add a check to the self-test for everything new.
+`aordos.ps1 test games` runs `tests/games/selftest.luau`, which checks 88 things against Roblox's behaviour, and nine games that misbehave on purpose. Add a check to the self-test for everything new.

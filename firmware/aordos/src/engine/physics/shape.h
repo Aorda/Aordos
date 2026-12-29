@@ -1,5 +1,5 @@
 // The three questions every shape answers. Points are in the body's own space. See docs/engine.md, rule 4.
-// (Which faces to draw is in render/shapes.h.)
+// (Its faces are in scene/shapes.h.)
 #pragma once
 #include "../scene/scene.h"
 

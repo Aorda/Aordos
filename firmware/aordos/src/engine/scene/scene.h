@@ -10,6 +10,8 @@ enum Shape : uint8_t { BOX, BALL, CYLINDER, WEDGE, CORNER_WEDGE, SHAPES };
 
 struct Rgb { uint8_t r, g, b; };
 
+struct Mover;          // see physics.h
+
 struct Body {
   CF cf;               // where it is
   CF drawn;            // where it is drawn: between two physics steps for things that move
@@ -22,6 +24,9 @@ struct Body {
   uint8_t material;    // kept for textures later
   uint16_t group;      // bodies of one character share a group and do not collide with each other; 0 = none
   void *owner;         // for the object layer; the scene never looks at it
+  V3 velocity, spin;   // studs and radians per second
+  int root;            // parts that are joined move as one; this is the body that leads them
+  Mover *mover;        // what makes them fall and roll; nullptr for anchored parts and characters
   int16_t cell[4];     // cells of the collision grid: x0, z0, x1, z1
   bool inGrid, isLarge;
 };

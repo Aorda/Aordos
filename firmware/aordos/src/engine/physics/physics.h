@@ -4,7 +4,11 @@
 
 namespace engine {
 
-class ContactListener { public: virtual void contact(int bodyA, int bodyB, bool began) = 0; };
+class ContactListener {
+public:
+  virtual void contact(int bodyA, int bodyB, bool began) = 0;
+  virtual void fell(int body) = 0;              // it is below the bottom of the world
+};
 
 struct Hit { int body = -1; V3 point, normal; float distance = 0; };
 
@@ -21,6 +25,18 @@ struct Walker {
   float sinceGround = 0;
 };
 
+// Joined parts that fall, roll and bounce as one piece
+struct Mover {
+  int body = -1;                  // the one that leads
+  List<int> parts;                // all of them
+  float mass = 1; V3 middle = {}; // its centre of mass, in the space of the leading body
+  float ease[9] = {};             // how easily it turns (the inverse of its inertia), in the same space
+  V3 velocity = {}, spin = {};    // of the centre of mass
+  V3 shift = {}, twist = {};      // moves overlapping parts apart in this step only, without giving them speed
+  float calm = 0; bool asleep = false, keep = false, squeezed = false;
+  CF before = IDENTITY;
+};
+
 // Holds body B at a fixed place on body A
 struct Joint { int a = -1, b = -1; CF c0 = IDENTITY, c1 = IDENTITY, transform = IDENTITY; bool on = true; };
 
@@ -29,14 +45,19 @@ public:
   static constexpr float STEP = 1 / 60.0f;
   Scene &scene;
   ContactListener *listener = nullptr;
-  float gravity = 196.2f;
-  List<Walker *> walkers; List<Joint *> joints;
+  float gravity = 196.2f, bottom = -500;
+  List<Walker *> walkers; List<Joint *> joints; List<Mover *> movers;
 
-  Physics(Scene &s) : scene(s) {}
+  Physics(Scene &s);
   ~Physics();
   void added(int body);           // call after any of these changed the scene
   void moved(int body);
   void removed(int body);
+  void arrange();                 // works out which parts move together; after joints, anchoring or parts changed
+  void wake(int body);
+  void push(int body, V3 impulse, V3 at);
+  void setMotion(int body, V3 velocity, V3 spin);
+  bool jointsMoved = true;        // a joint of anchored parts has to be worked out again
 
   bool raycast(V3 from, V3 dir, Hit &hit, bool (*want)(int body, void *data) = nullptr, void *data = nullptr);
   int inBox(const CF &cf, V3 half, int *out, int room, bool (*want)(int body, void *data) = nullptr, void *data = nullptr);
@@ -51,10 +72,29 @@ private:
   uint32_t stamp = 0; List<uint32_t> seen;
   struct Pair { int a, b; bool still; };
   List<Pair> touching;
+  struct Link { Joint *joint; bool back; };               // back: from B to A
+  List<Link> chain;                                       // in the order in which the positions follow from each other
+  struct Contact { int ia, ib; Mover *a, *b; V3 at, n, ra, rb, t1, t2; float depth, wanted, massN, mass1, mass2, sumN, sum1, sum2, apart, sumA; };
+  List<Contact> hits, lastHits; List<Pair> looseTouch; List<int> disturbed;
   void put(int body); void takeOut(int body);
   template <class F> void near(float x0, float z0, float x1, float z1, F f);
   void walk(Walker &w); void collide(Walker &w, V3 &p); void contacts();
+  void moveLoose(); void findHits(int part, int other); void solve(); void weigh(Mover &m);
   void holdJoints(bool drawn);
 };
+
+inline int cellOf(float v, int size) { return (int)floorf(clampf(v, -500000, 500000) / size); }
+// Calls f for every body whose cells lie in this rectangle, seen from above. f must not ask for others in the meantime
+template <class F> void Physics::near(float ax, float az, float bx, float bz, F f) {
+  stamp++;
+  for (int i = 0; i < large.count; i++) f(large[i]);
+  int x0 = cellOf(ax, CELL), x1 = cellOf(bx, CELL), z0 = cellOf(az, CELL), z1 = cellOf(bz, CELL);
+  if (x1 - x0 >= CELLS) x1 = x0 + CELLS - 1;
+  if (z1 - z0 >= CELLS) z1 = z0 + CELLS - 1;
+  for (int x = x0; x <= x1; x++) for (int z = z0; z <= z1; z++) {
+    List<int> &l = grid[(x & (CELLS - 1)) * CELLS + (z & (CELLS - 1))];
+    for (int i = 0; i < l.count; i++) { int id = l[i]; if (seen[id] != stamp) { seen[id] = stamp; f(id); } }
+  }
+}
 
 }
