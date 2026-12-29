@@ -46,7 +46,7 @@ size_t mainStackPeak();
 
 // When something goes badly wrong, the GIGA restarts and Aordos can say what happened
 void restart();
-void alive();                           // call at least every 8 seconds, or the watchdog restarts the GIGA
+void alive();                           // call at least every 6 seconds, or the GIGA restarts
 void setActivity(const char *what);     // what to blame if it crashes now
 const char *lastCrash();                // why the GIGA restarted, or nullptr after a normal start
 bool safeMode();                        // true after 3 crashes in a row right after starting

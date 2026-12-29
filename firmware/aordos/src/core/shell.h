@@ -3,6 +3,7 @@
 
 namespace shell {
 void run();                      // never returns
+void runSafely();                // after repeated crashes: no apps, only a message and the USB commands
 bool open(const char *id);       // switches app before the next picture; false if there is no such app
 void home();
 const char *appId();             // the app on the screen, or about to be

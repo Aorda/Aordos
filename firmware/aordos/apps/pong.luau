@@ -146,6 +146,7 @@ function app.draw()
 
 	if winner then
 		local title = if winner == left then (if twoPlayers then "Left wins" else "You win") else (if twoPlayers then "Right wins" else "Computer wins")
+		screen.rect(W / 2 - 10, 170, 20, 120, BACK) -- hides the net behind the text
 		screen.text(title, W / 2, 180, PAPER, "large", "center")
 		screen.text("Tap to play again", W / 2, 240, SOFT, "normal", "center")
 	else

@@ -12,12 +12,15 @@ A handheld computer that Arda is building, running his own "OS" on an Arduino. I
 ## Read first
 - `docs/roblox-plan.md`: the options, the decisions and the stages. **Follow its stages.**
 - `docs/open-source-and-budget.md`: what Roblox has published, measured sizes, space rules, first games.
+- `docs/apps.md`: how to write an Aordos app, and every command apps can use. Keep it up to date.
 
-This project was planned in another chat. This file and those two hold everything decided there.
+This project was planned in another chat. This file and the first two hold everything decided there.
 
 ## Status (29 Dec 2026, evening)
 - The GIGA has arrived and is connected over USB-C. It first showed no lights because the wrong port was used. It is detected and uploads work. Its port was COM3 while a program runs, COM4 in upload mode.
 - Arduino CLI 1.6.1 and board package `arduino:mbed_giga` 4.6.0 are installed, with the USB drivers.
+- **Aordos boots on the GIGA** (`firmware/aordos`): home screen, Pong and System in Luau, status bar, error screen, automatic restart after a crash. 51 pictures per second. Tested on the board with injected taps and 17 misbehaving apps. Not tested yet: real fingers on Aordos, and keys, because the keyboard is not wired.
+- Feed Okan is not built: ask Arda how the game works.
 - `prototypes/blink` runs on the real board (checked over USB).
 - `prototypes/giga-engine-test` runs on the real board: 25.5 fps with 100, 300 and 1000 parts. Arda confirmed the picture is upright (USB ports on the left) and smooth. The copy to the screen is the limit, not the engine. Details in `docs/roblox-plan.md`.
 - `prototypes/touch-test` runs on the real board: touch works. Five targets were hit within 26 pixels, and three fingers at once were recorded. Four and five fingers and the outer edges are not tested yet.
@@ -30,7 +33,7 @@ This project was planned in another chat. This file and those two hold everythin
 3. Done: install the board package, then build and upload a blink sketch.
 4. Done: upload `prototypes/giga-engine-test` and save the numbers in `docs/roblox-plan.md`.
 5. Done: a test that shows touch points on the screen.
-6. Then stage 3: the C++ core and the first Luau apps.
+6. Stage 3, in progress: the C++ core and the first Luau apps.
 
 ## Board shows no life
 - With working power, the power light is lit. It is marked ON, next to the USB-C port. The Display Shield mounts on the underside of the GIGA, so it does not cover the lights.
@@ -41,6 +44,18 @@ This project was planned in another chat. This file and those two hold everythin
 - A light that repeats 4 slow and 4 fast red flashes means the program crashed. Press RST twice and upload again.
 
 ## Tools (Windows)
+**For Aordos itself, use `tools/aordos.ps1`.** It packs the apps, builds, checks the storage limits, uploads, and talks to the running GIGA:
+```
+powershell -ExecutionPolicy Bypass -File tools\aordos.ps1 run                  # build and upload
+powershell -ExecutionPolicy Bypass -File tools\aordos.ps1 push my-app.luau     # try an app without uploading
+powershell -ExecutionPolicy Bypass -File tools\aordos.ps1 do "open pong; wait 500; shot a.png; stat; log"
+powershell -ExecutionPolicy Bypass -File tools\aordos.ps1 test                 # run after every change to the core
+```
+- Use `shot` to look at the screen yourself before asking Arda.
+- If the GIGA hangs, opening its port can hang too. Run these commands with a time limit.
+- After three crashes in a row right after starting, Aordos starts in safe mode: a message, no apps, and uploads and `shot` still work.
+
+For the prototypes, use Arduino CLI directly:
 ```
 arduino-cli core update-index
 arduino-cli core install arduino:mbed_giga --run-post-install
@@ -73,7 +88,10 @@ arduino-cli monitor -p COMx --config baudrate=115200
 - **Scripts are compiled on the GIGA** (decided by Arda, 29 December 2026). Apps and games are stored as Luau source text, never as bytecode files: Luau does not check bytecode for damage. Give the compiler about 1 MB of slow memory as its stack, see `prototypes/compiler-test`.
 - Games, levels, pictures and sounds live on the microSD card.
 - What Aordos should do without a PC is listed in `docs/roblox-plan.md`, "Aordos stands on its own".
-- `libraries/Luau` is Roblox's Luau, slimmed for the GIGA. Rebuild it with its `build-luau.sh`.
+- `libraries/Luau` is Roblox's Luau, slimmed for the GIGA. Rebuild it with its `build-luau.sh`. `libraries/LuauCompiler` is the matching compiler; both must come from the same Luau version.
+- Where things are in `firmware/aordos`: `src/hw/giga.cpp` hardware layer, `src/core/shell.cpp` status bar, error screen and switching apps, `src/core/host.cpp` runs one app, `src/core/gfx.cpp` drawing, `src/core/dev.cpp` USB commands, `apps/` the Luau apps, `tests/` apps that misbehave on purpose.
+- Aordos runs on its own 512 KB stack in slow memory. Luau can nest 200 calls through C++, which used 231 KB in the tests; with 96 KB the GIGA crashed.
+- Luau reports errors by jumping (longjmp). Functions that Luau calls must not hold C++ objects with destructors, such as `std::string`.
 - The 3D test puts its picture at address 0x30000000, a memory bank that is free only while the M4 core is unused.
 - SD card: SdFat, using `SPI1`.
 

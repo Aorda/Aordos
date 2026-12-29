@@ -100,7 +100,7 @@ function Get-Log { $port.WriteLine('log'); while (($r = $port.ReadLine()) -ne 'E
 function Invoke-Test {
   $bad = 0
   foreach ($f in Get-ChildItem "$sketch\tests\*.luau") {
-    $text = [IO.File]::ReadAllText($f.FullName); $expect = [regex]::Match($text, '-- (.+)').Groups[1].Value.Trim(); $keeps = $text.Contains('---running')
+    $text = [IO.File]::ReadAllText($f.FullName); $expect = [regex]::Match($text, '--@expect (.+)').Groups[1].Value.Trim(); $keeps = $text.Contains('--@keeps-running')
     [void](Get-Log); [void](Send-App $f.FullName); $all = @(); $state = ''
     for ($i = 0; $i -lt 60; $i++) { Start-Sleep -Milliseconds 100; $state = Get-Answer 'state'; $all += @(Get-Log); if (($all -join "`n").Contains($expect) -and ($keeps -or $state -like '*failed')) { break } }
     $ok = ($all -join "`n").Contains($expect) -and ($keeps -eq ($state -notlike '*failed'))
@@ -110,7 +110,7 @@ function Invoke-Test {
     if (-not $ok) { "      expected: $expect | state: $state | afterwards: $back" }
     if ($all -match 'left \d+ bytes behind') { $bad++; '      lost memory' }
   }
-  foreach ($app in 'pong', 'system') { [void](Get-Log); Send-Line "cycle $app 50"; $done = $null; for ($i = 0; $i -lt 120 -and -not $done; $i++) { Start-Sleep -Milliseconds 250; $done = Get-Log | Where-Object { $_ -match 'done|stopped|behind' } }
+  foreach ($app in 'pong', 'system', 'system') { [void](Get-Log); Send-Line "cycle $app 50"; $done = $null; for ($i = 0; $i -lt 120 -and -not $done; $i++) { Start-Sleep -Milliseconds 250; $done = Get-Log | Where-Object { $_ -match 'done|stopped|behind' } }
     $ok = "$done" -match 'slow memory \+0 bytes'; if (-not $ok) { $bad++ }; '{0}  {1}' -f $(if ($ok) { 'ok  ' } else { 'FAIL' }), "$done" }
   Get-Answer 'stat'
   Send-Line 'restart'   # forgets the test apps

@@ -158,6 +158,19 @@ static void picture() {
   f.drawMs = smooth(f.drawMs, (t3 - t2) / 1000.0f); f.showMs = smooth(f.showMs, (hw::micros() - t3) / 1000.0f);
 }
 
+void runSafely() {
+  auto say = [](const char *s, float y, gfx::Color c, gfx::Size size) { gfx::text(s, 40, y, c, size); };
+  gfx::area(0, 0, hw::W, hw::H);
+  gfx::clear(INK);
+  say("Safe mode", 60, PAPER, gfx::LARGE);
+  say("Aordos crashed three times in a row right after starting,", 140, PAPER, gfx::SMALL);
+  say("so it stopped to avoid crashing again. The last problem was:", 168, PAPER, gfx::SMALL);
+  say(hw::lastCrash() ? hw::lastCrash() : "", 212, rgb(250, 190, 90), gfx::SMALL);
+  say("Press RST once to try again, or upload another version.", 256, PAPER, gfx::SMALL);
+  hw::show();
+  for (;;) { hw::alive(); dev::poll(); hw::sleep(20); }
+}
+
 void run() {
   if (!hw::touchWorks()) log("The touch chip does not answer");
   apps::begin();

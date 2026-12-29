@@ -9,6 +9,6 @@
 
 void setup() {
   hw::begin();
-  if (!hw::safeMode()) hw::startMain(shell::run);   // in safe mode nothing runs, so a new version can be uploaded
+  hw::startMain(hw::safeMode() ? shell::runSafely : shell::run);
 }
 void loop() { delay(1000); }

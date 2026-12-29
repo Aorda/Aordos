@@ -19,6 +19,7 @@ struct Note { uint32_t magic, crashes; char activity[24], reason[72]; };
 static Note &note = *(Note *)0x3800F000;
 static const uint32_t MAGIC = 0xA02D0526;
 static char activity[24] = "starting", crashText[120];
+static volatile uint32_t lastAlive = 0;
 static bool safe = false;
 
 static void crash(const char *reason) {
@@ -39,10 +40,8 @@ extern "C" void mbed_die(void) { crash("stopped by Mbed OS"); for (;;) {} }
 namespace hw {
 
 static void readNote() {
-  bool watchdog = RCC->RSR & RCC_RSR_IWDG1RSTF, crashed = note.magic == MAGIC && note.reason[0];
-  __HAL_RCC_CLEAR_RESET_FLAGS();
+  bool crashed = note.magic == MAGIC && note.reason[0];
   if (note.magic != MAGIC) { memset(&note, 0, sizeof note); note.magic = MAGIC; }
-  if (watchdog && !crashed) { note.crashes++; crashed = true; strcpy(note.reason, "it stopped responding"); }
   if (crashed) snprintf(crashText, sizeof crashText, "%s: %s", note.activity, note.reason); else note.crashes = 0;
   safe = note.crashes >= 3;
   if (safe) note.crashes = 0;
@@ -52,12 +51,9 @@ static void readNote() {
 const char *lastCrash() { return crashText[0] ? crashText : nullptr; }
 bool safeMode() { return safe; }
 void restart() { NVIC_SystemReset(); }
-void setActivity(const char *what) {
-  strncpy(activity, what, sizeof activity - 1);
-  strncpy(note.activity, what, sizeof note.activity - 1);   // for the watchdog, which gives no warning
-  SCB_CleanDCache_by_Addr((uint32_t *)&note, sizeof note);
-}
+void setActivity(const char *what) { strncpy(activity, what, sizeof activity - 1); }
 void alive() {
+  lastAlive = ::millis();
   mbed::Watchdog::get_instance().kick();
   if (note.crashes && ::millis() > 20000) { note.crashes = 0; SCB_CleanDCache_by_Addr((uint32_t *)&note, sizeof note); }   // running well again
 }
@@ -108,7 +104,13 @@ void sleep(uint32_t ms) { delay(ms); }
 int64_t clock() { time_t t = time(nullptr); return t > 1700000000 ? t : 0; }
 void setClock(int64_t seconds) { set_time((time_t)seconds); }
 static mbed::Ticker ticker;
-void every100ms(void (*task)()) { ticker.attach(mbed::callback(task), std::chrono::milliseconds(100)); }
+static void (*tickTask)();
+static void tick() {
+  // Notices a freeze before the hardware watchdog does, so there is time to write down what happened
+  if (::millis() - lastAlive > 6000) crash("it stopped responding");
+  tickTask();
+}
+void every100ms(void (*task)()) { tickTask = task; lastAlive = ::millis(); ticker.attach(mbed::callback(tick), std::chrono::milliseconds(100)); }
 
 // ---- Memory ----
 static size_t used = 0;
@@ -160,7 +162,7 @@ static unsigned char *mainStack;
 static void (*mainTask)();
 void startMain(void (*task)()) {
   mainTask = task;
-  mainStack = (unsigned char *)SDRAM.malloc(MAIN_STACK);
+  mainStack = (unsigned char *)slowAlloc(MAIN_STACK);
   mbed::Watchdog::get_instance().start(8000);
   static rtos::Thread t(osPriorityNormal, MAIN_STACK, mainStack, "aordos");
   t.start([] {
