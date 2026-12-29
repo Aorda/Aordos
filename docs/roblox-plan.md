@@ -97,7 +97,7 @@ These are cheap today and expensive to change later.
 4. **The same core runs on a PC.** Build the simulator first; add a memory limit to it that matches the GIGA.
 5. **3D is drawn at 400x240 and doubled to 800x480.** Text and menus are drawn at full size on top.
 6. **A game world is a list of objects plus updates.** Local scripts (A), the live relay (B) and later features all feed the same list. Video (D) is a separate full-screen mode.
-7. **Input is events:** key down, key up, touch. The keyboard already reports both.
+7. **Input is events:** key down, key up, touch. The keyboard already reports both. Touchscreen and keyboard are the only inputs; there is no mouse, at least not at first. Games that expect a mouse need touch or key controls when we port them.
 8. **A PC tool does the heavy work.** It compiles scripts to bytecode, so the GIGA carries no compiler. It also reads `.rbxl` place files (`rbx-dom` is open source), strips what we do not support and writes the Aordos package. The GIGA never parses Roblox files.
 9. **Fixed memory budget,** checked in every build:
 

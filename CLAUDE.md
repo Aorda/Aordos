@@ -28,14 +28,14 @@ This project was planned in another chat. This file and those two hold everythin
 2. Done: `git init`, first commit.
 3. Done: install the board package, then build and upload a blink sketch.
 4. Done: upload `prototypes/giga-engine-test` and save the numbers in `docs/roblox-plan.md`.
-5. A test that shows touch points and a USB mouse on the screen. Touch is done, the mouse is not.
+5. Done: a test that shows touch points on the screen.
 6. Then stage 3: the C++ core and the PC simulator.
 
 ## Board shows no life
 - With working power, the power light is lit. It is marked ON, next to the USB-C port. The Display Shield mounts on the underside of the GIGA, so it does not cover the lights.
 - Check the port first: this happened once because the wrong port was used.
 - Try a USB-C cable that is known to carry data, plugged straight into the PC, not into a hub. A dead cable gives no light. A charge-only cable gives light, but the PC does not see the board.
-- Use the GIGA's USB-C port. **Never connect its USB-A port to a PC**: that port is for a mouse or keyboard and can damage the PC.
+- Use the GIGA's USB-C port. **Never connect its USB-A port to a PC**: that port is for plugging in USB devices and can damage the PC. Aordos does not use it.
 - When it has power but is not detected: press RST twice quickly. The green light next to BOOT0 should start pulsing, then upload.
 - A light that repeats 4 slow and 4 fast red flashes means the program crashed. Press RST twice and upload again.
 
@@ -71,13 +71,14 @@ arduino-cli monitor -p COMx --config baudrate=115200
 - SD card: SdFat, using `SPI1`.
 
 ### Input
+**Decided 29 December 2026: input is the touchscreen and the built-in keyboard only.** No mouse, at least not at first. Everything in Aordos and its games must work with those two.
+
 All sources become the same kind of event in one queue (key down, key up, pointer move, pointer down, pointer up), which goes to the open app. Inside the Roblox app they become `UserInputService` events.
 
 | Source | Connection | Notes |
 |---|---|---|
 | M5Stack keyboard | I2C + INT pin | Reports press and release. Main input |
 | Touchscreen | built into the shield | Tested, works. Chip GT911 at 0x5D on `Wire1`. Lying down with the USB ports on the left: x = touch y, y = 479 - touch x. Use the library `Arduino_GigaDisplayTouch` 1.1.2 only to start the chip and read the fingers directly, as `prototypes/touch-test` does: the library reports "no fingers" and "nothing new" as the same thing, and has room for 5 fingers while this chip is set up for 10 |
-| USB mouse | GIGA USB-A port | Later. Set PA_15 HIGH to power the port. `USBHostGiga` is still alpha; `Arduino_USBHostMbed5` is the other library |
 
 ## Hardware
 | Part | Notes |
