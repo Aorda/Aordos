@@ -1,0 +1,129 @@
+#include "dev.h"
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "../hw/hw.h"
+#include "apps.h"
+#include "events.h"
+#include "host.h"
+#include "shell.h"
+
+namespace dev {
+
+// The last lines that apps printed, kept until the PC asks for them
+static char history[4096]; static size_t historySize = 0;
+void log(const char *line) {
+  size_t n = strlen(line) + 1;
+  if (n >= sizeof history) return;
+  if (historySize + n > sizeof history) {   // forget the oldest half
+    size_t drop = sizeof history / 2;
+    while (drop < historySize && history[drop - 1] != '\n') drop++;
+    if (historySize - drop + n > sizeof history) drop = historySize;
+    memmove(history, history + drop, historySize - drop); historySize -= drop;
+  }
+  memcpy(history + historySize, line, n - 1); history[historySize + n - 1] = '\n'; historySize += n;
+}
+
+static void say(const char *format, ...) {
+  char s[400]; va_list a; va_start(a, format); int n = vsnprintf(s, sizeof s - 1, format, a); va_end(a);
+  if (n > (int)sizeof s - 2) n = sizeof s - 2;
+  s[n++] = '\n'; hw::usbWrite(s, n);
+}
+
+// The picture on the screen, row by row, as pairs of (how many, colour)
+static void screenshot() {
+  const uint16_t *fb = hw::shown();
+  static uint16_t out[512]; int k = 0;
+  uint32_t run = 0; uint16_t colour = 0;
+  say("SHOT %d %d", hw::W, hw::H);
+  auto flush = [&] { out[k++] = run; out[k++] = colour; if (k == 512) { hw::usbWrite(out, sizeof out); k = 0; } };
+  for (int y = 0; y < hw::H; y++)
+    for (int x = 0; x < hw::W; x++) {
+      uint16_t c = fb[x * hw::H + hw::H - 1 - y];
+      if (run && c == colour && run < 65535) run++;
+      else { if (run) flush(); colour = c; run = 1; }
+    }
+  flush();
+  hw::usbWrite(out, k * 2);
+}
+
+// Receives an app and opens it. The PC sends 128 bytes at a time and waits for a dot after each part.
+static void receive(const char *id, size_t size) {
+  char *source = size && size < 512 * 1024 ? (char *)hw::slowAlloc(size + 1) : nullptr;
+  if (!source) { say("ERR no room"); return; }
+  say("READY");
+  uint32_t start = hw::millis();
+  for (size_t n = 0; n < size;) {
+    int c = hw::usbRead();
+    hw::alive();
+    if (c < 0) { if (hw::millis() - start > 3000) { hw::slowFree(source); say("ERR timeout"); return; } continue; }
+    source[n++] = c; start = hw::millis();
+    if (n % 128 == 0 || n == size) hw::usbWrite(".", 1);
+  }
+  source[size] = 0;
+  App *running = apps::find(id);
+  if (running) host::close();   // it may be the app on the screen
+  if (!apps::install(id, source, size)) { hw::slowFree(source); shell::home(); say("\nERR the app list is full"); return; }
+  shell::open(id);
+  say("\nOK");
+}
+
+// Opens and closes an app many times, to see whether memory gets lost
+// The memory of the running app itself is left out, because that changes all the time.
+static struct { char id[16]; int left, wait; size_t slow, fast; bool inApp; } cycle;
+static void stepCycle() {
+  if (!cycle.left || cycle.wait-- > 0) return;
+  cycle.wait = 2;
+  if (cycle.inApp) {
+    shell::home(); cycle.inApp = false;
+    if (--cycle.left == 0) { cycle.left = -1; cycle.wait = 4; }
+  } else if (cycle.left < 0) {
+    char s[160]; snprintf(s, sizeof s, "cycle %s done | slow memory %+d bytes | fast memory %+d bytes", cycle.id, (int)(hw::slowUsed() - host::memoryUsed() - cycle.slow), (int)(cycle.fast - hw::fastFree()));
+    log(s); cycle.left = 0;
+  } else { shell::open(cycle.id); cycle.inApp = true; }
+}
+
+static void run(char *line) {
+  char a[24] = "", b[24] = ""; int x = 0, y = 0, f = 0;
+  if (!strcmp(line, "ping")) say("AORDOS 2.0");
+  else if (!strcmp(line, "shot")) screenshot();
+  else if (!strcmp(line, "log")) { hw::usbWrite(history, historySize); historySize = 0; say("END"); }
+  else if (!strcmp(line, "home")) { shell::home(); say("OK"); }
+  else if (sscanf(line, "open %15s", a) == 1) say(shell::open(a) ? "OK" : "ERR no such app");
+  else if (sscanf(line, "down %d %d %d", &f, &x, &y) == 3) { events::inject(f, x, y, true); say("OK"); }
+  else if (sscanf(line, "up %d", &f) == 1) { events::inject(f, 0, 0, false); say("OK"); }
+  else if (sscanf(line, "key %11s %7s", a, b) == 2) {
+    Event e = {}; e.kind = !strcmp(b, "down") ? Event::KEY_DOWN : Event::KEY_UP;
+    snprintf(e.key, sizeof e.key, "%s", a); events::push(e); say("OK");
+  }
+  else if (!strncmp(line, "time ", 5)) { hw::setClock(atoll(line + 5)); say("OK"); }
+  else if (sscanf(line, "push %15s %d", a, &x) == 2) receive(a, x);
+  else if (sscanf(line, "cycle %15s %d", a, &x) == 2) {
+    if (!apps::find(a) || x < 1) { say("ERR"); return; }
+    snprintf(cycle.id, sizeof cycle.id, "%s", a); cycle.left = x; cycle.wait = 2; cycle.inApp = false;
+    cycle.slow = hw::slowUsed() - host::memoryUsed(); cycle.fast = hw::fastFree(); say("OK");
+  }
+  else if (!strcmp(line, "state")) say("%s %s", shell::appId(), shell::hasFailed() ? "failed" : "running");
+  else if (!strcmp(line, "crash")) { say("OK"); hw::sleep(50); ((void (*)())0xDEAD0001)(); }   // to test the restart after a crash
+  else if (!strcmp(line, "hang")) { say("OK"); for (;;) {} }                                     // to test the watchdog
+  else if (!strcmp(line, "restart")) { say("OK"); hw::sleep(100); hw::restart(); }
+  else if (!strcmp(line, "stat")) {
+    auto &t = host::frame;
+    say("fps %.1f | input %.2f ms, update %.2f ms, draw %.2f ms, show %.2f ms | app memory %u KB | slow memory %u of %u KB | fast memory free %u KB | stack %u of %u bytes",
+      t.fps, t.inputMs, t.updateMs, t.drawMs, t.showMs, (unsigned)(host::memoryUsed() / 1024), (unsigned)(hw::slowUsed() / 1024), (unsigned)(hw::slowTotal() / 1024),
+      (unsigned)(hw::fastFree() / 1024), (unsigned)hw::mainStackPeak(), (unsigned)hw::mainStackSize());
+  }
+  else if (line[0]) say("ERR what is '%.40s'?", line);
+}
+
+void poll() {
+  static char line[100]; static size_t n = 0;
+  stepCycle();
+  for (int c; (c = hw::usbRead()) >= 0;) {
+    if (c == '\n') { line[n] = 0; n = 0; run(line); return; }
+    if (c != '\r' && n < sizeof line - 1) line[n++] = c;
+  }
+}
+
+}

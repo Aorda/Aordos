@@ -31,11 +31,9 @@ Normal scripts need under 10 KB of stack, but nesting can need far more, and a s
 The three larger scripts come from the benchmarks in Luau's own repository.
 
 ## Build
-In Git Bash, from the Aordos folder. `ARM` is the compiler that comes with Arduino's GIGA package.
+In Git Bash, from the Aordos folder. `LUAU` is a copy of https://github.com/luau-lang/luau.
 ```
-ARM="$LOCALAPPDATA/Arduino15/packages/arduino/tools/arm-none-eabi-gcc/7-2017q4/bin" prototypes/compiler-test/build-compiler.sh
-arduino-cli compile --fqbn arduino:mbed_giga:giga --libraries libraries --libraries prototypes/compiler-test/build/libraries \
-  --build-property "compiler.c.elf.extra_flags=-Wl,--wrap=_Znwj,--wrap=_Znaj,--wrap=_ZdlPv,--wrap=_ZdaPv,--wrap=_ZdlPvj,--wrap=_ZdaPvj" \
-  prototypes/compiler-test/compiler_test
+LUAU=/path/to/luau prototypes/compiler-test/pack-scripts.sh
+arduino-cli compile --fqbn arduino:mbed_giga:giga --libraries libraries prototypes/compiler-test/compiler_test
 ```
-The `--wrap` part sends the compiler's memory requests to the slow memory. For the size without the compiler, add `--build-property "compiler.cpp.extra_flags=-DWITH_COMPILER=0"`.
+The compiler itself is in `libraries/LuauCompiler`. For the size without the compiler, add `--build-property "compiler.cpp.extra_flags=-DWITH_COMPILER=0"`.

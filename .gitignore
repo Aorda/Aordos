@@ -7,3 +7,7 @@ __pycache__/
 
 # Settings for this PC only
 .claude/settings.local.json
+
+# Made by scripts
+prototypes/compiler-test/compiler_test/scripts.h
+firmware/aordos/src/core/apps_data.h

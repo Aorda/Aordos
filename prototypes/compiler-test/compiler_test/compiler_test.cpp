@@ -5,11 +5,10 @@
 #include "SDRAM.h"
 #include <Luau.h>
 #include <LuauCompiler.h>
-#include <scripts.h>
+#include "scripts.h"   // made by pack-scripts.sh; also holds the scene compiled on the PC
 #include <mbed.h>
 #include <new>
 #include <string>
-#include <scene_bytecode.h>   // the scene, compiled on the PC
 #ifndef WITH_COMPILER
 #define WITH_COMPILER 1
 #endif

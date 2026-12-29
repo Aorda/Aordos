@@ -1,0 +1,58 @@
+// Hardware layer. giga.cpp is the only file in Aordos that may include Arduino headers.
+#pragma once
+#include <stddef.h>
+#include <stdint.h>
+
+namespace hw {
+
+// Screen, lying down with the GIGA's USB ports on the left.
+const int W = 800, H = 480;
+void begin();              // screen, touch and USB
+bool touchWorks();
+uint16_t *frame();         // the picture being drawn; pixel (x, y) is frame()[x * H + H - 1 - y]
+const uint16_t *shown();   // the picture on the screen now
+void show();               // swaps the two, waits for the screen
+
+// Touch
+const int MAX_FINGERS = 5;
+struct Finger { uint8_t id; int16_t x, y; };
+int fingers(Finger out[MAX_FINGERS]);   // -1 = nothing new since the last call
+
+// Time
+uint32_t millis();
+uint32_t micros();
+void sleep(uint32_t ms);
+int64_t clock();           // seconds since 1970 in local time, 0 = not set
+void setClock(int64_t seconds);
+void every100ms(void (*task)());        // runs in an interrupt: keep it tiny
+
+// Memory. "Slow" is the 8 MB memory, "fast" the memory inside the chip.
+void *slowAlloc(size_t size);
+void slowFree(void *p);
+bool isSlow(const void *p);
+size_t slowUsed();
+size_t slowTotal();
+size_t fastFree();
+size_t programSize();
+
+// Runs a task with its own stack in slow memory and waits for it. Returns false if there is no memory.
+bool runWithStack(void (*task)(), size_t stackSize);
+bool inTask();             // true inside that task
+
+// The stack Aordos itself runs on
+void startMain(void (*task)());
+size_t mainStackSize();
+size_t mainStackPeak();
+
+// When something goes badly wrong, the GIGA restarts and Aordos can say what happened
+void restart();
+void alive();                           // call at least every 8 seconds, or the watchdog restarts the GIGA
+void setActivity(const char *what);     // what to blame if it crashes now
+const char *lastCrash();                // why the GIGA restarted, or nullptr after a normal start
+bool safeMode();                        // true after 3 crashes in a row right after starting
+
+// USB connection to a PC, only used for development
+int usbRead();             // -1 = nothing there
+void usbWrite(const void *data, size_t size);
+
+}

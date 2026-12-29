@@ -1,0 +1,129 @@
+# Builds Aordos and talks to the GIGA over USB.
+#   aordos.ps1 build                 packs the apps, builds, prints and checks the sizes
+#   aordos.ps1 upload                sends the last build to the GIGA
+#   aordos.ps1 push my-app.luau      runs an app on the GIGA at once, until the next restart
+#   aordos.ps1 shot picture.png      saves what is on the screen
+#   aordos.ps1 test                  runs the apps in firmware/aordos/tests, which misbehave on purpose
+#   aordos.ps1 do "open pong; wait 500; shot a.png; stat; log"
+#     also: home, tap X Y, down FINGER X Y, up FINGER, key NAME down|up, time, cycle APP TIMES, state, restart, ping
+param([Parameter(Mandatory)][string]$Command, [string]$Argument)
+$ErrorActionPreference = 'Stop'
+$root = Split-Path $PSScriptRoot; $sketch = "$root\firmware\aordos"; $build = "$root\build\aordos"; $fqbn = 'arduino:mbed_giga:giga'
+$LIMIT_ALL = 1200KB; $LIMIT_LUAU = 650KB   # from docs/open-source-and-budget.md
+$cli = (Get-Command arduino-cli -ErrorAction SilentlyContinue).Source; if (-not $cli) { $cli = "$env:ProgramFiles\Arduino CLI\arduino-cli.exe" }
+
+function Find-Giga {
+  $live = [IO.Ports.SerialPort]::GetPortNames()
+  foreach ($id in '0266', '0366') {
+    foreach ($k in Get-ChildItem "HKLM:\SYSTEM\CurrentControlSet\Enum\USB" -ErrorAction SilentlyContinue | Where-Object { $_.PSChildName -like "VID_2341&PID_$id*" }) {
+      foreach ($d in Get-ChildItem $k.PSPath) { $p = (Get-ItemProperty "$($d.PSPath)\Device Parameters" -ErrorAction SilentlyContinue).PortName; if ($p -and $live -contains $p) { return $p } }
+    }
+  }
+  throw 'The GIGA is not connected.'
+}
+
+function Invoke-Build {
+  $s = New-Object Text.StringBuilder
+  [void]$s.Append("// Made by tools/aordos.ps1 from firmware/aordos/apps. Do not edit.`n")
+  $names = @(Get-ChildItem "$sketch\apps\*.luau" | Sort-Object Name)
+  foreach ($f in $names) { $t = [IO.File]::ReadAllText($f.FullName) -replace "`r", ''; if ($t.Contains(')LUAU"')) { throw "$($f.Name) contains )LUAU`"" }; [void]$s.Append("static const char APP_$($f.BaseName)[] = R`"LUAU($t)LUAU`";`n") }
+  [void]$s.Append("static const struct { const char *id, *source; size_t size; } BUILT_IN[] = {`n")
+  foreach ($f in $names) { [void]$s.Append("  { `"$($f.BaseName)`", APP_$($f.BaseName), sizeof APP_$($f.BaseName) - 1 },`n") }
+  [void]$s.Append("};`n"); [IO.File]::WriteAllText("$sketch\src\core\apps_data.h", $s.ToString(), (New-Object Text.UTF8Encoding $false))
+  New-Item -ItemType Directory -Force $build | Out-Null
+  $ErrorActionPreference = 'Continue'
+  $log = & $cli compile --no-color --warnings default --fqbn $fqbn --libraries "$root\libraries" --build-path $build $sketch 2>&1 | ForEach-Object { "$_" }
+  $code = $LASTEXITCODE; $ErrorActionPreference = 'Stop'
+  $log | Where-Object { $_ -match 'aordos.*(error|warning):|undefined reference|error:' } | Select-Object -First 25
+  if ($code) { $log | Select-Object -Last 5; throw 'The build failed.' }
+  $size = 0; $ram = 0
+  if (($log -join "`n") -match '(\d+) byte[^\d]+\((\d+)%\)[\s\S]*?(\d+) byte[^\d]+\((\d+)%\)') { $size = [int]$Matches[1]; $ram = [int]$Matches[3] }
+  $luau = 0; foreach ($m in [regex]::Matches([IO.File]::ReadAllText("$build\aordos.ino.map"), '0x0*(80[4-9a-f][0-9a-f]{4}|81[0-9a-f]{5})\s+0x([0-9a-f]+)\s+\S*libluau(compiler)?\.a')) { $luau += [Convert]::ToInt32($m.Groups[2].Value, 16) }
+  'Storage {0:N0} bytes = {1:N0} KB of 1,835 KB usable (limit {2} KB). Luau and its compiler: {3:N0} KB (limit {4} KB)' -f $size, ($size / 1KB), ($LIMIT_ALL / 1KB), ($luau / 1KB), ($LIMIT_LUAU / 1KB)
+  'Fast memory in use from the start: {0:N0} bytes = {1:N0} KB of 511 KB' -f $ram, ($ram / 1KB)
+  if (-not $size -or -not $luau) { throw 'Could not read the sizes.' }
+  if ($size -gt $LIMIT_ALL -or $luau -gt $LIMIT_LUAU) { throw 'Aordos is over its storage limit.' }
+}
+
+function Invoke-Upload {
+  $ErrorActionPreference = 'Continue'
+  $log = & $cli upload --no-color -p (Find-Giga) --fqbn $fqbn --input-dir $build $sketch 2>&1 | ForEach-Object { "$_" }
+  if ($LASTEXITCODE) { $log | Select-Object -Last 8; throw 'The upload failed.' }
+  'Uploaded.'
+  for ($i = 0; $i -lt 40; $i++) { Start-Sleep -Milliseconds 250; try { Open-Giga; break } catch { if ($i -eq 39) { throw } } }
+  Send-Line 'time'; $port.Close()
+}
+
+$script:port = $null
+function Open-Giga {
+  $p = New-Object IO.Ports.SerialPort (Find-Giga), 115200
+  $p.DtrEnable = $true; $p.RtsEnable = $true; $p.ReadTimeout = 6000; $p.WriteTimeout = 3000; $p.ReadBufferSize = 1MB; $p.NewLine = "`n"; $p.Encoding = [Text.Encoding]::UTF8
+  $p.Open(); $script:port = $p; Start-Sleep -Milliseconds 80; $p.DiscardInBuffer(); $p.WriteLine('ping'); $r = $p.ReadLine()
+  if ($r -notlike 'AORDOS*') { $p.Close(); throw "Unexpected answer: $r" }
+}
+function Read-Bytes([int]$n) { $b = New-Object byte[] $n; $k = 0; while ($k -lt $n) { $k += $port.Read($b, $k, $n - $k) }; , $b }
+function Save-Shot([string]$file) {
+  $port.WriteLine('shot'); $w, $h = ($port.ReadLine() -split ' ')[1, 2] | ForEach-Object { [int]$_ }
+  Add-Type -AssemblyName System.Drawing
+  if (-not ('AordosShot' -as [type])) { Add-Type -TypeDefinition @'
+public static class AordosShot { public static int Read(System.IO.Stream s, int[] px) { int k = 0; var b = new byte[4];
+  while (k < px.Length) { int n = 0; while (n < 4) n += s.Read(b, n, 4 - n); int run = b[0] | b[1] << 8, c = b[2] | b[3] << 8;
+    int r = c >> 11, g = c >> 5 & 63, l = c & 31, v = unchecked((int)0xFF000000) | (r * 255 / 31) << 16 | (g * 255 / 63) << 8 | l * 255 / 31; while (run-- > 0) px[k++] = v; } return k; } }
+'@ }
+  $px = New-Object int[] ($w * $h); [void][AordosShot]::Read($port.BaseStream, $px)
+  $bmp = New-Object Drawing.Bitmap $w, $h; $d = $bmp.LockBits((New-Object Drawing.Rectangle 0, 0, $w, $h), 'WriteOnly', 'Format32bppArgb')
+  [Runtime.InteropServices.Marshal]::Copy($px, 0, $d.Scan0, $px.Length); $bmp.UnlockBits($d)
+  $full = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($file); $bmp.Save($full, [Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose(); "Saved $full"
+}
+function Send-App([string]$file) {
+  $bytes = [IO.File]::ReadAllBytes($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($file)); $id = [IO.Path]::GetFileNameWithoutExtension($file).ToLower() -replace '[^a-z0-9_-]', ''
+  if ($id.Length -gt 15) { $id = $id.Substring(0, 15) }
+  $port.WriteLine("push $id $($bytes.Length)"); $r = $port.ReadLine(); if ($r -ne 'READY') { throw $r }
+  for ($k = 0; $k -lt $bytes.Length; $k += 128) { $port.Write($bytes, $k, [Math]::Min(128, $bytes.Length - $k)); [void]$port.ReadByte() }
+  [void]$port.ReadLine(); "$id`: $($port.ReadLine())"
+}
+function Send-Line([string]$line) {
+  $w = $line -split '\s+'
+  switch ($w[0]) {
+    'wait' { Start-Sleep -Milliseconds ([int]$w[1]); return }
+    'shot' { Save-Shot $line.Substring(5); return }
+    'push' { Send-App $line.Substring(5); return }
+    'tap' { Send-Line "down 0 $($w[1]) $($w[2])"; Start-Sleep -Milliseconds 120; Send-Line 'up 0'; return }
+    'log' { $port.WriteLine('log'); while (($r = $port.ReadLine()) -ne 'END') { "  $r" }; return }
+    'time' { $line = 'time ' + [int64](New-TimeSpan ([datetime]'1970-01-01') (Get-Date)).TotalSeconds }
+  }
+  $port.WriteLine($line); $r = $port.ReadLine(); if ($r -ne 'OK') { $r }
+}
+
+function Get-Answer([string]$line) { $port.WriteLine($line); $port.ReadLine() }
+function Get-Log { $port.WriteLine('log'); while (($r = $port.ReadLine()) -ne 'END') { $r } }
+function Invoke-Test {
+  $bad = 0
+  foreach ($f in Get-ChildItem "$sketch\tests\*.luau") {
+    $text = [IO.File]::ReadAllText($f.FullName); $expect = [regex]::Match($text, '-- (.+)').Groups[1].Value.Trim(); $keeps = $text.Contains('---running')
+    [void](Get-Log); [void](Send-App $f.FullName); $all = @(); $state = ''
+    for ($i = 0; $i -lt 60; $i++) { Start-Sleep -Milliseconds 100; $state = Get-Answer 'state'; $all += @(Get-Log); if (($all -join "`n").Contains($expect) -and ($keeps -or $state -like '*failed')) { break } }
+    $ok = ($all -join "`n").Contains($expect) -and ($keeps -eq ($state -notlike '*failed'))
+    if ($state -like '*failed') { Send-Line 'tap 200 424' } else { Send-Line 'home' }   # the Home button of the error screen
+    Start-Sleep -Milliseconds 250; $back = Get-Answer 'state'; if ($back -ne 'home running') { $ok = $false }
+    '{0}  {1,-11} {2}' -f $(if ($ok) { 'ok  ' } else { $bad++; 'FAIL' }), $f.BaseName, (($all | Select-Object -First 1) -replace '^Test: ', '')
+    if (-not $ok) { "      expected: $expect | state: $state | afterwards: $back" }
+    if ($all -match 'left \d+ bytes behind') { $bad++; '      lost memory' }
+  }
+  foreach ($app in 'pong', 'system') { [void](Get-Log); Send-Line "cycle $app 50"; $done = $null; for ($i = 0; $i -lt 120 -and -not $done; $i++) { Start-Sleep -Milliseconds 250; $done = Get-Log | Where-Object { $_ -match 'done|stopped|behind' } }
+    $ok = "$done" -match 'slow memory \+0 bytes'; if (-not $ok) { $bad++ }; '{0}  {1}' -f $(if ($ok) { 'ok  ' } else { 'FAIL' }), "$done" }
+  Get-Answer 'stat'
+  Send-Line 'restart'   # forgets the test apps
+  if ($bad) { throw "$bad problems" } else { 'All good.' }
+}
+
+switch ($Command) {
+  'build' { Invoke-Build }
+  'upload' { Invoke-Upload }
+  'run' { Invoke-Build; Invoke-Upload }
+  'test' { Open-Giga; try { Invoke-Test } finally { $port.Close() } }
+  default {
+    $lines = if ($Command -eq 'do') { $Argument -split ';' | ForEach-Object Trim | Where-Object { $_ } } else { , "$Command $Argument".Trim() }
+    Open-Giga; try { foreach ($l in $lines) { Send-Line $l } } finally { $port.Close() }
+  }
+}
