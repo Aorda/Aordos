@@ -1,21 +1,5 @@
-// Luau that runs in every app before the app itself. It adds task and Color3.
+// Luau that runs in every app before the app itself. It adds task.
 static const char PRELUDE[] = R"LUAU(
-Color3 = {}
-function Color3.new(r, g, b) return vector.create(r or 0, g or 0, b or 0) end
-function Color3.fromRGB(r, g, b) return vector.create((r or 0) / 255, (g or 0) / 255, (b or 0) / 255) end
-function Color3.fromHex(hex)
-	local n = tonumber((string.gsub(hex, "#", "")), 16)
-	if not n then error("Color3.fromHex needs a colour like \"#F28C28\"", 2) end
-	return Color3.fromRGB(n // 65536 % 256, n // 256 % 256, n % 256)
-end
-function Color3.fromHSV(h, s, v)
-	local function part(n)
-		local k = (n + h * 6) % 6
-		return v - v * s * math.max(0, math.min(k, 4 - k, 1))
-	end
-	return vector.create(part(5), part(3), part(1))
-end
-
 task = {}
 local waiting, now = {}, 0
 local function resume(thread, ...)

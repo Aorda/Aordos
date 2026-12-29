@@ -4,7 +4,8 @@
 namespace shell {
 void run();                      // never returns
 void runSafely();                // after repeated crashes: no apps, only a message and the USB commands
-bool open(const char *id);       // switches app before the next picture; false if there is no such app
+// Switches app before the next picture; false if there is no such app. The argument goes to app.start.
+bool open(const char *id, const char *argument = nullptr);
 void home();
 const char *appId();             // the app on the screen, or about to be
 bool hasFailed();                // true while the error screen shows

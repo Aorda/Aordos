@@ -10,7 +10,8 @@ const size_t MEMORY_LIMIT = 2 * 1024 * 1024;
 const uint32_t TIME_LIMIT = 2000;   // milliseconds one call into the app may take
 
 void begin();
-bool open(App *app, int width, int height);   // compiles and starts the app
+// Compiles and starts the app. The argument, if any, is given to app.start.
+bool open(App *app, int width, int height, const char *argument);
 bool update(float dt);
 bool draw();
 bool input(const Event &e, int offsetY);

@@ -10,6 +10,7 @@ constexpr Color rgb(int r, int g, int b) { return (Color)((r >> 3) << 11 | (g >>
 
 void area(int x, int y, int w, int h);   // everything is clipped to this part of the screen
 void clear(Color c);
+void setAlpha(float a);                  // for everything after it except text and icons: 0 = invisible, 1 = solid
 void rect(float x, float y, float w, float h, Color c, float radius = 0);
 void circle(float x, float y, float r, Color c);
 void line(float x1, float y1, float x2, float y2, float thickness, Color c);

@@ -1,0 +1,242 @@
+--@name Worlds
+--@color #7A3FB5
+--@fullscreen
+--@|............
+--@|.....##.....
+--@|...######...
+--@|.##########.
+--@|.#.######.#.
+--@|.#...##...#.
+--@|.#....#...#.
+--@|.#....#...#.
+--@|.##...#..##.
+--@|...##.###...
+--@|.....##.....
+--@|............
+-- Runs 3D games. The engine draws the world; this app draws the menus and controls around it.
+
+local app = {}
+
+local BACK = Color3.fromHex("#181230")
+local CARD = Color3.fromHex("#7A3FB5")
+local PAPER = Color3.fromHex("#F5EFE1")
+local SOFT = Color3.fromHex("#A99BD0")
+local INK = Color3.fromHex("#141828")
+local RED = Color3.fromHex("#D8423A")
+local GREEN = Color3.fromHex("#4CB86A")
+local BLUE = Color3.fromHex("#2448D8")
+
+local games = system.games()
+local mode = "menu" -- "menu", "play", "pause" or "problem"
+local current = nil
+local problem = nil
+local showNumbers = false
+local buttons = {} -- for the screen that is showing: { x, y, w, h, action }
+local pressed, pressedFinger = nil, nil
+local lastMessages, messageTime = 0, 0
+
+local function button(x, y, w, h, action)
+	table.insert(buttons, { x = x, y = y, w = w, h = h, action = action })
+end
+
+local setMode
+
+local function play(game)
+	current = game
+	lastMessages = 0
+	local ok, reason = engine.open(game.id)
+	if ok then setMode("play") else
+		problem = reason
+		setMode("problem")
+	end
+end
+
+local function leave()
+	engine.close()
+	setMode("menu")
+end
+
+function setMode(new)
+	mode, buttons, pressed = new, {}, nil
+	if mode == "menu" then
+		button(0, 0, 200, 64, system.home)
+		for i, game in games do
+			button(40 + (i - 1) % 3 * 247, 120 + (i - 1) // 3 * 170, 226, 150, function() play(game) end)
+		end
+	elseif mode == "play" then
+		button(12, 12, 64, 64, function() setMode("pause") end)
+	elseif mode == "pause" then
+		button(250, 130, 300, 60, function() setMode("play") end)
+		button(250, 202, 300, 60, function() play(current) end)
+		button(250, 274, 300, 60, function() showNumbers = not showNumbers setMode("play") end)
+		button(250, 346, 300, 60, leave)
+	else
+		button(250, 340, 300, 64, leave)
+	end
+end
+
+function app.start(id)
+	setMode("menu")
+	for _, game in games do
+		if game.id == id then play(game) end
+	end
+end
+
+function app.stop()
+	engine.close()
+end
+
+local function buttonAt(x, y)
+	for _, b in buttons do
+		if x >= b.x and x < b.x + b.w and y >= b.y and y < b.y + b.h then return b end
+	end
+	return nil
+end
+
+function app.input(event)
+	if event.kind == "touchDown" and not pressed then
+		pressed = buttonAt(event.x, event.y)
+		pressedFinger = event.finger
+		if pressed then return end
+	elseif pressed and event.finger == pressedFinger and (event.kind == "touchMove" or event.kind == "touchUp") then
+		if event.kind == "touchUp" then
+			local b = pressed
+			pressed = nil
+			if buttonAt(event.x, event.y) == b then b.action() end
+		end
+		return
+	end
+	if mode == "play" then engine.input(event) end
+end
+
+function app.update(dt)
+	if mode ~= "play" then return end
+	engine.update(dt)
+	messageTime -= dt
+	local state = engine.state()
+	if state.messages > lastMessages then
+		lastMessages = state.messages
+		messageTime = 5
+	end
+	if state.failure then
+		problem = state.failure
+		setMode("problem")
+	end
+end
+
+local function label(b, text, color)
+	local inset = if b == pressed then 4 else 0
+	screen.rect(b.x + inset, b.y + inset, b.w - 2 * inset, b.h - 2 * inset, color, 14)
+	screen.text(text, b.x + b.w / 2, b.y + b.h / 2 - 16, PAPER, "normal", "center")
+end
+
+local function drawMenu()
+	screen.clear(BACK)
+	screen.text("← Home", 20, 14, if pressed == buttons[1] then SOFT else PAPER)
+	screen.text("Worlds", 400, 34, PAPER, "large", "center")
+	for i, game in games do
+		local b = buttons[i + 1]
+		if not b then break end
+		local inset = if b == pressed then 5 else 0
+		screen.rect(b.x + inset, b.y + inset, b.w - 2 * inset, b.h - 2 * inset, game.color, 20)
+		screen.icon(game.id, b.x + b.w / 2 - 36, b.y + 18, 6, PAPER)
+		screen.text(game.name, b.x + b.w / 2, b.y + 106, PAPER, "small", "center")
+	end
+	if #games == 0 then screen.text("No games installed", 400, 220, SOFT, "normal", "center") end
+end
+
+local function drawControls(state)
+	screen.alpha(0.35)
+	screen.circle(state.jumpX, state.jumpY, if state.jumping then state.jumpSize - 5 else state.jumpSize, PAPER)
+	if state.stickX then
+		screen.circle(state.stickX, state.stickY, state.stickSize, PAPER)
+		screen.alpha(0.8)
+		local dx, dy = state.knobX - state.stickX, state.knobY - state.stickY
+		local far = math.max(1, math.sqrt(dx * dx + dy * dy) / state.stickSize)
+		screen.circle(state.stickX + dx / far, state.stickY + dy / far, 34, PAPER)
+	else
+		screen.circle(130, 360, state.stickSize, PAPER)
+	end
+	screen.alpha(1)
+	screen.text("Jump", state.jumpX, state.jumpY - 14, INK, "small", "center")
+	if not state.stickX then screen.text("Move", 130, 346, INK, "small", "center") end
+end
+
+local function drawAround()
+	local state = engine.state()
+	if mode == "play" then drawControls(state) end
+	-- pause button
+	screen.alpha(0.5)
+	screen.rect(12, 12, 56, 56, INK, 14)
+	screen.alpha(1)
+	screen.rect(29, 28, 7, 24, PAPER, 2)
+	screen.rect(44, 28, 7, 24, PAPER, 2)
+	-- the player's numbers, top right
+	for i, stat in state.stats do
+		local y = 12 + (i - 1) * 36
+		screen.alpha(0.5)
+		screen.rect(600, y, 188, 32, INK, 8)
+		screen.alpha(1)
+		screen.text(stat.name, 612, y + 3, SOFT, "small")
+		screen.text(stat.value, 778, y + 3, PAPER, "small", "right")
+	end
+	if state.health and state.health < state.maxHealth then
+		screen.rect(300, 20, 200, 14, INK, 7)
+		if state.health > 0 then screen.rect(300, 20, math.max(14, 200 * state.health / state.maxHealth), 14, if state.health > state.maxHealth * 0.3 then GREEN else RED, 7) end
+	end
+	if messageTime > 0 and mode == "play" then
+		for i = math.max(1, state.messages - 2), state.messages do
+			local text, isError = engine.message(i)
+			if text then
+				text = string.split(text, "\n")[1]
+				if #text > 46 then text = string.sub(text, 1, 45) .. "…" end
+				local y = 44 + (i - state.messages + 2) * 30
+				screen.alpha(0.55)
+				screen.rect(400 - #text * 6 - 10, y, #text * 12 + 20, 28, if isError then RED else INK, 8)
+				screen.alpha(1)
+				screen.text(text, 400, y + 1, PAPER, "small", "center")
+			end
+		end
+	end
+	if showNumbers then
+		local n, i = engine.numbers(), system.info()
+		screen.alpha(0.6)
+		screen.rect(0, 452, 800, 28, INK)
+		screen.alpha(1)
+		screen.text(string.format("%.0f fps  %d of %d parts  script %.1f  physics %.1f  3D %.1f  copy %.1f ms", i.fps, n.drawn, n.parts, n.scriptMs, n.physicsMs, n.renderMs, n.copyMs), 10, 453, PAPER, "small")
+	end
+end
+
+function app.draw()
+	if mode == "menu" then
+		drawMenu()
+	elseif mode == "problem" then
+		screen.clear(BACK)
+		screen.text(current.name .. " stopped", 400, 90, PAPER, "large", "center")
+		local line, y = "", 170
+		for word in string.gmatch(problem, "%S+") do
+			if #line + #word > 54 then
+				screen.text(line, 400, y, SOFT, "small", "center")
+				line, y = "", y + 28
+			end
+			line ..= word .. " "
+		end
+		screen.text(line, 400, y, SOFT, "small", "center")
+		label(buttons[1], "Back", BLUE)
+	else
+		engine.draw()
+		drawAround()
+		if mode == "pause" then
+			screen.alpha(0.55)
+			screen.rect(0, 0, 800, 480, INK)
+			screen.alpha(1)
+			screen.text(current.name, 400, 62, PAPER, "large", "center")
+			label(buttons[1], "Continue", GREEN)
+			label(buttons[2], "Start again", BLUE)
+			label(buttons[3], if showNumbers then "Hide numbers" else "Show numbers", BLUE)
+			label(buttons[4], "Leave", RED)
+		end
+	end
+end
+
+return app

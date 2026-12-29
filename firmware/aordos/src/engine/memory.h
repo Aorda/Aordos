@@ -7,7 +7,7 @@ namespace engine {
 void *take(size_t size);        // zeroed; nullptr when the engine's limit is reached
 void giveBack(void *p, size_t size);
 size_t memoryUsed();
-template <class T> T *make() { void *p = take(sizeof(T)); return p ? new (p) T() : nullptr; }
+template <class T, class... A> T *make(A &... a) { void *p = take(sizeof(T)); return p ? ::new (p) T(a...) : nullptr; }
 template <class T> void drop(T *p) { if (p) { p->~T(); giveBack(p, sizeof(T)); } }
 
 // A list that grows. Adding returns false when memory runs out.

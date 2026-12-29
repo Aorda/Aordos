@@ -12,9 +12,12 @@ static int ax, ay, cx0, cy0, cx1, cy1;   // area position, and its limits on the
 
 static inline int imin(int a, int b) { return a < b ? a : b; }
 static inline int imax(int a, int b) { return a > b ? a : b; }
+static int strength = 32;                // how solid shapes are drawn, 0 to 32
 static inline float clamp01(float v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
 
+void setAlpha(float a) { strength = (int)(clamp01(a) * 32 + 0.5f); }
 void area(int x, int y, int w, int h) {
+  strength = 32;
   ax = x; ay = y;
   cx0 = imax(x, 0); cy0 = imax(y, 0); cx1 = imin(x + w, hw::W); cy1 = imin(y + h, hw::H);
 }
@@ -32,6 +35,7 @@ static inline void solid(uint16_t *fb, int x, int y0, int y1, Color c) {
   int n = y1 - y0;
   if (n <= 0) return;
   uint16_t *p = at(fb, x, y1 - 1);
+  if (strength < 32) { for (; n > 0; n--, p++) *p = mix(*p, c, strength); return; }
   if ((uintptr_t)p & 2) { *p++ = c; n--; }
   uint32_t two = c | c << 16, *q = (uint32_t *)p;
   for (int i = n >> 1; i > 0; i--) *q++ = two;
@@ -39,7 +43,7 @@ static inline void solid(uint16_t *fb, int x, int y0, int y1, Color c) {
 }
 static inline void blend(uint16_t *fb, int x, int y, Color c, float cover) {
   if (y < cy0 || y >= cy1) return;
-  int a = (int)(cover * 32 + 0.5f);
+  int a = (int)(cover * strength + 0.5f);
   if (a <= 0) return;
   uint16_t *p = at(fb, x, y);
   *p = a >= 32 ? c : mix(*p, c, a);

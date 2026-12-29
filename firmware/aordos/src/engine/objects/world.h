@@ -1,0 +1,59 @@
+// One running game: its objects, its scene and its physics. Knows nothing about Luau; the script layer
+// listens through the Listener.
+#pragma once
+#include "../physics/physics.h"
+#include "../scene/scene.h"
+#include "classes.h"
+#include "object.h"
+
+namespace engine {
+
+class Listener {
+public:
+  virtual void event(Object &o, const Member &event, const Value *args, int count) = 0;
+  virtual void property(Object &o, const Member &property) = 0;
+  virtual void gone(Object &o) = 0;                       // the object is about to be deleted
+  virtual void message(const char *text) = 0;             // something the maker of the game should know
+};
+
+class World : public ContactListener {
+public:
+  Scene scene;
+  Physics physics;
+  Listener *listener = nullptr;
+  DataModel *game = nullptr;
+  Workspace *workspace = nullptr;
+  Players *players = nullptr;
+  Lighting *lighting = nullptr;
+  double time = 0;                                        // seconds since the game started
+
+  World() : physics(scene) { physics.listener = this; }
+  ~World();
+  bool open();                                            // false when there is no memory
+  Object *create(const Class &c);                         // nullptr when there is no memory
+  Object *service(const char *name);                      // makes it the first time
+  Object *find(Link l) const;
+  static Link link(const Object *o) { return { o ? o->id : 0 }; }
+  int objectCount() const { return alive; }
+  void message(const char *format, ...) __attribute__((format(printf, 2, 3)));
+  void noEffect(const Object &o, const Member &m);        // says so once per property
+
+  void cleanUp();                                         // deletes what was released for later
+  void contact(int bodyA, int bodyB, bool began) override;
+
+private:
+  friend class Object;
+  struct Slot { Object *object; uint32_t round; };
+  List<Slot> slots; List<int> freeSlots; List<Object *> released; List<const Member *> told;
+  int alive = 0;
+  bool closing = false;
+  uint32_t enter(Object *o);
+  void leave(uint32_t id);
+};
+
+const Class *classNamed(const char *name);                // nullptr if Aordos does not have it
+void prepareClasses();
+int classCount();
+const Class &classAt(int i);
+
+}

@@ -48,6 +48,7 @@ Positions start at the top left. Edges are smooth, and positions may have decima
 |---|---|
 | `screen.width`, `screen.height` | 800 x 428, or 800 x 480 for a fullscreen app |
 | `screen.clear(color)` | fills everything |
+| `screen.alpha(amount)` | how solid the shapes after it are, from 0 to 1. Goes back to 1 for every picture |
 | `screen.rect(x, y, width, height, color, radius?)` | `radius` rounds the corners |
 | `screen.circle(x, y, radius, color)` | |
 | `screen.line(x1, y1, x2, y2, color, thickness?)` | |
@@ -55,15 +56,15 @@ Positions start at the top left. Edges are smooth, and positions may have decima
 | `screen.textSize(text, size?)` | returns width and height |
 | `screen.icon(appId, x, y, scale, color)` | the 12x12 icon of an app |
 
-**Colours:** `Color3.new`, `Color3.fromRGB`, `Color3.fromHex`, `Color3.fromHSV`. A colour is a Luau `vector`, so you can add and multiply colours, but there is no `.R`.
+**Colours:** `Color3.new`, `Color3.fromRGB`, `Color3.fromHex`, `Color3.fromHSV`. The same type as in Roblox, with `.R`, `.G`, `.B`, `:Lerp`, `:ToHSV` and `:ToHex`.
 
 ## Time and system
 | Command | |
 |---|---|
 | `task.spawn`, `task.delay`, `task.defer`, `task.cancel`, `task.wait` | as in Roblox. `task.wait` only works inside `task.spawn` or `task.delay` |
 | `system.clock()` | seconds since 1970 in local time, or `nil` if the clock is not set. Use it with `os.date("!%H:%M", ...)` |
-| `system.open(appId)`, `system.home()` | switches apps |
-| `system.apps()` | list of apps with `id`, `name`, `color` |
+| `system.open(appId, argument?)`, `system.home()` | switches apps; the text in `argument` is given to `app.start` |
+| `system.apps()`, `system.games()` | list of apps, or of 3D games, with `id`, `name`, `color` |
 | `system.info()` | memory, storage and speed |
 | `print(...)` | shows up on the PC with `aordos.ps1 log` |
 

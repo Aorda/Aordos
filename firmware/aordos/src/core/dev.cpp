@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "../engine/bench.h"
+#include "../engine/game.h"
 #include "../hw/hw.h"
 #include "apps.h"
 #include "events.h"
@@ -63,10 +64,10 @@ static void receive(const char *id, size_t size) {
     if (n % 128 == 0 || n == size) hw::usbWrite(".", 1);
   }
   source[size] = 0;
-  App *running = apps::find(id);
-  if (running) host::close();   // it may be the app on the screen
-  if (!apps::install(id, source, size)) { hw::slowFree(source); shell::home(); say("\nERR the app list is full"); return; }
-  shell::open(id);
+  if (apps::find(id)) host::close();   // it may be the app or game on the screen
+  App *app = apps::install(id, source, size);
+  if (!app) { hw::slowFree(source); shell::home(); say("\nERR the app list is full"); return; }
+  if (app->game) shell::open("worlds", id); else shell::open(id);
   say("\nOK");
 }
 
@@ -92,7 +93,7 @@ static void run(char *line) {
   else if (!strcmp(line, "shot")) screenshot();
   else if (!strcmp(line, "log")) { hw::usbWrite(history, historySize); historySize = 0; say("END"); }
   else if (!strcmp(line, "home")) { shell::home(); say("OK"); }
-  else if (sscanf(line, "open %15s", a) == 1) say(shell::open(a) ? "OK" : "ERR no such app");
+  else if (sscanf(line, "open %15s %7s", a, b) >= 1) say(shell::open(a, b[0] ? b : nullptr) ? "OK" : "ERR no such app");
   else if (sscanf(line, "down %d %d %d", &f, &x, &y) == 3) { events::inject(f, x, y, true); say("OK"); }
   else if (sscanf(line, "up %d", &f) == 1) { events::inject(f, 0, 0, false); say("OK"); }
   else if (sscanf(line, "key %11s %7s", a, b) == 2) {
@@ -111,6 +112,10 @@ static void run(char *line) {
   else if (!strcmp(line, "crash")) { say("OK"); hw::sleep(50); ((void (*)())0xDEAD0001)(); }   // to test the restart after a crash
   else if (!strcmp(line, "hang")) { say("OK"); for (;;) {} }                                     // to test the watchdog
   else if (!strcmp(line, "restart")) { say("OK"); hw::sleep(100); hw::restart(); }
+  else if (!strcmp(line, "game")) {
+    engine::game::Numbers n = engine::game::numbers();
+    say("parts %d, drawn %d, objects %d | scripts %.2f ms, physics %.2f ms, render %.2f ms, copy %.2f ms | Luau %u KB, engine %u KB", n.parts, n.drawn, n.objects, n.scriptMs, n.physicsMs, n.renderMs, n.copyMs, (unsigned)(n.luauMemory / 1024), (unsigned)(n.engineMemory / 1024));
+  }
   else if (!strcmp(line, "stat")) {
     auto &t = host::frame;
     say("fps %.1f | input %.2f ms, update %.2f ms, draw %.2f ms, show %.2f ms | app memory %u KB | slow memory %u of %u KB | fast memory free %u KB | stack %u of %u bytes",

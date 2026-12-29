@@ -3,9 +3,9 @@
 #   aordos.ps1 upload                sends the last build to the GIGA
 #   aordos.ps1 push my-app.luau      runs an app on the GIGA at once, until the next restart
 #   aordos.ps1 shot picture.png      saves what is on the screen
-#   aordos.ps1 test                  runs the apps in firmware/aordos/tests, which misbehave on purpose
+#   aordos.ps1 test [apps|cycles]    runs the apps in firmware/aordos/tests, which misbehave on purpose, and opens and closes apps many times
 #   aordos.ps1 do "open pong; wait 500; shot a.png; stat; log"
-#     also: home, tap X Y, down FINGER X Y, up FINGER, key NAME down|up, time, cycle APP TIMES, state, restart, ping
+#     also: home, tap X Y, down FINGER X Y, up FINGER, key NAME down|up, time, cycle APP TIMES, state, game (speed of the running game), bench3d PARTS, restart, ping
 param([Parameter(Mandatory)][string]$Command, [string]$Argument)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot; $sketch = "$root\firmware\aordos"; $build = "$root\build\aordos"; $fqbn = 'arduino:mbed_giga:giga'
@@ -24,11 +24,11 @@ function Find-Giga {
 
 function Invoke-Build {
   $s = New-Object Text.StringBuilder
-  [void]$s.Append("// Made by tools/aordos.ps1 from firmware/aordos/apps. Do not edit.`n")
-  $names = @(Get-ChildItem "$sketch\apps\*.luau" | Sort-Object Name)
-  foreach ($f in $names) { $t = [IO.File]::ReadAllText($f.FullName) -replace "`r", ''; if ($t.Contains(')LUAU"')) { throw "$($f.Name) contains )LUAU`"" }; [void]$s.Append("static const char APP_$($f.BaseName)[] = R`"LUAU($t)LUAU`";`n") }
+  [void]$s.Append("// Made by tools/aordos.ps1 from firmware/aordos/apps and games. Do not edit.`n")
+  $names = @(Get-ChildItem "$sketch\apps\*.luau", "$sketch\games\*.luau" | Sort-Object Name)
+  foreach ($f in $names) { $t = [IO.File]::ReadAllText($f.FullName) -replace "`r", ''; if ($t.Contains(')LUAU"')) { throw "$($f.Name) contains )LUAU`"" }; [void]$s.Append("static const char APP_$($f.BaseName -replace '-', '_')[] = R`"LUAU($t)LUAU`";`n") }
   [void]$s.Append("static const struct { const char *id, *source; size_t size; } BUILT_IN[] = {`n")
-  foreach ($f in $names) { [void]$s.Append("  { `"$($f.BaseName)`", APP_$($f.BaseName), sizeof APP_$($f.BaseName) - 1 },`n") }
+  foreach ($f in $names) { $v = 'APP_' + ($f.BaseName -replace '-', '_'); [void]$s.Append("  { `"$($f.BaseName)`", $v, sizeof $v - 1 },`n") }
   [void]$s.Append("};`n"); [IO.File]::WriteAllText("$sketch\src\core\apps_data.h", $s.ToString(), (New-Object Text.UTF8Encoding $false))
   New-Item -ItemType Directory -Force $build | Out-Null
   $ErrorActionPreference = 'Continue'
@@ -101,9 +101,9 @@ function Send-Line([string]$line) {
 
 function Get-Answer([string]$line) { $port.WriteLine($line); $port.ReadLine() }
 function Get-Log { $port.WriteLine('log'); while (($r = $port.ReadLine()) -ne 'END') { $r } }
-function Invoke-Test {
+function Invoke-Test([string]$which) {
   $bad = 0
-  foreach ($f in Get-ChildItem "$sketch\tests\*.luau") {
+  foreach ($f in $(if ($which -ne 'cycles') { Get-ChildItem "$sketch\tests\*.luau" })) {
     $text = [IO.File]::ReadAllText($f.FullName); $expect = [regex]::Match($text, '--@expect (.+)').Groups[1].Value.Trim(); $keeps = $text.Contains('--@keeps-running')
     [void](Get-Log); [void](Send-App $f.FullName); $all = @(); $state = ''
     for ($i = 0; $i -lt 200; $i++) { Start-Sleep -Milliseconds 100; $state = Get-Answer 'state'; $all += @(Get-Log); if (($all -join "`n").Contains($expect) -and ($keeps -or $state -like '*failed')) { break } }
@@ -114,7 +114,7 @@ function Invoke-Test {
     if (-not $ok) { "      expected: $expect | state: $state | afterwards: $back" }
     if ($all -match 'left \d+ bytes behind') { $bad++; '      lost memory' }
   }
-  foreach ($app in 'pong', 'system', 'system') { [void](Get-Log); Send-Line "cycle $app 50"; $done = $null; for ($i = 0; $i -lt 120 -and -not $done; $i++) { Start-Sleep -Milliseconds 250; $done = Get-Log | Where-Object { $_ -match 'done|stopped|behind' } }
+  foreach ($app in $(if ($which -ne 'apps') { 'pong', 'system', 'system' })) { [void](Get-Log); Send-Line "cycle $app 50"; $done = $null; for ($i = 0; $i -lt 120 -and -not $done; $i++) { Start-Sleep -Milliseconds 250; $done = Get-Log | Where-Object { $_ -match 'done|stopped|behind' } }
     $ok = "$done" -match 'slow memory \+0 bytes'; if (-not $ok) { $bad++ }; '{0}  {1}' -f $(if ($ok) { 'ok  ' } else { 'FAIL' }), "$done" }
   Get-Answer 'stat'
   Send-Line 'restart'   # forgets the test apps
@@ -125,7 +125,7 @@ switch ($Command) {
   'build' { Invoke-Build }
   'upload' { Invoke-Upload }
   'run' { Invoke-Build; Invoke-Upload }
-  'test' { Open-Giga; try { Invoke-Test } finally { $port.Close() } }
+  'test' { Open-Giga; try { Invoke-Test $Argument } finally { $port.Close() } }
   default {
     $lines = if ($Command -eq 'do') { $Argument -split ';' | ForEach-Object Trim | Where-Object { $_ } } else { , "$Command $Argument".Trim() }
     Open-Giga; try { foreach ($l in $lines) { Send-Line $l } } finally { $port.Close() }

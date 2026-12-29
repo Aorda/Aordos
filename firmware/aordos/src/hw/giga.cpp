@@ -76,11 +76,14 @@ void begin() {
 static bool swapping = false;       // a finished picture is waiting for the next refresh
 static uint32_t lastSwap = 0;       // when the last one appeared
 static int pace = 1;
+static uint32_t waiting = 0;
 static void waitForSwap() {
   if (!swapping) return;
+  uint32_t t = ::micros();
   while (LTDC->SRCR & LTDC_SRCR_VBR) {}
-  lastSwap = ::micros(); swapping = false;
+  lastSwap = ::micros(); swapping = false; waiting += lastSwap - t;
 }
+uint32_t waited() { return waiting; }
 uint16_t *frame() { waitForSwap(); return (uint16_t *)dsi_getCurrentFrameBuffer(); }
 const uint16_t *shown() { return (const uint16_t *)dsi_getActiveFrameBuffer(); }
 void setPace(int refreshes) { pace = refreshes; }
@@ -91,7 +94,7 @@ void show() {
   while (pace > 1 && ::micros() - lastSwap < (pace - 1) * REFRESH_US + 1000) {}
   dsi_drawCurrentFrameBuffer(false);
   LTDC->SRCR = LTDC_SRCR_VBR;
-  swapping = true;
+  swapping = true; waiting = 0;
 }
 
 // ---- 3D picture (measured in prototypes/copy-test) ----

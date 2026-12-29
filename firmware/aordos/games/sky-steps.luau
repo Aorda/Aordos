@@ -1,0 +1,180 @@
+--@game
+--@name Sky Steps
+--@color #2C7FD0
+--@|............
+--@|.........##.
+--@|.........##.
+--@|............
+--@|......###...
+--@|......###...
+--@|............
+--@|..####......
+--@|..####......
+--@|............
+--@|####........
+--@|####........
+-- A small obstacle course. Ordinary Roblox code: it would also run in Roblox Studio.
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local Lighting = game:GetService("Lighting")
+
+Lighting.ClockTime = 10
+Players.RespawnTime = 1.5
+workspace.FallenPartsDestroyHeight = -40
+
+local course = Instance.new("Folder")
+course.Name = "Course"
+course.Parent = workspace
+
+local function part(name, size, position, color, className)
+	local p = Instance.new(className or "Part")
+	p.Name = name
+	p.Anchored = true
+	p.Size = size
+	p.Position = position
+	p.Color = color
+	p.Parent = course
+	return p
+end
+
+local SAND = Color3.fromRGB(236, 203, 138)
+local BLUE = Color3.fromRGB(66, 135, 220)
+local PURPLE = Color3.fromRGB(146, 94, 200)
+local GREEN = Color3.fromRGB(86, 178, 96)
+local LAVA = Color3.fromRGB(232, 76, 40)
+local GOLD = Color3.fromRGB(250, 200, 50)
+local STONE = Color3.fromRGB(150, 156, 170)
+
+-- The player's numbers
+local stats = {}
+Players.PlayerAdded:Connect(function(player)
+	local leaderstats = Instance.new("Folder")
+	leaderstats.Name = "leaderstats"
+	for _, name in { "Stage", "Coins", "Falls" } do
+		local value = Instance.new("IntValue")
+		value.Name = name
+		value.Parent = leaderstats
+		stats[name] = value
+	end
+	stats.Stage.Value = 1
+	leaderstats.Parent = player
+	player.CharacterAdded:Connect(function(character)
+		local humanoid = character:WaitForChild("Humanoid")
+		humanoid.Died:Connect(function()
+			stats.Falls.Value += 1
+		end)
+	end)
+end)
+
+local function humanoidOf(hit)
+	return hit.Parent and hit.Parent:FindFirstChildOfClass("Humanoid")
+end
+
+local function deadly(p)
+	p.Touched:Connect(function(hit)
+		local humanoid = humanoidOf(hit)
+		if humanoid then humanoid.Health = 0 end
+	end)
+end
+
+-- Checkpoints: only the newest one is where you come back
+local checkpoints = {}
+local function checkpoint(number, position)
+	local pad = part("Checkpoint" .. number, Vector3.new(10, 1, 10), position, GREEN, "SpawnLocation")
+	pad.Enabled = number == 1
+	checkpoints[number] = pad
+	pad.Touched:Connect(function(hit)
+		if humanoidOf(hit) and stats.Stage.Value < number then
+			stats.Stage.Value = number
+			for i, other in checkpoints do other.Enabled = i == number end
+			print(if number == #checkpoints then "You made it to the top!" else "Checkpoint " .. number)
+			pad.Color = GOLD
+			TweenService:Create(pad, TweenInfo.new(0.8), { Color = GREEN }):Play()
+		end
+	end)
+end
+
+local coins = {}
+local function coin(position)
+	local c = part("Coin", Vector3.new(0.4, 2.2, 2.2), position, GOLD)
+	c.Shape = Enum.PartType.Cylinder
+	c.CanCollide = false
+	table.insert(coins, c)
+	c.Touched:Connect(function(hit)
+		if humanoidOf(hit) and c.Parent then
+			c:Destroy()
+			stats.Coins.Value += 1
+		end
+	end)
+end
+
+-- Stage 1: plain jumps
+checkpoint(1, Vector3.new(0, 0, 0))
+for i = 1, 4 do
+	part("Step", Vector3.new(6, 1, 6), Vector3.new((i % 2) * 4 - 2, i * 1.2, -8 - i * 9), if i % 2 == 0 then BLUE else SAND)
+end
+coin(Vector3.new(2, 9, -35))
+part("Ramp", Vector3.new(8, 6, 12), Vector3.new(0, 7, -56), STONE, "WedgePart").Orientation = Vector3.new(0, 180, 0)
+checkpoint(2, Vector3.new(0, 9.5, -67))
+
+-- Stage 2: stairs, then a floor that is lava
+for i = 1, 6 do
+	part("Stair", Vector3.new(8, 1, 2.5), Vector3.new(0, 9.5 + i, -71.5 - i * 2.5), STONE)
+end
+local lava = part("Lava", Vector3.new(16, 1, 40), Vector3.new(0, 14, -109), LAVA)
+deadly(lava)
+for i = 1, 4 do
+	local pillar = part("Pillar", Vector3.new(5, 5, 5), Vector3.new((i % 2) * 7 - 3.5, 15.2, -85 - i * 9.5), PURPLE)
+	pillar.Shape = Enum.PartType.Cylinder
+	pillar.Orientation = Vector3.new(0, 0, 90)
+	if i % 2 == 0 then coin(pillar.Position + Vector3.new(0, 4.6, 0)) end
+end
+checkpoint(3, Vector3.new(0, 17.5, -135))
+
+-- Stage 3: platforms that move
+for i = 1, 3 do
+	local start = Vector3.new(-9, 18 + i, -135 - i * 13)
+	local platform = part("Mover", Vector3.new(8, 1, 8), start, BLUE)
+	local info = TweenInfo.new(2.6 + i * 0.4, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
+	TweenService:Create(platform, info, { Position = start + Vector3.new(18, 0, 0) }):Play()
+end
+coin(Vector3.new(0, 24, -161))
+checkpoint(4, Vector3.new(0, 21.5, -188))
+
+-- Stage 4: spinning bars
+local bridge = part("Bridge", Vector3.new(9, 1, 46), Vector3.new(0, 21.5, -216), SAND)
+local bars = {}
+for i = 1, 3 do
+	local bar = part("Bar", Vector3.new(14, 1, 1), Vector3.new(0, 23.2, -200 - (i - 1) * 14), LAVA)
+	deadly(bar)
+	part("Post", Vector3.new(1.4, 3, 1.4), bar.Position - Vector3.new(0, 0.3, 0), STONE)
+	table.insert(bars, bar)
+end
+checkpoint(5, Vector3.new(0, 21.5, -244))
+local flag = part("Flagpole", Vector3.new(0.6, 14, 0.6), Vector3.new(3.5, 29, -247), STONE)
+part("Flag", Vector3.new(4, 2.6, 0.2), flag.Position + Vector3.new(2.3, 5.5, 0), LAVA)
+
+-- Things to look at
+for i = 1, 26 do
+	local random = Random.new(i)
+	local side = if i % 2 == 0 then 1 else -1
+	local height = random:NextNumber(4, 14)
+	local island = part("Island", Vector3.new(random:NextNumber(10, 22), height, random:NextNumber(10, 22)), Vector3.new(side * random:NextNumber(34, 80), random:NextNumber(-14, 10), -i * 10), GREEN:Lerp(STONE, random:NextNumber()))
+	local tree = part("Trunk", Vector3.new(1.6, 6, 1.6), island.Position + Vector3.new(0, height / 2 + 3, 0), Color3.fromRGB(120, 82, 50))
+	local crown = part("Crown", Vector3.new(7, 7, 7), tree.Position + Vector3.new(0, 5, 0), GREEN)
+	crown.Shape = Enum.PartType.Ball
+end
+
+RunService.Heartbeat:Connect(function(dt)
+	local t = time()
+	for i, bar in bars do
+		bar.CFrame = CFrame.new(bar.Position) * CFrame.Angles(0, t * (1.3 + i * 0.35) * (if i % 2 == 0 then -1 else 1), 0)
+	end
+	for _, c in coins do
+		if c.Parent then c.CFrame = CFrame.new(c.Position) * CFrame.Angles(0, t * 2.5, 0) end
+	end
+end)
+
+print("Climb to the flag!")

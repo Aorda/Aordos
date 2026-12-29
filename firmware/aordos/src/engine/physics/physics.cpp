@@ -1,0 +1,237 @@
+#pragma GCC optimize("O2")
+#include "physics.h"
+#include "shape.h"
+
+namespace engine {
+
+Physics::~Physics() {}
+
+// ---- Finding what is near: a grid of columns ----
+static V3 reach(const Body &b) {   // half the size of the upright box around it
+  const float *r = b.cf.r; V3 h = b.half;
+  return { fabsf(r[0]) * h.x + fabsf(r[1]) * h.y + fabsf(r[2]) * h.z, fabsf(r[3]) * h.x + fabsf(r[4]) * h.y + fabsf(r[5]) * h.z, fabsf(r[6]) * h.x + fabsf(r[7]) * h.y + fabsf(r[8]) * h.z };
+}
+static int cellOf(float v, int size) { return (int)floorf(clampf(v, -500000, 500000) / size); }
+
+void Physics::put(int id) {
+  Body &b = scene[id]; V3 r = reach(b);
+  int x0 = cellOf(b.cf.p.x - r.x, CELL), x1 = cellOf(b.cf.p.x + r.x, CELL), z0 = cellOf(b.cf.p.z - r.z, CELL), z1 = cellOf(b.cf.p.z + r.z, CELL);
+  b.isLarge = (x1 - x0 + 1) * (z1 - z0 + 1) > 16;
+  b.cell[0] = x0; b.cell[1] = z0; b.cell[2] = x1; b.cell[3] = z1;
+  b.inGrid = true;
+  if (b.isLarge) large.add(id);
+  else for (int x = x0; x <= x1; x++) for (int z = z0; z <= z1; z++) grid[(x & (CELLS - 1)) * CELLS + (z & (CELLS - 1))].add(id);
+}
+void Physics::takeOut(int id) {
+  Body &b = scene[id];
+  if (!b.inGrid) return;
+  auto drop = [&](List<int> &l) { int i = l.find(id); if (i >= 0) l.removeFast(i); };
+  if (b.isLarge) drop(large);
+  else for (int x = b.cell[0]; x <= b.cell[2]; x++) for (int z = b.cell[1]; z <= b.cell[3]; z++) drop(grid[(x & (CELLS - 1)) * CELLS + (z & (CELLS - 1))]);
+  b.inGrid = false;
+}
+void Physics::added(int id) { while (seen.count <= id) if (!seen.add(0)) return; put(id); }
+void Physics::moved(int id) {
+  Body &b = scene[id];
+  if (!b.inGrid) return;
+  V3 r = reach(b);
+  if (cellOf(b.cf.p.x - r.x, CELL) == b.cell[0] && cellOf(b.cf.p.z - r.z, CELL) == b.cell[1] && cellOf(b.cf.p.x + r.x, CELL) == b.cell[2] && cellOf(b.cf.p.z + r.z, CELL) == b.cell[3]) return;
+  takeOut(id); put(id);
+}
+void Physics::removed(int id) {
+  takeOut(id);
+  for (int i = touching.count - 1; i >= 0; i--) if (touching[i].a == id || touching[i].b == id) touching.removeFast(i);
+}
+template <class F> void Physics::near(float ax, float az, float bx, float bz, F f) {
+  stamp++;
+  for (int i = 0; i < large.count; i++) f(large[i]);
+  int x0 = cellOf(ax, CELL), x1 = cellOf(bx, CELL), z0 = cellOf(az, CELL), z1 = cellOf(bz, CELL);
+  if (x1 - x0 >= CELLS) x1 = x0 + CELLS - 1;
+  if (z1 - z0 >= CELLS) z1 = z0 + CELLS - 1;
+  for (int x = x0; x <= x1; x++) for (int z = z0; z <= z1; z++) {
+    List<int> &l = grid[(x & (CELLS - 1)) * CELLS + (z & (CELLS - 1))];
+    for (int i = 0; i < l.count; i++) { int id = l[i]; if (seen[id] != stamp) { seen[id] = stamp; f(id); } }
+  }
+}
+
+// ---- Questions ----
+bool Physics::raycast(V3 from, V3 dir, Hit &hit, bool (*want)(int, void *), void *data) {
+  float best = 1, far = length(dir);
+  if (far < 1e-6f) return false;
+  auto test = [&](int id) {
+    Body &b = scene[id];
+    if (!b.queryable || (want && !want(id, data))) return;
+    V3 d = b.cf.p - from; float along = clampf(dot(d, dir) / (far * far), 0, best);   // first a quick look at the ball around it
+    V3 gap = d - dir * along;
+    if (dot(gap, gap) > b.radius * b.radius) return;
+    float t; V3 n;
+    if (rayHits(b, unrotate(b.cf, from - b.cf.p), unrotate(b.cf, dir), t, n) && t < best) { best = t; hit.body = id; hit.normal = rotate(b.cf, n); }
+  };
+  hit.body = -1;
+  // Long rays walk through the grid in pieces, so far things are only looked at when nothing near was hit
+  int pieces = 1 + (int)(sqrtf(dir.x * dir.x + dir.z * dir.z) / 64);
+  if (pieces > 32) pieces = 32;
+  for (int i = 0; i < pieces && (hit.body < 0 || best > (float)i / pieces); i++) {
+    V3 a = from + dir * ((float)i / pieces), b = from + dir * ((float)(i + 1) / pieces);
+    near(fminf(a.x, b.x), fminf(a.z, b.z), fmaxf(a.x, b.x), fmaxf(a.z, b.z), test);
+  }
+  if (hit.body < 0) return false;
+  hit.point = from + dir * best; hit.distance = best * far;
+  return true;
+}
+
+// Do two boxes overlap? Tries all 15 directions in which there could be a gap between them.
+static bool boxesOverlap(const CF &a, V3 h, const CF &b, V3 k, float margin) {
+  V3 d = b.p - a.p, ax[3] = { a.right(), a.up(), a.back() }, bx[3] = { b.right(), b.up(), b.back() };
+  float hh[3] = { h.x + margin, h.y + margin, h.z + margin }, kk[3] = { k.x, k.y, k.z }, r[3][3], q[3][3], t[3];
+  for (int i = 0; i < 3; i++) { t[i] = dot(d, ax[i]); for (int j = 0; j < 3; j++) { r[i][j] = dot(ax[i], bx[j]); q[i][j] = fabsf(r[i][j]) + 1e-5f; } }
+  for (int i = 0; i < 3; i++) if (fabsf(t[i]) > hh[i] + kk[0] * q[i][0] + kk[1] * q[i][1] + kk[2] * q[i][2]) return false;
+  for (int j = 0; j < 3; j++) if (fabsf(t[0] * r[0][j] + t[1] * r[1][j] + t[2] * r[2][j]) > hh[0] * q[0][j] + hh[1] * q[1][j] + hh[2] * q[2][j] + kk[j]) return false;
+  for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) {
+    int i1 = (i + 1) % 3, i2 = (i + 2) % 3, j1 = (j + 1) % 3, j2 = (j + 2) % 3;
+    if (fabsf(t[i2] * r[i1][j] - t[i1] * r[i2][j]) > hh[i1] * q[i2][j] + hh[i2] * q[i1][j] + kk[j1] * q[i][j2] + kk[j2] * q[i][j1]) return false;
+  }
+  return true;
+}
+bool Physics::overlap(int a, int b, float margin) {
+  Body &p = scene[a], &q = scene[b]; V3 d = p.cf.p - q.cf.p; float r = p.radius + q.radius + margin;
+  if (dot(d, d) > r * r || !boxesOverlap(p.cf, p.half, q.cf, q.half, margin)) return false;
+  if (p.shape == BOX && q.shape == BOX) return true;
+  // For other shapes, see whether the middle of the box can move onto the surface: exact for balls, close for the rest
+  auto touches = [&](Body &round, Body &box) {
+    V3 c = toObject(box.cf, round.cf.p); c = { clampf(c.x, -box.half.x, box.half.x), clampf(c.y, -box.half.y, box.half.y), clampf(c.z, -box.half.z, box.half.z) };
+    V3 n; return distanceTo(round, toObject(round.cf, toWorld(box.cf, c)), n) <= margin + 0.05f;
+  };
+  return p.shape == BOX ? touches(q, p) : touches(p, q);
+}
+int Physics::inBox(const CF &cf, V3 half, int *out, int room, bool (*want)(int, void *), void *data) {
+  Body probe = {}; probe.cf = cf; probe.half = half; V3 r = reach(probe); int n = 0;
+  near(cf.p.x - r.x, cf.p.z - r.z, cf.p.x + r.x, cf.p.z + r.z, [&](int id) { Body &b = scene[id]; if (n < room && b.queryable && (!want || want(id, data)) && boxesOverlap(cf, half, b.cf, b.half, 0)) out[n++] = id; });
+  return n;
+}
+
+// ---- Walking ----
+static const float WIDTH = 1.0f, KNEE = 1.4f, TOP = 2.4f;    // studs: half as wide as the body, how high a step may be, above the middle
+
+void Physics::collide(Walker &w, V3 &p) {
+  // The capsule reaches from the knees to the head. What is lower is a step, and the legs take care of it.
+  float low = -w.height + KNEE + WIDTH, high = fmaxf(TOP - WIDTH, low);
+  int close[48], n = 0;
+  near(p.x - 3, p.z - 3, p.x + 3, p.z + 3, [&](int id) {
+    Body &b = scene[id];
+    if (!b.solid || b.group == w.group || n == 48) return;
+    V3 d = b.cf.p - p; float r = b.radius + 4;
+    if (dot(d, d) < r * r) close[n++] = id;
+  });
+  for (int round = 0; round < 4; round++) {
+    float worst = 0.001f; V3 push = {};
+    for (int i = 0; i < n; i++) {
+      Body &b = scene[close[i]];
+      V3 a = toObject(b.cf, { p.x, p.y + low, p.z }), up = unrotate(b.cf, { 0, high - low, 0 }), m;
+      // The distance along the capsule's middle line has one lowest point; close in on it
+      float t0 = 0, t1 = 1;
+      for (int k = 0; k < 9; k++) { float u = t0 + (t1 - t0) * 0.38f, v = t0 + (t1 - t0) * 0.62f; if (distanceTo(b, a + up * u, m) < distanceTo(b, a + up * v, m)) t1 = v; else t0 = u; }
+      float in = WIDTH - distanceTo(b, a + up * ((t0 + t1) / 2), m);
+      if (in > worst) { worst = in; push = rotate(b.cf, m); }
+    }
+    if (worst <= 0.001f) break;
+    p += push * worst;
+    float into = dot(w.velocity, push);
+    if (into < 0) w.velocity = w.velocity - push * into;   // slides along the wall
+  }
+}
+
+struct Skip { Scene *scene; uint16_t group; };
+void Physics::walk(Walker &w) {
+  Body &b = scene[w.body];
+  w.before = b.cf; w.landed = w.jumped = false;
+  if (w.frozen) { w.velocity = {}; return; }
+  V3 p = b.cf.p;
+  // Speed up or slow down towards the wish, also in the air, as in Roblox
+  V3 miss = { w.wish.x - w.velocity.x, 0, w.wish.z - w.velocity.z }; float l = length(miss), most = 240 * STEP;
+  w.velocity += l > most ? miss * (most / l) : miss;
+  if (w.jump && (w.grounded || w.sinceGround < 0.08f) && w.velocity.y < w.jumpSpeed * 0.5f) { w.velocity.y = w.jumpSpeed; w.grounded = false; w.sinceGround = 1; w.jumped = true; }
+  if (!w.grounded) w.velocity.y = fmaxf(w.velocity.y - gravity * STEP, -400);
+  // Move in pieces shorter than the capsule is wide, so nothing is jumped over
+  V3 way = w.velocity * STEP; if (w.grounded) way.y = 0;
+  int parts = 1 + (int)(length(way) / 0.7f);
+  for (int i = 0; i < parts; i++) { p += way * (1.0f / parts); collide(w, p); }
+
+  // The legs: rays down from the knees, at the middle and four sides
+  Skip skip = { &scene, w.group };
+  auto want = [](int id, void *d) { Skip &s = *(Skip *)d; Body &o = (*s.scene)[id]; return o.solid && o.group != s.group; };
+  bool was = w.grounded; float reachDown = w.height + (was ? 1.0f : 0.05f) - (w.height - KNEE - 0.6f), top = -1e9f; int floor = -1;
+  if (w.velocity.y <= 0.1f || was) {
+    static const float AT[5][2] = { { 0, 0 }, { 0.7f, 0 }, { -0.7f, 0 }, { 0, 0.7f }, { 0, -0.7f } };
+    for (auto &o : AT) {
+      Hit h; V3 from = { p.x + o[0], p.y - (w.height - KNEE - 0.6f), p.z + o[1] };
+      if (raycast(from, { 0, -reachDown, 0 }, h, want, &skip) && h.normal.y > 0.35f && h.point.y > top) { top = h.point.y; floor = h.body; }
+    }
+  }
+  w.grounded = floor >= 0; w.floor = floor;
+  if (w.grounded) {
+    float target = top + w.height;
+    w.landed = !was; w.fallSpeed = -w.velocity.y;
+    p.y = was ? p.y + (target - p.y) * 0.4f : fmaxf(p.y, target);   // glides over steps instead of snapping
+    if (was && fabsf(target - p.y) < 0.02f) p.y = target;
+    w.velocity.y = 0; w.sinceGround = 0;
+  } else w.sinceGround += STEP;
+
+  CF turned = b.cf; turned.p = p;
+  if (w.turns && dot(w.wish, w.wish) > 0.01f) {   // face where it walks
+    float now = atan2f(b.cf.r[2], b.cf.r[8]), want = atan2f(-w.wish.x, -w.wish.z), d = want - now;
+    while (d > (float)M_PI) d -= 2 * (float)M_PI;
+    while (d < -(float)M_PI) d += 2 * (float)M_PI;
+    turned = angles(0, now + d * 0.25f, 0); turned.p = p;
+  }
+  b.cf = turned; moved(w.body);
+}
+
+void Physics::holdJoints(bool drawn) {
+  for (int i = 0; i < joints.count; i++) {
+    Joint &j = *joints[i];
+    if (!j.on || j.a < 0 || j.b < 0) continue;
+    Body &a = scene[j.a], &b = scene[j.b];
+    CF at = (drawn ? a.drawn : a.cf) * j.c0 * j.transform * inverse(j.c1);
+    if (drawn) b.drawn = at; else { b.cf = at; b.drawn = at; moved(j.b); }
+  }
+}
+
+void Physics::contacts() {
+  for (int i = 0; i < touching.count; i++) touching[i].still = false;
+  List<Pair> began;
+  for (int i = 0; i < walkers.count; i++) {
+    Walker &w = *walkers[i];
+    if (w.body < 0) continue;
+    V3 p = scene[w.body].cf.p; int close[64], n = 0, own[24], m = 0;
+    near(p.x - 5, p.z - 5, p.x + 5, p.z + 5, [&](int id) {
+      Body &b = scene[id];
+      if (b.group == w.group) { if (m < 24 && b.touchable) own[m++] = id; return; }
+      V3 d = b.cf.p - p; float r = b.radius + 5;
+      if (b.touchable && n < 64 && dot(d, d) < r * r) close[n++] = id;
+    });
+    for (int a = 0; a < n; a++) for (int o = 0; o < m; o++) {
+      if (!overlap(own[o], close[a], 0.08f)) continue;
+      int k = 0; while (k < touching.count && !(touching[k].a == own[o] && touching[k].b == close[a])) k++;
+      if (k < touching.count) touching[k].still = true; else began.add({ own[o], close[a], true });
+    }
+  }
+  // Scripts may react at once and remove bodies, so first finish the lists, then tell
+  List<Pair> ended;
+  for (int i = touching.count - 1; i >= 0; i--) if (!touching[i].still) { ended.add(touching[i]); touching.removeFast(i); }
+  for (int i = 0; i < began.count; i++) touching.add(began[i]);
+  auto tell = [&](List<Pair> &l, bool start) { for (int i = 0; i < l.count; i++) if (listener && scene[l[i].a].used && scene[l[i].b].used) listener->contact(l[i].a, l[i].b, start); };
+  tell(ended, false); tell(began, true);
+}
+
+void Physics::step() {
+  for (int i = 0; i < walkers.count; i++) if (walkers[i]->body >= 0) walk(*walkers[i]);
+  holdJoints(false);
+  contacts();
+}
+void Physics::drawBetween(float t) {
+  for (int i = 0; i < walkers.count; i++) { Walker &w = *walkers[i]; if (w.body >= 0) scene[w.body].drawn = mix(w.before, scene[w.body].cf, t); }
+  holdJoints(true);
+}
+
+}

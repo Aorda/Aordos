@@ -26,16 +26,17 @@ void __wrap__ZdaPvj(void *p, size_t) { __wrap__ZdaPv(p); }
 
 namespace compiler {
 
-static struct { const char *source; size_t size; char *out; size_t outSize; } job;
+static struct { const char *source; size_t size; char *out; size_t outSize; bool forGame; } job;
 
 static void work() {
   lua_CompileOptions o = {};
   o.optimizationLevel = 1; o.debugLevel = 1;
+  if (job.forGame) { o.vectorLib = "Vector3"; o.vectorCtor = "new"; o.vectorType = "Vector3"; }
   try { job.out = luau_compile(job.source, job.size, &o, &job.outSize); } catch (const std::bad_alloc &) { job.out = nullptr; }
 }
 
-char *compile(const char *source, size_t size, size_t *outSize, const char **error) {
-  job = { source, size, nullptr, 0 };
+char *compile(const char *source, size_t size, size_t *outSize, const char **error, bool forGame) {
+  job = { source, size, nullptr, 0, forGame };
   before = hw::slowUsed();
   bool started = hw::runWithStack(work, STACK);
   if (!job.out) *error = started ? "This script is too big to compile." : "There is not enough free memory to compile this script.";

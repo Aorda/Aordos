@@ -3,7 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "../hw/hw.h"
-#include "apps_data.h"   // made from firmware/aordos/apps/*.luau by tools/aordos.ps1
+#include "apps_data.h"   // made from firmware/aordos/apps and games by tools/aordos.ps1
 
 namespace apps {
 
@@ -16,7 +16,7 @@ static int n = 0;
 //   --@|..####......    twelve of these lines draw the icon
 static void readHeader(App &a) {
   snprintf(a.name, sizeof a.name, "%s", a.id);
-  a.color = gfx::rgb(120, 120, 130); a.hidden = a.fullscreen = false;
+  a.color = gfx::rgb(120, 120, 130); a.hidden = a.fullscreen = a.game = false;
   memset(a.icon, 0, sizeof a.icon);
   int row = 0;
   for (const char *s = a.source, *end = s + a.size; s < end && s[0] == '-' && s + 1 < end && s[1] == '-';) {
@@ -30,6 +30,7 @@ static void readHeader(App &a) {
     else if (!strncmp(line, "--@color ", 9)) { long c = strtol(line + 9 + (line[9] == '#'), nullptr, 16); a.color = gfx::rgb(c >> 16 & 255, c >> 8 & 255, c & 255); }
     else if (!strcmp(line, "--@fullscreen")) a.fullscreen = true;
     else if (!strcmp(line, "--@hidden")) a.hidden = true;
+    else if (!strcmp(line, "--@game")) a.game = true;
     else if (!strncmp(line, "--@|", 4) && row < gfx::ICON) { for (int i = 0; i < gfx::ICON && line[4 + i]; i++) if (line[4 + i] == '#') a.icon[row] |= 1 << (gfx::ICON - 1 - i); row++; }
     s = e + 1;
   }

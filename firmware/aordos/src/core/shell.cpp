@@ -1,4 +1,5 @@
 #include "shell.h"
+#include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -18,6 +19,7 @@ static const int HOME_WIDTH = 170;               // the part of the bar that goe
 static const gfx::Color INK = rgb(20, 24, 40), PAPER = rgb(245, 239, 225), BLUE = rgb(36, 72, 216), PRESSED = rgb(60, 68, 100);
 
 static App *current = nullptr, *next = nullptr;
+static char argument[64]; static bool hasArgument = false;
 static bool failed = false;                      // the error screen is showing
 static uint32_t barUntil = 0;                    // fullscreen apps: the bar is pulled down until then
 static enum Owner : uint8_t { NOBODY, APP, SYSTEM } owner[hw::MAX_FINGERS];
@@ -29,9 +31,9 @@ void log(const char *format, ...) {
   va_list a; va_start(a, format); vsnprintf(line, sizeof line, format, a); va_end(a);
   dev::log(line);
 }
-bool open(const char *id) {
+bool open(const char *id, const char *arg) {
   App *a = apps::find(id);
-  if (a) next = a;
+  if (a) { next = a; hasArgument = arg; snprintf(argument, sizeof argument, "%s", arg ? arg : ""); }
   return a != nullptr;
 }
 void home() { open("home"); }
@@ -95,7 +97,7 @@ static void switchApp() {
   hw::setActivity(a->name);
   current = a; failed = false; barUntil = 0; pressedButton = 0; pressedFinger = pulledFrom = -1;
   for (auto &o : owner) o = NOBODY;   // fingers still down belong to the old app
-  if (!host::open(a, hw::W, hw::H - appTop())) fail();
+  if (!host::open(a, hw::W, hw::H - appTop(), hasArgument ? argument : nullptr)) fail();
 }
 
 static void drawBar() {
@@ -135,12 +137,27 @@ static void drawError() {
 static uint32_t last;
 static float smooth(float old, float now) { return old + (now - old) * 0.1f; }
 
+// The screen can only show 50.9, 25.5 or 17 pictures a second. A scene that is just too heavy would keep
+// jumping between two of them. So go slower after a few late pictures, and faster only when there is clear room.
+static void keepPace(uint32_t workUs) {
+  static int pace = 1, late = 0, early = 0;
+  const float room = hw::REFRESH_US * pace, faster = hw::REFRESH_US * (pace - 1);
+  if (workUs > room * 0.97f) { early = 0; if (++late >= 3 && pace < 4) { pace++; late = 0; } }
+  else if (pace > 1 && workUs < faster * 0.85f) { late = 0; if (++early >= 25) { pace--; early = 0; } }
+  else { early = 0; if (late > 0) late--; }
+  hw::setPace(pace);
+}
+
 static void picture() {
   hw::alive();
   if (next) { switchApp(); last = hw::micros(); }
   uint32_t t0 = hw::micros();
   float dt = (t0 - last) * 1e-6f; last = t0;
-  if (dt > 0.005f) host::frame.fps = smooth(host::frame.fps, 1 / dt);   // right after opening an app dt means nothing
+  if (dt > 0.005f) {   // right after opening an app dt means nothing
+    host::frame.fps = smooth(host::frame.fps, 1 / dt);
+    float refreshes = dt * 1e6f / hw::REFRESH_US, whole = roundf(refreshes);
+    if (whole >= 1 && fabsf(refreshes - whole) < 0.15f) dt = whole * hw::REFRESH_US * 1e-6f;   // pictures appear at exact refreshes, so motion should too
+  }
   events::pollTouch();
   dev::poll();
   for (Event e; !next && events::pop(e);) handle(e);
@@ -152,10 +169,12 @@ static void picture() {
   if (failed) drawError();
   if (barShown()) drawBar();
   uint32_t t3 = hw::micros();
+  uint32_t waited = hw::waited();
+  keepPace(t3 - t0 - waited);
   hw::show();
   auto &f = host::frame;
   f.inputMs = smooth(f.inputMs, (t1 - t0) / 1000.0f); f.updateMs = smooth(f.updateMs, (t2 - t1) / 1000.0f);
-  f.drawMs = smooth(f.drawMs, (t3 - t2) / 1000.0f); f.showMs = smooth(f.showMs, (hw::micros() - t3) / 1000.0f);
+  f.drawMs = smooth(f.drawMs, (t3 - t2 - waited) / 1000.0f); f.showMs = smooth(f.showMs, (hw::micros() - t3 + waited) / 1000.0f);   // show: mostly waiting for the screen
 }
 
 void runSafely() {

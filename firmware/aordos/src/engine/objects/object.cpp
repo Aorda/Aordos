@@ -1,0 +1,204 @@
+#include <stdio.h>
+#include "world.h"
+
+namespace engine {
+
+#include "enums_data.h"
+const EnumItem *findItem(const EnumType &t, int value) { for (int i = 0; i < t.count; i++) if (t.items[i].value == value) return &t.items[i]; return nullptr; }
+const EnumItem *findItem(const EnumType &t, const char *name) { for (int i = 0; i < t.count; i++) if (!strcmp(t.items[i].name, name)) return &t.items[i]; return nullptr; }
+
+const Member OBJECT_MEMBERS[] = {
+  READABLE("ClassName", TEXT, [](const Object &o) { return Value::of(o.cls.name); }),
+  WORKED_OUT("Name", TEXT, [](const Object &o) { return Value::of(o.name()); }, [](Object &o, const Value &v) { o.setName(v.text, v.length); }),
+  { Member::PROPERTY, "Parent", Type::OBJECT, Member::NO_SAVE, 0, 0, [](const Object &o) { return Value::of(o.parent); }, nullptr },   // set() treats it separately
+  STORED(Object, archivable, "Archivable", BOOL),
+  EVENT("Changed"), EVENT("ChildAdded"), EVENT("ChildRemoved"), EVENT("DescendantAdded"), EVENT("DescendantRemoving"), EVENT("AncestryChanged"), EVENT("Destroying") };
+Class ObjectClass = { "Instance", nullptr, 0, OBJECT_MEMBERS, COUNT(OBJECT_MEMBERS), nullptr };
+
+Object::Object(World &w, const Class &c) : cls(c), world(w), id(w.enter(this)) {}
+Object::~Object() { for (int i = 0; i < attributes.count; i++) drop(attributes[i]); world.leave(id); }
+
+bool Object::setAttribute(const char *n, const Value &v) {
+  int i = 0; while (i < attributes.count && strcmp(attributes[i]->name.get(), n)) i++;
+  if (v.type == Type::NIL) { if (i < attributes.count) { drop(attributes[i]); attributes.removeAt(i); } return true; }
+  if (i == attributes.count) { Attribute *a = make<Attribute>(); if (!a) return false; if (!a->name.set(n, strlen(n)) || !attributes.add(a)) { drop(a); return false; } }
+  Attribute &a = *attributes[i];
+  a.value = v;
+  if (v.type == Type::TEXT) return a.text.set(v.text, v.length);
+  if (v.type == Type::OBJECT) a.link = World::link(v.object);
+  return true;
+}
+Value Object::getAttribute(const Attribute &a) const {
+  Value v = a.value;
+  if (v.type == Type::TEXT) { v.text = a.text.get(); v.length = a.text.size(); }
+  if (v.type == Type::OBJECT) v.object = world.find(a.link);
+  return v;
+}
+
+void Object::path(char *out, int size) const {
+  const Object *chain[32]; int n = 0;
+  for (const Object *o = this; o && n < 32 && o != (const Object *)world.game; o = o->parent) chain[n++] = o;
+  int k = 0; out[0] = 0;
+  while (n-- && k < size) k += snprintf(out + k, size - k, "%s%s", k ? "." : "", chain[n]->name());
+}
+
+// ---- Life and death ----
+void Object::release() {
+  if (--owners > 0 || world.closing) return;
+  owners = 1 << 20;   // nothing may release it again while it goes
+  finish();
+}
+void Object::finish() {
+  if (world.listener) world.listener->gone(*this);
+  while (children.count) { Object *c = children[children.count - 1]; children.count--; c->parent = nullptr; c->release(); }
+  delete this;
+}
+void Object::releaseLater() { if (!world.closing) world.released.add(this); }
+
+// ---- The tree ----
+bool Object::isUnder(const Object *a) const { for (const Object *o = parent; o; o = o->parent) if (o == a) return true; return false; }
+
+void Object::tell(bool nowIn) {
+  if (nowIn != inWorkspace) { inWorkspace = nowIn; if (nowIn) entered(); else left(); }
+  for (int i = 0; i < children.count; i++) children[i]->tell(nowIn);
+}
+
+const char *Object::setParent(Object *p) {
+  if (p == parent) return nullptr;
+  if (destroyed) return "The Parent property is locked, because the object was destroyed";
+  if (cls.flags & Class::SERVICE) return "The Parent property of a service cannot be changed";
+  if (p == this || (p && p->isUnder(this))) return "An object cannot be its own ancestor";
+  hold();   // stays alive while it moves
+  Object *old = parent;
+  if (old) {
+    for (Object *a = old; a; a = a->parent) if (a->watched) { Value v = Value::of(this); a->fire(OBJECT_MEMBERS[M_DescendantRemoving], &v, 1); }
+    int i = old->children.find(this);
+    if (i >= 0) old->children.removeAt(i);
+    parent = nullptr;
+    old->childRemoved(this);
+    Value v = Value::of(this); old->fire(OBJECT_MEMBERS[M_ChildRemoved], &v, 1);
+  }
+  const char *problem = nullptr;
+  if (p) {
+    if (p->children.add(this)) { parent = p; hold(); } else problem = "There is not enough memory";
+  }
+  tell(parent && (parent == (Object *)world.workspace || parent->inWorkspace));
+  if (parent) {
+    p->childAdded(this);
+    Value v = Value::of(this); p->fire(OBJECT_MEMBERS[M_ChildAdded], &v, 1);
+    for (Object *a = p; a; a = a->parent) if (a->watched) a->fire(OBJECT_MEMBERS[M_DescendantAdded], &v, 1);
+  }
+  changedProperty(OBJECT_MEMBERS[M_Parent]);
+  if (watched) { Value v[2] = { Value::of(this), Value::of(parent) }; fire(OBJECT_MEMBERS[M_AncestryChanged], v, 2); }
+  if (old) release();   // the old parent no longer owns it
+  release();
+  return problem;
+}
+
+void Object::destroy() {
+  if (destroyed || cls.flags & Class::SERVICE) return;
+  hold();
+  fire(OBJECT_MEMBERS[M_Destroying]);
+  setParent(nullptr);
+  destroyed = true;
+  while (children.count) children[children.count - 1]->destroy();
+  if (world.listener) world.listener->gone(*this);   // disconnects its events
+  release();
+}
+void Object::clearChildren() {
+  for (int i = children.count - 1; i >= 0; i--) if (i < children.count && !(children[i]->cls.flags & Class::SERVICE)) children[i]->destroy();
+}
+
+Object *Object::findChild(const char *n, bool deep) const {
+  for (int i = 0; i < children.count; i++) if (!strcmp(children[i]->name(), n)) return children[i];
+  if (deep) for (int i = 0; i < children.count; i++) if (Object *o = children[i]->findChild(n, true)) return o;
+  return nullptr;
+}
+Object *Object::findClass(const Class &c, bool exact, bool deep) const {
+  for (int i = 0; i < children.count; i++) if (exact ? &children[i]->cls == &c : isA(children[i]->cls, c)) return children[i];
+  if (deep) for (int i = 0; i < children.count; i++) if (Object *o = children[i]->findClass(c, exact, true)) return o;
+  return nullptr;
+}
+
+// ---- Properties, all through the class table ----
+Value Object::get(const Member &m) const {
+  if (m.get) return m.get(*this);
+  const char *at = (const char *)this + m.offset;
+  Value v; v.type = m.type;
+  switch (m.type) {
+    case Type::BOOL: v.b = *(const bool *)at; break;
+    case Type::INT: v.n = *(const int *)at; break;
+    case Type::FLOAT: v.n = *(const float *)at; break;
+    case Type::NUMBER: v.n = *(const double *)at; break;
+    case Type::TEXT: v.text = ((const Text *)at)->get(); v.length = ((const Text *)at)->size(); break;
+    case Type::VECTOR3: case Type::COLOR: case Type::VECTOR2: v.v = *(const V3 *)at; break;
+    case Type::CFRAME: v.cf = *(const CF *)at; break;
+    case Type::ENUM: v.item = findItem(ENUMS[m.enumId], *(const int *)at); break;
+    case Type::OBJECT: v.object = world.find(*(const Link *)at); break;
+    case Type::NIL: break;
+  }
+  return v;
+}
+
+const char *Object::set(const Member &m, const Value &v) {
+  if (&m == &OBJECT_MEMBERS[M_Parent]) return setParent(v.type == Type::NIL ? nullptr : v.object);
+  if (m.flags & Member::READ_ONLY) return "it can only be read";
+  if (m.flags & Member::NO_EFFECT) world.noEffect(*this, m);
+  if (m.set) { m.set(*this, v); changedProperty(m); return nullptr; }
+  char *at = (char *)this + m.offset;
+  switch (m.type) {
+    case Type::BOOL: if (*(bool *)at == v.b) return nullptr; *(bool *)at = v.b; break;
+    case Type::INT: { int n = (int)clampf(v.n, -2.147e9f, 2.147e9f); if (*(int *)at == n) return nullptr; *(int *)at = n; break; }
+    case Type::FLOAT: { float n = (float)v.n; if (*(float *)at == n) return nullptr; *(float *)at = n; break; }
+    case Type::NUMBER: if (*(double *)at == v.n) return nullptr; *(double *)at = v.n; break;
+    case Type::TEXT: { Text &t = *(Text *)at; if (t.size() == v.length && !memcmp(t.get(), v.text, v.length)) return nullptr; if (!t.set(v.text, v.length)) return "there is not enough memory"; break; }
+    case Type::VECTOR3: case Type::COLOR: case Type::VECTOR2: { V3 &o = *(V3 *)at; if (o.x == v.v.x && o.y == v.v.y && o.z == v.v.z) return nullptr; o = v.v; break; }
+    case Type::CFRAME: *(CF *)at = v.cf; break;
+    case Type::ENUM: if (*(int *)at == v.item->value) return nullptr; *(int *)at = v.item->value; break;
+    case Type::OBJECT: *(Link *)at = World::link(v.type == Type::NIL ? nullptr : v.object); break;
+    case Type::NIL: break;
+  }
+  changed(m);
+  changedProperty(m);
+  return nullptr;
+}
+
+void Object::changedProperty(const Member &m) { if (watched && world.listener) world.listener->property(*this, m); }
+void Object::fire(const Member &e, const Value *args, int n) { if (watched && world.listener) world.listener->event(*this, e, args, n); }
+
+// ---- Copies ----
+static Object *copyTree(const Object &from, List<Object *> &olds, List<Object *> &news) {
+  if (!from.archivable) return nullptr;
+  Object *to = from.world.create(from.cls);
+  if (!to) return nullptr;
+  to->hold();
+  for (const Class *c = &from.cls; c; c = c->base)
+    for (int i = 0; i < c->memberCount; i++) {
+      const Member &m = c->members[i];
+      if (m.kind == Member::PROPERTY && !(m.flags & (Member::NO_SAVE | Member::READ_ONLY | Member::NO_EFFECT)) && m.type != Type::OBJECT) to->set(m, from.get(m));
+    }
+  to->setName(from.name(), strcmp(from.name(), from.cls.name) ? strlen(from.name()) : 0);
+  for (int i = 0; i < from.attributes.count; i++) to->setAttribute(from.attributes[i]->name.get(), from.getAttribute(*from.attributes[i]));
+  olds.add(const_cast<Object *>(&from)); news.add(to);
+  for (int i = 0; i < from.children.count; i++)
+    if (Object *c = copyTree(*from.children[i], olds, news)) { c->setParent(to); c->release(); }
+  return to;
+}
+Object *Object::clone() {
+  List<Object *> olds, news;
+  Object *to = copyTree(*this, olds, news);
+  // Links to objects inside the copy point to the copies, all others stay as they are
+  for (int i = 0; i < olds.count; i++)
+    for (const Class *c = &olds[i]->cls; c; c = c->base)
+      for (int k = 0; k < c->memberCount; k++) {
+        const Member &m = c->members[k];
+        if (m.kind != Member::PROPERTY || m.type != Type::OBJECT || m.flags & Member::NO_SAVE) continue;
+        Value v = olds[i]->get(m);
+        int inside = v.object ? olds.find(v.object) : -1;
+        if (inside >= 0) v.object = news[inside];
+        news[i]->set(m, v);
+      }
+  return to;
+}
+
+}

@@ -1,0 +1,207 @@
+#include "scripts.h"
+#include <Luau.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "../../core/compiler.h"
+
+namespace engine {
+
+Scripts &Scripts::of(lua_State *L) { return *(Scripts *)Vm::of(L).owner; }
+void Scripts::say(const char *text, bool isError) { if (output) output(text, isError); }
+
+bool Scripts::open() {
+  prepareNames();
+  if (!vm.open(this)) return false;
+  world.listener = this;
+  lua_State *L = vm.L;
+  bindObjects(L); bindLibrary(L);
+  lua_newtable(L); modulesRef = lua_ref(L, -1); lua_pop(L, 1);
+  luaL_sandbox(L);
+  static const char *const SHARED[] = { "_G", "shared" };   // these two are for scripts to share things
+  for (const char *n : SHARED) { lua_getglobal(L, n); lua_setreadonly(L, -1, false); lua_pop(L, 1); }
+  return true;
+}
+void Scripts::close() {
+  world.listener = nullptr;
+  for (int i = 0; i < renders.count; i++) engine::drop(renders[i]);
+  renders.clear();
+  for (int i = 0; i < sleepers.count; i++) engine::drop(sleepers[i].name);
+  sleepers.clear();
+  for (int i = 0; i < jobs.count; i++) drop(jobs[i].ear);
+  jobs.clear(); tweens.clear();
+  vm.close();   // also lets go of all objects that scripts held
+}
+
+// ---- Threads. Every script and every event handler runs in its own ----
+lua_State *Scripts::thread(lua_State *L, int &ref) {
+  lua_State *t = lua_newthread(L);
+  ref = lua_ref(L, -1); lua_pop(L, 1);
+  return t;
+}
+void Scripts::run(lua_State *t, int ref, int args, Ear *ear) {
+  lua_State *L = vm.L;
+  if (depth >= 24) { say("Too many events that cause each other", true); lua_unref(L, ref); return; }
+  if (depth++ == 0) vm.startClock(TIME_LIMIT);
+  size_t old = vm.memoryLimit(); vm.limitMemory(MEMORY_LIMIT);
+  int status = lua_resume(t, nullptr, args);
+  vm.limitMemory(old);
+  bool late = vm.ranOutOfTime();
+  if (--depth == 0) vm.stopClock();
+  if (status == LUA_ERRMEM) outOfMemory = true;
+  if (status != LUA_OK && status != LUA_YIELD) {
+    char text[600];
+    if (status == LUA_ERRMEM) snprintf(text, sizeof text, "The game needs more than its %u MB of memory", (unsigned)(MEMORY_LIMIT >> 20));
+    else Vm::describe(t, lua_tostring(t, -1), text, sizeof text);
+    say(text, true);
+    if (late && ear && ear->on) { ear->on = false; say("This event handler will not be called again", true); }
+  }
+  lua_unref(L, ref);   // a waiting thread is kept by whoever will wake it
+}
+void Scripts::later(lua_State *t, int ref, int args, Ear *ear) {
+  if (eventDepth > 10) { lua_unref(vm.L, ref); if (ear) drop(ear); say("Too many events that cause each other", true); return; }
+  if (!jobs.add({ t, ref, args, ear, eventDepth })) { lua_unref(vm.L, ref); if (ear) drop(ear); }
+}
+void Scripts::flush() {
+  for (int i = 0; i < jobs.count; i++) {   // new ones may be added while this runs
+    Job j = jobs[i];
+    eventDepth = j.depth + 1;
+    if (j.thread && (!j.ear || j.ear->on)) { if (j.ear && j.ear->once) j.ear->on = false; run(j.thread, j.ref, j.args, j.ear); } else if (j.thread) lua_unref(vm.L, j.ref);
+    if (j.ear) drop(j.ear);
+  }
+  jobs.count = 0; eventDepth = 0;
+}
+void Scripts::sleep(const Sleeper &s) { if (!sleepers.add(s)) lua_unref(vm.L, s.ref); }
+void Scripts::wake(double t) {
+  now = t;
+  for (int i = 0, n = sleepers.count; i < n && i < sleepers.count;) {
+    Sleeper s = sleepers[i];
+    Object *child = nullptr; bool waitsForChild = s.name != nullptr;
+    if (waitsForChild) { Object *p = world.find(s.child); if (p) child = p->findChild(s.name->get()); }
+    if (waitsForChild ? !child && s.due > t : s.due > t) { i++; continue; }
+    sleepers.removeAt(i); n--;
+    if (waitsForChild) { engine::drop(s.name); pushObject(s.thread, child); s.args = 1; } else if (s.tellTime) { lua_pushnumber(s.thread, t - s.since); s.args = 1; }
+    run(s.thread, s.ref, s.args);
+  }
+}
+bool Scripts::cancel(lua_State *t) {
+  for (int i = 0; i < sleepers.count; i++) if (sleepers[i].thread == t) { lua_unref(vm.L, sleepers[i].ref); engine::drop(sleepers[i].name); sleepers.removeAt(i); return true; }
+  for (int i = 0; i < jobs.count; i++) if (jobs[i].thread == t && !jobs[i].ear) { lua_unref(vm.L, jobs[i].ref); jobs[i].thread = nullptr; return true; }
+  return false;
+}
+
+// ---- Events ----
+void Scripts::silence(Ear *e) {
+  if (vm.L) { if (e->function) lua_unref(vm.L, e->function); if (e->waiterRef) lua_unref(vm.L, e->waiterRef); }
+  e->function = e->waiterRef = 0;
+}
+void Scripts::drop(Ear *e) {
+  if (!e || --e->owners > 0) return;
+  silence(e);
+  engine::drop(e);
+}
+Scripts::Ear *Scripts::listen(lua_State *L, Object &o, const Member *event, const Member *property, int function, bool once) {
+  Ear *e = make<Ear>();
+  if (!e) luaL_error(L, "There is not enough memory for more events");
+  e->object = &o; e->event = event; e->property = property; e->once = once; e->on = true; e->owners = 1;
+  if (function) e->function = lua_ref(L, function);
+  else { lua_pushthread(L); e->waiter = L; e->waiterRef = lua_ref(L, -1); lua_pop(L, 1); }
+  Ear **last = (Ear **)&o.listeners;
+  while (*last) last = &(*last)->next;
+  *last = e; o.watched = true;
+  return e;
+}
+void Scripts::deliverTo(Ear *e, int count, const Value *args, lua_State *from, int first) {
+  lua_State *t; int ref;
+  if (e->waiter) { t = e->waiter; ref = e->waiterRef; e->waiterRef = 0; e->on = false; }
+  else { t = thread(vm.L, ref); lua_getref(t, e->function); }
+  for (int i = 0; i < count; i++) if (args) pushValue(t, args[i]); else lua_xpush(from, t, first + i);
+  bool wasWaiting = e->waiter != nullptr;
+  if (immediate()) { if (e->once) e->on = false; run(t, ref, count, wasWaiting ? nullptr : e); }
+  else { if (!wasWaiting) e->owners++; later(t, ref, count, wasWaiting ? nullptr : e); }
+}
+template <class F> void Scripts::deliver(Object &o, F wanted, int count, const Value *args, lua_State *from, int first) {
+  if (!vm.L) return;
+  NoLimit free(vm);
+  List<Ear *> ears;   // a copy, because handlers may connect and disconnect
+  Ear **at = (Ear **)&o.listeners;
+  while (Ear *e = *at) {
+    if (!e->on) { *at = e->next; e->next = nullptr; silence(e); drop(e); continue; }   // clean up what was disconnected
+    if (wanted(*e)) { e->owners++; ears.add(e); }
+    at = &e->next;
+  }
+  o.watched = o.listeners != nullptr;
+  o.hold();
+  for (int i = 0; i < ears.count; i++) { if (ears[i]->on) deliverTo(ears[i], count, args, from, first); drop(ears[i]); }
+  o.release();
+}
+void Scripts::event(Object &o, const Member &e, const Value *args, int n) { deliver(o, [&](Ear &x) { return x.event == &e; }, n, args, nullptr, 0); }
+void Scripts::fireFromStack(Object &o, const Member &e, lua_State *L, int first, int n) { if (o.watched) deliver(o, [&](Ear &x) { return x.event == &e; }, n, nullptr, L, first); }
+void Scripts::property(Object &o, const Member &m) {
+  deliver(o, [&](Ear &x) { return x.property == &m; }, 0, nullptr, nullptr, 0);
+  if (!isA(o.cls, ValueBaseClass)) { Value v = Value::of(m.name); deliver(o, [&](Ear &x) { return x.event == &OBJECT_MEMBERS[M_Changed]; }, 1, &v, nullptr, 0); }
+  else if (!strcmp(m.name, "Value")) { Value v = o.get(m); deliver(o, [&](Ear &x) { return x.event == &OBJECT_MEMBERS[M_Changed]; }, 1, &v, nullptr, 0); }
+}
+void Scripts::gone(Object &o) {
+  Ear *e = (Ear *)o.listeners; o.listeners = nullptr; o.watched = false;
+  while (e) { Ear *n = e->next; e->next = nullptr; e->on = false; e->object = nullptr; silence(e); drop(e); e = n; }
+}
+
+void Scripts::renderStep(float dt) {
+  for (int i = 0; i < renders.count; i++) { int ref; lua_State *t = thread(vm.L, ref); lua_getref(t, renders[i]->function); lua_pushnumber(t, dt); run(t, ref, 1); }
+}
+
+// ---- Scripts ----
+static bool load(lua_State *t, BaseScript &s, char *problem, int size) {
+  char name[100] = "="; s.path(name + 1, sizeof name - 1);
+  size_t n; const char *error = nullptr;
+  char *code = compiler::compile(s.source.get(), s.source.size(), &n, &error, true);
+  if (!code) { snprintf(problem, size, "%s: %s", name + 1, error); return false; }
+  int bad = luau_load(t, name, code, n, 0);
+  free(code);
+  if (bad) snprintf(problem, size, "%s", lua_tostring(t, -1));
+  return !bad;
+}
+bool Scripts::start(BaseScript &s) {
+  if (s.started || !s.enabled) return true;
+  s.started = true;
+  char problem[300]; int ref;
+  lua_State *t = thread(vm.L, ref);
+  luaL_sandboxthread(t);   // every script has its own global variables
+  pushObject(t, &s); lua_setglobal(t, "script");
+  if (!load(t, s, problem, sizeof problem)) { say(problem, true); lua_unref(vm.L, ref); return false; }
+  run(t, ref, 0);
+  return true;
+}
+void Scripts::startUnder(Object &o, bool local) {
+  List<BaseScript *> all;   // first collect them: scripts may change the tree
+  struct Walk { static void go(Object &o, bool local, List<BaseScript *> &all) {
+    if ((local && &o.cls == &LocalScriptClass) || (!local && &o.cls == &ScriptClass)) { o.hold(); all.add((BaseScript *)&o); }
+    for (int i = 0; i < o.children.count; i++) go(*o.children[i], local, all); } };
+  Walk::go(o, local, all);
+  for (int i = 0; i < all.count; i++) { if (!all[i]->destroyed) start(*all[i]); all[i]->release(); }
+}
+int Scripts::require(lua_State *L, BaseScript &m) {
+  lua_getref(L, modulesRef); lua_rawgeti(L, -1, (int)(m.id & 0x7FFFFFFF));
+  if (!lua_isnil(L, -1)) return 1;
+  lua_pop(L, 1);
+  if (m.started) luaL_error(L, "%s is still loading, or failed to load", m.name());
+  m.started = true;
+  char problem[300]; int ref;
+  lua_State *t = thread(L, ref);
+  luaL_sandboxthread(t);
+  pushObject(t, &m); lua_setglobal(t, "script");
+  bool ok = load(t, m, problem, sizeof problem);
+  if (ok) {
+    int status = lua_resume(t, L, 0);
+    if (status == LUA_YIELD) { snprintf(problem, sizeof problem, "%s: a module cannot wait while it loads", m.name()); ok = false; }
+    else if (status != LUA_OK) { snprintf(problem, sizeof problem, "%s", lua_tostring(t, -1) ? lua_tostring(t, -1) : "error in module"); ok = false; }
+    else if (lua_gettop(t) != 1) { snprintf(problem, sizeof problem, "%s: a module must return exactly one value", m.name()); ok = false; }
+  }
+  if (ok) { lua_xpush(t, L, -1); lua_pushvalue(L, -1); lua_rawseti(L, -3, (int)(m.id & 0x7FFFFFFF)); }
+  lua_unref(L, ref);
+  if (!ok) luaL_error(L, "%s", problem);
+  return 1;
+}
+
+}

@@ -9,7 +9,7 @@ struct App {
   char name[24];
   gfx::Color color;
   uint16_t icon[gfx::ICON];
-  bool hidden, fullscreen;
+  bool hidden, fullscreen, game;   // game: runs in the 3D engine, not by itself
   const char *source;
   size_t size;
 };
