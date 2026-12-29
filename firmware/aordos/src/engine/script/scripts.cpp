@@ -24,12 +24,15 @@ bool Scripts::open() {
 }
 void Scripts::close() {
   world.listener = nullptr;
+  world.each([&](Object &o) { gone(o); });
   for (int i = 0; i < renders.count; i++) engine::drop(renders[i]);
   renders.clear();
   for (int i = 0; i < sleepers.count; i++) engine::drop(sleepers[i].name);
   sleepers.clear();
   for (int i = 0; i < jobs.count; i++) drop(jobs[i].ear);
-  jobs.clear(); tweens.clear();
+  jobs.clear();
+  for (int i = 0; i < tweens.count; i++) tweens[i]->releaseLater();
+  tweens.clear();
   vm.close();   // also lets go of all objects that scripts held
 }
 

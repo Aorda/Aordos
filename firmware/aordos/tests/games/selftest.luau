@@ -1,0 +1,260 @@
+--@game
+--@name Self test
+--@hidden
+--@expect 0 failed
+--@keeps-running
+-- Checks that the engine behaves like Roblox. Every line here should also hold in Roblox Studio,
+-- except those about what Aordos does not support.
+local good, bad = 0, 0
+local function check(name, value)
+	if value then good += 1 else
+		bad += 1
+		print("FAILED: " .. name)
+	end
+end
+local function near(a, b) return math.abs(a - b) < 0.001 end
+local function nearV(a, b) return (a - b).Magnitude < 0.001 end
+local function fails(text, f, ...)
+	local ok, message = pcall(f, ...)
+	check("error: " .. text, not ok and string.find(tostring(message), text, 1, true) ~= nil)
+	if ok or not string.find(tostring(message), text, 1, true) then print("   got: " .. tostring(message)) end
+end
+
+-- Types
+check("typeof", typeof(Vector3.new()) == "Vector3" and typeof(CFrame.new()) == "CFrame" and typeof(Color3.new()) == "Color3" and typeof(workspace) == "Instance" and typeof(Enum.KeyCode.W) == "EnumItem" and typeof(workspace.Changed) == "RBXScriptSignal" and typeof(Vector2.new()) == "Vector2")
+check("vector math", Vector3.new(1, 2, 3) + Vector3.new(1, 1, 1) * 2 == Vector3.new(3, 4, 5) and Vector3.new(3, 4, 0).Magnitude == 5 and nearV(Vector3.new(0, 5, 0).Unit, Vector3.yAxis))
+check("cross and dot", Vector3.xAxis:Cross(Vector3.yAxis) == Vector3.zAxis and Vector3.new(1, 2, 3):Dot(Vector3.new(4, 5, 6)) == 32)
+check("vector text", tostring(Vector3.new(1, 2.5, -3)) == "1, 2.5, -3")
+local turned = CFrame.Angles(0, math.rad(90), 0)
+check("CFrame turn", nearV(turned.LookVector, Vector3.new(-1, 0, 0)) and nearV(turned * Vector3.new(0, 0, -2), Vector3.new(-2, 0, 0)))
+local cf = CFrame.new(1, 2, 3) * CFrame.Angles(0.3, -0.7, 1.1)
+check("CFrame inverse", nearV((cf * cf:Inverse()).Position, Vector3.zero) and nearV(cf:PointToObjectSpace(cf:PointToWorldSpace(Vector3.new(4, 5, 6))), Vector3.new(4, 5, 6)))
+local rx, ry, rz = cf:ToEulerAnglesXYZ()
+check("CFrame angles", near(rx, 0.3) and near(ry, -0.7) and near(rz, 1.1))
+check("lookAt", nearV(CFrame.lookAt(Vector3.new(0, 5, 0), Vector3.new(10, 5, 0)).LookVector, Vector3.xAxis))
+check("lerp", nearV(CFrame.new():Lerp(CFrame.new(10, 0, 0), 0.5).Position, Vector3.new(5, 0, 0)))
+check("Color3", Color3.fromRGB(255, 0, 0) == Color3.new(1, 0, 0) and Color3.fromHex("#00ff00"):ToHex() == "00ff00" and near(select(1, Color3.fromRGB(0, 0, 255):ToHSV()), 2 / 3))
+check("Enum", Enum.KeyCode.Space.Value == 32 and Enum.Material.Wood.Name == "Wood" and tostring(Enum.PartType.Ball) == "Enum.PartType.Ball" and Enum.KeyCode.W == Enum.KeyCode.W)
+local random, same = Random.new(5), Random.new(5)
+check("Random", random:NextInteger(1, 1000) == same:NextInteger(1, 1000) and random:NextNumber() < 1)
+
+-- Objects
+local folder = Instance.new("Folder")
+folder.Name = "Test"
+folder.Parent = workspace
+local a, b = Instance.new("Part"), Instance.new("Part", folder)
+check("defaults", a.Name == "Part" and a.ClassName == "Part" and a.Size == Vector3.new(4, 1, 2) and a.Parent == nil and a.CanCollide and not a.Anchored)
+a.Name = "A"
+a.Anchored = true
+a.Parent = folder
+check("identity", folder.A == a and folder:FindFirstChild("A") == a and a.Parent == folder and ({ [a] = 1 })[folder.A] == 1)
+check("IsA", a:IsA("BasePart") and a:IsA("Instance") and not a:IsA("Model") and Instance.new("SpawnLocation"):IsA("Part"))
+check("tree", #folder:GetChildren() == 2 and a:IsDescendantOf(workspace) and folder:IsAncestorOf(b) and a:GetFullName() == "Workspace.Test.A" and a:FindFirstAncestor("Test") == folder)
+a.CFrame = CFrame.new(5, 6, 7) * CFrame.Angles(0, math.rad(45), 0)
+check("position", nearV(a.Position, Vector3.new(5, 6, 7)) and near(a.Orientation.Y, 45))
+a.Position = Vector3.new(1, 1, 1)
+check("moving keeps rotation", near(a.Orientation.Y, 45) and a.CFrame.Position == Vector3.one)
+a.Shape = "Ball"
+check("enum from text", a.Shape == Enum.PartType.Ball)
+a:SetAttribute("Speed", 12)
+a:SetAttribute("Label", "hi")
+local copy = a:Clone()
+check("clone", copy ~= a and copy.Parent == nil and copy.Name == "A" and copy.Position == a.Position and copy.Shape == Enum.PartType.Ball and copy:GetAttribute("Speed") == 12 and copy:GetAttribute("Label") == "hi")
+local model = Instance.new("Model")
+local m1, m2 = Instance.new("Part", model), Instance.new("Part", model)
+model.PrimaryPart = m1
+m1.Position, m2.Position = Vector3.new(0, 0, 0), Vector3.new(0, 3, 0)
+local twin = model:Clone()
+check("clone keeps links inside", twin.PrimaryPart ~= m1 and twin.PrimaryPart == twin:GetChildren()[1])
+model:PivotTo(CFrame.new(10, 0, 0))
+check("PivotTo", nearV(m2.Position, Vector3.new(10, 3, 0)) and nearV(m1.Position, Vector3.new(10, 0, 0)))
+b:Destroy()
+check("Destroy", b.Parent == nil and #folder:GetChildren() == 1 and b.Name == "Part")
+
+-- Mistakes give clear messages
+fails("Colour is not a valid member of Part", function() a.Colour = 1 end)
+fails("Nope is not a valid member of Folder \"Workspace.Test\"", function() return (folder :: any).Nope end)
+fails("Vector3 expected, got number", function() (a :: any).Size = 5 end)
+fails("does not support the class \"ScreenGui\"", Instance.new, "ScreenGui")
+fails("Unable to create an Instance of type \"Workspace\"", Instance.new, "Workspace")
+fails("locked", function() b.Parent = workspace end)
+fails("ancestor", function() workspace.Test.Parent = a end)
+fails("can only be read", function() (a :: any).ClassName = "x" end)
+fails("is not a valid member of \"Enum.KeyCode\"", function() return (Enum.KeyCode :: any).Banana end)
+
+-- Events
+local log = {}
+folder.ChildAdded:Connect(function(child) table.insert(log, "added " .. child.Name) end)
+a:GetPropertyChangedSignal("Size"):Connect(function() table.insert(log, "size " .. a.Size.X) end)
+a.Changed:Connect(function(property) if property == "Transparency" then table.insert(log, "changed " .. property) end end)
+local count = Instance.new("IntValue")
+count.Changed:Connect(function(value) table.insert(log, "value " .. value) end)
+local off = folder.ChildAdded:Connect(function() table.insert(log, "WRONG") end)
+off:Disconnect()
+check("Disconnect", off.Connected == false)
+folder.ChildAdded:Once(function() table.insert(log, "once") end)
+Instance.new("Folder", folder)
+a.Size = Vector3.new(8, 1, 1)
+a.Transparency = 0.5
+count.Value = 7
+check("events are deferred", #log == 0)
+Instance.new("Folder", folder).Name = "Second"
+task.wait()
+check("events", table.concat(log, ",") == "added Folder,once,size 8,changed Transparency,value 7,added Second")
+if table.concat(log, ",") ~= "added Folder,once,size 8,changed Transparency,value 7,added Second" then print(table.concat(log, ",")) end
+
+-- task
+local order = {}
+task.spawn(function() table.insert(order, 1) task.wait(0.1) table.insert(order, 4) end)
+task.defer(function() table.insert(order, 3) end)
+table.insert(order, 2)
+local cancelled = task.delay(0.05, function() table.insert(order, 99) end)
+task.cancel(cancelled)
+local waited = task.wait(0.2)
+check("task order", table.concat(order, "") == "1234")
+check("task.wait time", waited >= 0.2 and waited < 0.3)
+task.delay(0.1, function() Instance.new("Folder", folder).Name = "Late" end)
+check("WaitForChild", folder:WaitForChild("Late", 2) ~= nil)
+check("WaitForChild timeout", folder:WaitForChild("Never", 0.1) == nil)
+local event = Instance.new("BindableEvent")
+task.delay(0.05, function() event:Fire(1, "two", folder) end)
+local e1, e2, e3 = event.Event:Wait()
+check("Event:Wait", e1 == 1 and e2 == "two" and e3 == folder)
+local survived = false
+task.spawn(function() error("this error is part of the test") end)
+survived = true
+check("an error stops only its own thread", survived)
+
+-- Tween
+local tweened = Instance.new("Part")
+local tween = game:GetService("TweenService"):Create(tweened, TweenInfo.new(0.2, Enum.EasingStyle.Linear), { Position = Vector3.new(10, 0, 0), Transparency = 1 })
+tween:Play()
+check("tween ends", tween.Completed:Wait() == Enum.PlaybackState.Completed and nearV(tweened.Position, Vector3.new(10, 0, 0)) and tweened.Transparency == 1)
+
+-- Rays and shapes, with the exact places worked out by hand
+local far = Vector3.new(1000, 0, 0)
+local function shape(kind, size, angle)
+	local p = Instance.new(if kind == "Wedge" then "WedgePart" else "Part")
+	if kind ~= "Wedge" then p.Shape = kind end
+	p.Anchored = true
+	p.Size = size
+	p.CFrame = CFrame.new(far) * CFrame.Angles(0, 0, angle or 0)
+	p.Parent = workspace
+	return p
+end
+local function hit(from, dir)
+	local r = workspace:Raycast(far + from, dir)
+	return r and r.Position - far, r and r.Normal, r and r.Instance
+end
+local p = shape("Block", Vector3.new(4, 2, 6))
+local at, normal, what = hit(Vector3.new(0, 10, 0), Vector3.new(0, -20, 0))
+check("ray hits box", at and nearV(at, Vector3.new(0, 1, 0)) and nearV(normal, Vector3.yAxis) and what == p)
+check("ray misses box", hit(Vector3.new(3, 10, 0), Vector3.new(0, -20, 0)) == nil)
+check("ray too short", hit(Vector3.new(0, 10, 0), Vector3.new(0, -8, 0)) == nil)
+local params = RaycastParams.new()
+params.FilterDescendantsInstances = { p }
+check("ray filter", workspace:Raycast(far + Vector3.new(0, 10, 0), Vector3.new(0, -20, 0), params) == nil)
+p:Destroy()
+p = shape("Ball", Vector3.new(4, 4, 4))
+at, normal = hit(Vector3.new(0, 10, 0), Vector3.new(0, -20, 0))
+check("ray hits ball", at and nearV(at, Vector3.new(0, 2, 0)) and nearV(normal, Vector3.yAxis))
+p:Destroy()
+p = shape("Cylinder", Vector3.new(6, 4, 4), math.rad(90))
+at, normal = hit(Vector3.new(10, 0, 0), Vector3.new(-20, 0, 0))
+check("ray hits standing cylinder", at and nearV(at, Vector3.new(2, 0, 0)) and nearV(normal, Vector3.xAxis))
+p:Destroy()
+p = shape("Wedge", Vector3.new(4, 4, 4))
+at, normal = hit(Vector3.new(0, 10, 1), Vector3.new(0, -20, 0))
+check("ray hits slope", at and nearV(at, Vector3.new(0, 1, 1)) and nearV(normal, Vector3.new(0, 1, -1).Unit))
+p.CFrame = CFrame.new(far) * CFrame.Angles(0, math.rad(180), 0)
+at = hit(Vector3.new(0, 10, 1), Vector3.new(0, -20, 0))
+check("ray hits turned slope", at and nearV(at, Vector3.new(0, -1, 1)))
+p:Destroy()
+
+-- Walking: a character of its own on a platform far away
+local player = game.Players.LocalPlayer
+local character = player.Character or player.CharacterAdded:Wait()
+local human, root = character:WaitForChild("Humanoid"), character.HumanoidRootPart
+local floor = Instance.new("Part")
+floor.Anchored = true
+floor.Size = Vector3.new(60, 1, 60)
+floor.Position = far + Vector3.new(0, -0.5, 0)
+floor.Parent = workspace
+local function put(x, y, z)
+	human:Move(Vector3.zero)
+	root.CFrame = CFrame.new(far + Vector3.new(x, y, z))
+	task.wait(0.6)
+end
+put(0, 5, 0)
+check("lands on the floor", near(root.Position.Y, 3) and human.FloorMaterial == Enum.Material.Plastic)
+if not near(root.Position.Y, 3) then print("   stands at", root.Position.Y) end
+human:Move(Vector3.new(1, 0, 0))
+task.wait(1)
+local way = root.Position.X - far.X
+check("walks 16 studs a second", way > 14 and way < 17)
+if way <= 14 or way >= 17 then print("   walked", way) end
+put(0, 4, 0)
+local highest = 0
+human.Jump = true
+for _ = 1, 30 do task.wait() highest = math.max(highest, root.Position.Y) end
+check("jumps about 6 studs", highest > 8.5 and highest < 10)
+if highest <= 8.5 or highest >= 10 then print("   jumped to", highest) end
+local wall = Instance.new("Part")
+wall.Anchored = true
+wall.Size = Vector3.new(2, 10, 20)
+wall.Position = far + Vector3.new(8, 5, 0)
+wall.Parent = workspace
+put(0, 4, 0)
+human:Move(Vector3.new(1, 0, 0))
+task.wait(1.2)
+check("stops at a wall", root.Position.X - far.X < 6.2 and root.Position.X - far.X > 5.5)
+if root.Position.X - far.X >= 6.2 or root.Position.X - far.X <= 5.5 then print("   at", root.Position.X - far.X) end
+wall.CFrame = CFrame.new(far + Vector3.new(9, 5, 0)) * CFrame.Angles(0, math.rad(30), 0)
+put(0, 4, 0)
+human:Move(Vector3.new(1, 0, 0))
+task.wait(1.2)
+check("slides along a turned wall", math.abs(root.Position.Z - far.Z) > 3)
+wall:Destroy()
+local step = Instance.new("Part")
+step.Anchored = true
+step.Size = Vector3.new(10, 1, 20)
+step.Position = far + Vector3.new(10, 0.5, 0)
+step.Parent = workspace
+put(0, 4, 0)
+human:Move(Vector3.new(1, 0, 0))
+task.wait(0.7)
+check("climbs a step", root.Position.Y > 3.8)
+step:Destroy()
+local ramp = Instance.new("WedgePart")
+ramp.Anchored = true
+ramp.Size = Vector3.new(20, 8, 16)
+ramp.CFrame = CFrame.new(far + Vector3.new(14, 4, 0)) * CFrame.Angles(0, math.rad(90), 0)
+ramp.Parent = workspace
+put(0, 4, 0)
+human:Move(Vector3.new(1, 0, 0))
+task.wait(1.1)
+check("walks up a slope", root.Position.Y > 6)
+if root.Position.Y <= 6 then print("   at", root.Position - far) end
+ramp:Destroy()
+
+-- Touching, dying and coming back
+local touched = 0
+local trap = Instance.new("Part")
+trap.Anchored = true
+trap.CanCollide = false
+trap.Size = Vector3.new(4, 4, 4)
+trap.Position = far + Vector3.new(0, 2, 10)
+trap.Touched:Connect(function(part) if part.Parent == character then touched += 1 end end)
+trap.Parent = workspace
+put(0, 4, 0)
+check("not touched yet", touched == 0)
+put(0, 4, 10)
+check("Touched", touched > 0)
+local died = false
+human.Died:Connect(function() died = true end)
+game.Players.RespawnTime = 0.3
+human:TakeDamage(1000)
+local new = player.CharacterAdded:Wait()
+check("dies and comes back", died and human.Health == 0 and new ~= character and new.Humanoid.Health == 100 and character.Parent == nil)
+
+print(good .. " checks passed, " .. bad .. " failed")

@@ -286,7 +286,7 @@ static int printAll(lua_State *L, bool warning) {
 METHOD(printText) { return printAll(L, false); }
 METHOD(warnText) { return printAll(L, true); }
 METHOD(clockTime) { lua_pushnumber(L, Scripts::of(L).now); return 1; }
-METHOD(tick) { lua_pushnumber(L, (double)hw::clock() + hw::micros() % 1000000 * 1e-6); return 1; }
+METHOD(tick) { static double start = 0; if (start == 0 || fabs(hw::clock() - start - hw::seconds()) > 2) start = hw::clock() - hw::seconds(); lua_pushnumber(L, start + hw::seconds()); return 1; }
 METHOD(require) { Object *m = toClass(L, 1, ModuleScriptClass); lua_settop(L, 1); return Scripts::of(L).require(L, *(BaseScript *)m); }
 
 void bindLibrary(lua_State *L) {

@@ -13,6 +13,7 @@ uint16_t *frame();         // the picture being drawn; pixel (x, y) is frame()[x
 const uint16_t *shown();   // the last finished picture
 void show();               // puts the drawn picture on the screen at its next refresh, without waiting for it
 uint32_t waited();          // microseconds spent waiting for the screen since the last show()
+uint32_t longestCopy();     // microseconds, of all show3d() since the last question
 void setPace(int refreshes);        // 1 = a picture at every refresh, 2 = every second one, ...
 const uint32_t REFRESH_US = 19642;  // the screen refreshes 50.9 times a second
 
@@ -29,6 +30,7 @@ int fingers(Finger out[MAX_FINGERS]);   // -1 = nothing new since the last call
 // Time
 uint32_t millis();
 uint32_t micros();
+double seconds();          // since the start, exact to a microsecond and without running over
 void sleep(uint32_t ms);
 int64_t clock();           // seconds since 1970 in local time, 0 = not set
 void setClock(int64_t seconds);

@@ -6,6 +6,7 @@
 namespace engine {
 
 class Model;
+class Humanoid;
 
 class BasePart : public Object {
 public:
@@ -33,9 +34,12 @@ class SpawnLocation : public Part { public: bool enabled = true, neutral = true;
 class Model : public Object {
 public:
   Link primary; CF worldPivot = IDENTITY;
+  Humanoid *human = nullptr;                  // remembered, so that no part has to search for it
   using Object::Object;
   CF pivot() const; void pivotTo(const CF &c);
   bool bounds(CF &cf, V3 &size) const;        // false when it has no parts
+protected:
+  void childAdded(Object *c) override; void childRemoved(Object *c) override;
 };
 
 class JointInstance : public Object {
@@ -65,7 +69,7 @@ public:
   BasePart *root() const;
 protected:
   void changed(const Member &m) override;
-  void left() override;
+  void entered() override; void left() override;
 private:
   bool attach(); void detach(); void setState(int s);
   Link limbs[4]; bool attached = false;

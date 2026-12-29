@@ -74,7 +74,7 @@ void World::contact(int a, int b, bool began) {
   const Member &e = BASEPART_MEMBERS[began ? P_Touched : P_TouchEnded];
   Value v = Value::of(q); p->fire(e, &v, 1);
   v = Value::of(p); q->fire(e, &v, 1);
-  if (began && p->parent) if (Object *h = p->parent->findClass(HumanoidClass)) { Value w[2] = { Value::of(q), Value::of(p) }; h->fire(HUMANOID_MEMBERS[H_Touched], w, 2); }
+  if (began && p->parent && isA(p->parent->cls, ModelClass)) if (Humanoid *h = ((Model *)p->parent)->human) { Value w[2] = { Value::of(q), Value::of(p) }; h->fire(HUMANOID_MEMBERS[H_Touched], w, 2); }
   p->release(); q->release();
 }
 

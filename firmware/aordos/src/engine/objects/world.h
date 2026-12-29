@@ -25,6 +25,7 @@ public:
   Workspace *workspace = nullptr;
   Players *players = nullptr;
   Lighting *lighting = nullptr;
+  List<Humanoid *> humanoids;                             // all that are in the Workspace
   double time = 0;                                        // seconds since the game started
 
   World() : physics(scene) { physics.listener = this; }
@@ -34,6 +35,7 @@ public:
   Object *service(const char *name);                      // makes it the first time
   Object *find(Link l) const;
   static Link link(const Object *o) { return { o ? o->id : 0 }; }
+  template <class F> void each(F f) { for (int i = 0; i < slots.count; i++) if (slots[i].object) f(*slots[i].object); }
   int objectCount() const { return alive; }
   void message(const char *format, ...) __attribute__((format(printf, 2, 3)));
   void noEffect(const Object &o, const Member &m);        // says so once per property

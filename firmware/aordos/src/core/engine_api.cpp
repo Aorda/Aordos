@@ -3,6 +3,7 @@
 #include <string.h>
 #include "../engine/game.h"
 #include "apps.h"
+#include "gfx.h"
 
 namespace engine_api {
 using namespace engine;
@@ -19,7 +20,18 @@ static int open(lua_State *L) {
 }
 static int closeGame(lua_State *) { game::close(); return 0; }
 static int update(lua_State *L) { game::update((float)luaL_checknumber(L, 1)); return 0; }
-static int draw(lua_State *) { game::draw(); return 0; }
+static int draw(lua_State *L) {   // draw(function): the function may draw shapes into the 3D picture, which is much faster
+  game::render();
+  if (lua_isfunction(L, 1)) {
+    gfx::areaIn3D();
+    lua_pushvalue(L, 1);
+    int status = lua_pcall(L, 0, 0, 0);
+    gfx::area(0, 0, 800, 480);
+    if (status) lua_error(L);
+  }
+  game::show();
+  return 0;
+}
 static int input(lua_State *L) {
   luaL_checktype(L, 1, LUA_TTABLE);
   static const char *const KINDS[] = { "touchDown", "touchMove", "touchUp", "keyDown", "keyUp" };

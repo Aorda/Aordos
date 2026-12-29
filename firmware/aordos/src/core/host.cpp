@@ -39,6 +39,7 @@ static int screenRect(lua_State *S) { gfx::rect(num(S, 1), num(S, 2), num(S, 3),
 static int screenCircle(lua_State *S) { gfx::circle(num(S, 1), num(S, 2), num(S, 3), color(S, 4)); return 0; }
 static int screenLine(lua_State *S) { gfx::line(num(S, 1), num(S, 2), num(S, 3), num(S, 4), (float)luaL_optnumber(S, 6, 2), color(S, 5)); return 0; }
 static int screenText(lua_State *S) {
+  if (gfx::isIn3D()) luaL_error(S, "text can only be drawn after engine.draw");
   lua_settop(S, 6);   // luaL_tolstring adds a value, which must not land in the place of a missing argument
   size_t n; const char *s = luaL_tolstring(S, 1, &n);
   float x = num(S, 2), y = num(S, 3); gfx::Color c = color(S, 4);
@@ -56,6 +57,7 @@ static int screenTextSize(lua_State *S) {
   return 2;
 }
 static int screenIcon(lua_State *S) {
+  if (gfx::isIn3D()) luaL_error(S, "icons can only be drawn after engine.draw");
   App *a = apps::find(luaL_checkstring(S, 1));
   if (!a) luaL_error(S, "there is no app called '%s'", lua_tostring(S, 1));
   gfx::icon(a->icon, num(S, 2), num(S, 3), luaL_checkinteger(S, 4), color(S, 5));

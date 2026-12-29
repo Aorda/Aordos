@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "../hw/hw.h"
 
 namespace types {
 
@@ -64,7 +65,10 @@ static int colorCall(lua_State *L) {
 static int colorEq(lua_State *L) { Color3 a = toColor3(L, 1), b = toColor3(L, 2); lua_pushboolean(L, a.r == b.r && a.g == b.g && a.b == b.b); return 1; }
 static int colorText(lua_State *L) { Color3 c = toColor3(L, 1); char s[64]; snprintf(s, sizeof s, "%g, %g, %g", c.r, c.g, c.b); lua_pushstring(L, s); return 1; }
 
+static int exactClock(lua_State *L) { lua_pushnumber(L, hw::seconds()); return 1; }   // Luau's own only counts in steps of 10 ms here
+
 void add(lua_State *L) {
+  lua_getglobal(L, "os"); lua_pushcfunction(L, exactClock, "clock"); lua_setfield(L, -2, "clock"); lua_pop(L, 1);
   static const Function META[] = { { "__index", colorIndex }, { "__namecall", colorCall }, { "__eq", colorEq }, { "__tostring", colorText }, { nullptr, nullptr } };
   newType(L, COLOR3, "Color3", META);
   static const luaL_Reg COLOR[] = { { "new", colorNew }, { "fromRGB", colorRGB }, { "fromHSV", colorHSV }, { "fromHex", colorHex }, { nullptr, nullptr } };

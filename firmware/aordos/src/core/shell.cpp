@@ -142,8 +142,8 @@ static float smooth(float old, float now) { return old + (now - old) * 0.1f; }
 static void keepPace(uint32_t workUs) {
   static int pace = 1, late = 0, early = 0;
   const float room = hw::REFRESH_US * pace, faster = hw::REFRESH_US * (pace - 1);
-  if (workUs > room * 0.97f) { early = 0; if (++late >= 3 && pace < 4) { pace++; late = 0; } }
-  else if (pace > 1 && workUs < faster * 0.85f) { late = 0; if (++early >= 25) { pace--; early = 0; } }
+  if (workUs > room * 0.985f) { early = 0; if (++late >= 3 && pace < 4) { pace++; late = 0; } }
+  else if (pace > 1 && workUs < faster * 0.93f) { late = 0; if (++early >= 25) { pace--; early = 0; } }
   else { early = 0; if (late > 0) late--; }
   hw::setPace(pace);
 }

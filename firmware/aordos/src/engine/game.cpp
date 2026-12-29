@@ -33,7 +33,7 @@ const char *failure() { return stopped[0] ? stopped : nullptr; }
 const Controls &controls() { return shown; }
 static Humanoid *human() {
   Player *p = world ? (Player *)world->find(world->players->local) : nullptr; Object *c = p ? world->find(p->character) : nullptr;
-  return c ? (Humanoid *)c->findClass(HumanoidClass) : nullptr;
+  return c && isA(c->cls, ModelClass) ? ((Model *)c)->human : nullptr;
 }
 
 bool open(const char *name, const char *source, size_t size, char *error, int errorSize) {
@@ -163,7 +163,7 @@ static void follow(float dt) {
 }
 
 static void fire(int event, const Value *v, int n) { world->service("RunService")->fire(RUN_MEMBERS[event], v, n); scripts->flush(); }
-template <class F> static void humans(F f) { for (int i = 0; i < world->workspace->children.count; i++) if (Object *h = world->workspace->children[i]->findClass(HumanoidClass)) f(*(Humanoid *)h); }
+template <class F> static void humans(F f) { for (int i = 0; i < world->humanoids.count; i++) f(*world->humanoids[i]); }
 static float smooth(float &v, uint32_t us) { return v += (us / 1000.0f - v) * 0.1f; }
 
 void update(float dt) {
@@ -200,7 +200,7 @@ void update(float dt) {
   if (s.outOfMemory) snprintf(stopped, sizeof stopped, "The game needs more than its %u MB of memory for scripts.", (unsigned)(Scripts::MEMORY_LIMIT >> 20));
 }
 
-void draw() {
+void render() {
   if (!world) return;
   if (Camera *c = (Camera *)world->find(world->workspace->camera)) { world->scene.view.cf = c->cf; world->scene.view.fov = clampf(c->fov, 1, 120); }
   // Seen from inside the character's head, its own body would only be in the way
@@ -208,11 +208,14 @@ void draw() {
   if (h && h->parent) for (int i = 0; i < h->parent->children.count; i++) { Object *o = h->parent->children[i]; if (isA(o->cls, BasePartClass) && ((BasePart *)o)->body >= 0) world->scene[((BasePart *)o)->body].visible = ((BasePart *)o)->transparency < 0.98f && !(close && cam && cam->type == 5); }
   uint32_t t0 = hw::micros();
   render::draw(world->scene);
-  uint32_t t1 = hw::micros();
-  hw::frame();
-  uint32_t t2 = hw::micros();
+  smooth(count.renderMs, hw::micros() - t0);
+}
+void show() {
+  if (!world) return;
+  hw::frame();   // waits until it is free, which is not part of the copy
+  uint32_t t = hw::micros();
   hw::show3d();
-  smooth(count.renderMs, t1 - t0); smooth(count.copyMs, hw::micros() - t2);
+  smooth(count.copyMs, hw::micros() - t);
 }
 
 // ---- For the app ----

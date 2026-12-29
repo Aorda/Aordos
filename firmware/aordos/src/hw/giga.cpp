@@ -76,7 +76,7 @@ void begin() {
 static bool swapping = false;       // a finished picture is waiting for the next refresh
 static uint32_t lastSwap = 0;       // when the last one appeared
 static int pace = 1;
-static uint32_t waiting = 0;
+static uint32_t waiting = 0, longest = 0;
 static void waitForSwap() {
   if (!swapping) return;
   uint32_t t = ::micros();
@@ -86,6 +86,7 @@ static void waitForSwap() {
 uint32_t waited() { return waiting; }
 uint16_t *frame() { waitForSwap(); return (uint16_t *)dsi_getCurrentFrameBuffer(); }
 const uint16_t *shown() { return (const uint16_t *)dsi_getActiveFrameBuffer(); }
+uint32_t longestCopy() { uint32_t r = longest; longest = 0; return r; }
 void setPace(int refreshes) { pace = refreshes; }
 void show() {
   waitForSwap();
@@ -111,6 +112,7 @@ static void blit(const void *from, uint16_t *to, int lines) {
 void show3d() {
   static const int LINES = 16;
   alignas(32) static uint32_t strip[2][LINES * H3];
+  uint32_t began = ::micros();
   uint16_t *out = frame();
   const uint32_t *in = (const uint32_t *)picture3d();
   SCB_CleanInvalidateDCache();   // the graphics unit writes behind the processor's cache
@@ -123,6 +125,7 @@ void show3d() {
   }
   while (DMA2D->CR & DMA2D_CR_START) {}
   SCB_CleanInvalidateDCache();
+  began = ::micros() - began; if (began > longest) longest = began;
 }
 #pragma GCC pop_options
 
@@ -152,6 +155,7 @@ int fingers(Finger out[MAX_FINGERS]) {
 // ---- Time ----
 uint32_t millis() { return ::millis(); }
 uint32_t micros() { return ::micros(); }
+double seconds() { return ticker_read_us(get_us_ticker_data()) * 1e-6; }
 void sleep(uint32_t ms) { delay(ms); }
 int64_t clock() { time_t t = time(nullptr); return t > 1700000000 ? t : 0; }
 void setClock(int64_t seconds) { set_time((time_t)seconds); }

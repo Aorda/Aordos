@@ -8,7 +8,10 @@ namespace gfx {
 
 // The panel stands upright, so one column of the picture is one run of memory, from bottom to top.
 // Every shape is therefore drawn column by column.
-static int ax, ay, cx0, cy0, cx1, cy1;   // area position, and its limits on the screen
+static float ax, ay;                     // where the area begins on the screen
+static int cx0, cy0, cx1, cy1;           // its limits, in pixels of the picture that is drawn into
+static int perColumn = hw::H;               // pixels in one column of that picture
+static float scale = 1;                  // 0.5 while drawing into the 3D picture
 
 static inline int imin(int a, int b) { return a < b ? a : b; }
 static inline int imax(int a, int b) { return a > b ? a : b; }
@@ -17,17 +20,21 @@ static inline float clamp01(float v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
 
 void setAlpha(float a) { strength = (int)(clamp01(a) * 32 + 0.5f); }
 void area(int x, int y, int w, int h) {
-  strength = 32;
+  strength = 32; perColumn = hw::H; scale = 1;
   ax = x; ay = y;
   cx0 = imax(x, 0); cy0 = imax(y, 0); cx1 = imin(x + w, hw::W); cy1 = imin(y + h, hw::H);
 }
+
+void areaIn3D() { strength = 32; perColumn = hw::H3; scale = 0.5f; ax = ay = 0; cx0 = cy0 = 0; cx1 = hw::W3; cy1 = hw::H3; }
+bool isIn3D() { return scale != 1; }
+static inline uint16_t *target() { return scale == 1 ? hw::frame() : hw::picture3d(); }
 
 static inline uint16_t mix(uint16_t back, uint16_t front, int a) {   // a: 0 to 32
   uint32_t b = (back | back << 16) & 0x07E0F81F, f = (front | front << 16) & 0x07E0F81F;
   uint32_t m = (b + (((f - b) * a) >> 5)) & 0x07E0F81F;
   return m | m >> 16;
 }
-static inline uint16_t *at(uint16_t *fb, int x, int y) { return fb + x * hw::H + hw::H - 1 - y; }
+static inline uint16_t *at(uint16_t *fb, int x, int y) { return fb + x * perColumn + perColumn - 1 - y; }
 
 // Fills rows y0 to y1-1 of one column
 static inline void solid(uint16_t *fb, int x, int y0, int y1, Color c) {
@@ -50,7 +57,7 @@ static inline void blend(uint16_t *fb, int x, int y, Color c, float cover) {
 }
 
 void clear(Color c) {
-  uint16_t *fb = hw::frame();
+  uint16_t *fb = target();
   for (int x = cx0; x < cx1; x++) solid(fb, x, cy0, cy1, c);
 }
 
@@ -73,10 +80,10 @@ static void column(uint16_t *fb, int x, float y0, float y1, Color c, float cover
 
 void rect(float x, float y, float w, float h, Color c, float r) {
   if (!(w > 0) || !(h > 0)) return;
-  x += ax; y += ay;
+  x = (x + ax) * scale; y = (y + ay) * scale; w *= scale; h *= scale; r *= scale;
   if (x >= cx1 || x + w <= cx0 || y >= cy1 || y + h <= cy0) return;
   r = fminf(r, fminf(w, h) / 2);
-  uint16_t *fb = hw::frame();
+  uint16_t *fb = target();
   int xa = imax((int)floorf(x), cx0), xb = imin((int)ceilf(x + w), cx1);
   for (int ix = xa; ix < xb; ix++) {
     float px = ix + 0.5f, dx = r > 0 ? fmaxf(x + r - px, px - (x + w - r)) : -1;
@@ -99,11 +106,11 @@ void rect(float x, float y, float w, float h, Color c, float r) {
 void circle(float x, float y, float r, Color c) { rect(x - r, y - r, r * 2, r * 2, c, r); }
 
 void line(float x1, float y1, float x2, float y2, float thickness, Color c) {
-  x1 += ax; x2 += ax; y1 += ay; y2 += ay;
+  x1 = (x1 + ax) * scale; x2 = (x2 + ax) * scale; y1 = (y1 + ay) * scale; y2 = (y2 + ay) * scale; thickness *= scale;
   if (x1 > x2) { float t = x1; x1 = x2; x2 = t; t = y1; y1 = y2; y2 = t; }
   float half = fmaxf(thickness, 1) / 2, dx = x2 - x1, dy = y2 - y1, len2 = dx * dx + dy * dy, len = sqrtf(len2);
   float lowest = fminf(y1, y2) - half - 1, highest = fmaxf(y1, y2) + half + 1;
-  uint16_t *fb = hw::frame();
+  uint16_t *fb = target();
   for (int ix = imax((int)floorf(x1 - half - 1), cx0), xe = imin((int)ceilf(x2 + half + 1), cx1); ix < xe; ix++) {
     float px = ix + 0.5f, from = lowest, to = highest;
     if (dx > 0.01f) {   // only look at the part of the column near the line
@@ -151,8 +158,8 @@ int textWidth(const char *s, size_t n, Size size) {
 void text(const char *s, size_t n, float fx, float fy, Color c, Size size) {
   const Font &f = *FONTS[size];
   uint16_t *fb = hw::frame();
-  int x = (int)lroundf(fx) + ax, y = (int)lroundf(fy) + ay;
-  if (y >= cy1 || y + f.height <= cy0) return;
+  int x = (int)lroundf(fx + ax), y = (int)lroundf(fy + ay);
+  if (scale != 1 || y >= cy1 || y + f.height <= cy0) return;
   for (const char *end = s + n; s < end && x < cx1; x += f.advance) {
     uint32_t code = next(s, end);
     if (x + 2 * f.advance < cx0) continue;
@@ -176,7 +183,8 @@ void text(const char *s, float x, float y, Color c, Size size) { text(s, strlen(
 
 void icon(const uint16_t rows[ICON], float fx, float fy, int scale, Color c) {
   uint16_t *fb = hw::frame();
-  int x = (int)lroundf(fx) + ax, y = (int)lroundf(fy) + ay;
+  int x = (int)lroundf(fx + ax), y = (int)lroundf(fy + ay);
+  if (scale != 1) return;
   for (int col = 0; col < ICON; col++)
     for (int row = 0; row < ICON; row++)
       if (rows[row] >> (ICON - 1 - col) & 1)

@@ -77,9 +77,12 @@ end
 
 function app.start(id)
 	setMode("menu")
+	if not id then return end
+	local wanted = { id = id, name = id, color = CARD } -- hidden games are not in the list
 	for _, game in games do
-		if game.id == id then play(game) end
+		if game.id == id then wanted = game end
 	end
+	play(wanted)
 end
 
 function app.stop()
@@ -145,6 +148,7 @@ local function drawMenu()
 	if #games == 0 then screen.text("No games installed", 400, 220, SOFT, "normal", "center") end
 end
 
+-- See-through shapes go into the small 3D picture, before it is enlarged: a quarter of the work
 local function drawControls(state)
 	screen.alpha(0.35)
 	screen.circle(state.jumpX, state.jumpY, if state.jumping then state.jumpSize - 5 else state.jumpSize, PAPER)
@@ -157,26 +161,41 @@ local function drawControls(state)
 	else
 		screen.circle(130, 360, state.stickSize, PAPER)
 	end
-	screen.alpha(1)
-	screen.text("Jump", state.jumpX, state.jumpY - 14, INK, "small", "center")
-	if not state.stickX then screen.text("Move", 130, 346, INK, "small", "center") end
 end
 
-local function drawAround()
-	local state = engine.state()
+-- The last lines that the game printed, while they are new
+local function eachMessage(f)
+	if messageTime <= 0 or mode ~= "play" then return end
+	for i = math.max(1, lastMessages - 2), lastMessages do
+		local text, isError = engine.message(i)
+		if text then
+			text = string.split(text, "\n")[1]
+			if #text > 46 then text = string.sub(text, 1, 45) .. "…" end
+			f(text, isError, 44 + (i - lastMessages + 2) * 30)
+		end
+	end
+end
+
+local function drawBehind(state)
 	if mode == "play" then drawControls(state) end
-	-- pause button
 	screen.alpha(0.5)
-	screen.rect(12, 12, 56, 56, INK, 14)
-	screen.alpha(1)
+	screen.rect(12, 12, 56, 56, INK, 14) -- pause button
+	for i in state.stats do screen.rect(600, 12 + (i - 1) * 36, 188, 32, INK, 8) end
+	eachMessage(function(text, isError, y) screen.rect(400 - #text * 6 - 10, y, #text * 12 + 20, 28, if isError then RED else INK, 8) end)
+	if showNumbers then screen.rect(0, 452, 800, 28, INK) end
+	if mode == "pause" then screen.rect(0, 0, 800, 480, INK) end
+end
+
+local function drawAround(state)
+	if mode == "play" then
+		screen.text("Jump", state.jumpX, state.jumpY - 14, INK, "small", "center")
+		if not state.stickX then screen.text("Move", 130, 346, INK, "small", "center") end
+	end
 	screen.rect(29, 28, 7, 24, PAPER, 2)
 	screen.rect(44, 28, 7, 24, PAPER, 2)
 	-- the player's numbers, top right
 	for i, stat in state.stats do
 		local y = 12 + (i - 1) * 36
-		screen.alpha(0.5)
-		screen.rect(600, y, 188, 32, INK, 8)
-		screen.alpha(1)
 		screen.text(stat.name, 612, y + 3, SOFT, "small")
 		screen.text(stat.value, 778, y + 3, PAPER, "small", "right")
 	end
@@ -184,25 +203,9 @@ local function drawAround()
 		screen.rect(300, 20, 200, 14, INK, 7)
 		if state.health > 0 then screen.rect(300, 20, math.max(14, 200 * state.health / state.maxHealth), 14, if state.health > state.maxHealth * 0.3 then GREEN else RED, 7) end
 	end
-	if messageTime > 0 and mode == "play" then
-		for i = math.max(1, state.messages - 2), state.messages do
-			local text, isError = engine.message(i)
-			if text then
-				text = string.split(text, "\n")[1]
-				if #text > 46 then text = string.sub(text, 1, 45) .. "…" end
-				local y = 44 + (i - state.messages + 2) * 30
-				screen.alpha(0.55)
-				screen.rect(400 - #text * 6 - 10, y, #text * 12 + 20, 28, if isError then RED else INK, 8)
-				screen.alpha(1)
-				screen.text(text, 400, y + 1, PAPER, "small", "center")
-			end
-		end
-	end
+	eachMessage(function(text, _, y) screen.text(text, 400, y + 1, PAPER, "small", "center") end)
 	if showNumbers then
 		local n, i = engine.numbers(), system.info()
-		screen.alpha(0.6)
-		screen.rect(0, 452, 800, 28, INK)
-		screen.alpha(1)
 		screen.text(string.format("%.0f fps  %d of %d parts  script %.1f  physics %.1f  3D %.1f  copy %.1f ms", i.fps, n.drawn, n.parts, n.scriptMs, n.physicsMs, n.renderMs, n.copyMs), 10, 453, PAPER, "small")
 	end
 end
@@ -224,12 +227,10 @@ function app.draw()
 		screen.text(line, 400, y, SOFT, "small", "center")
 		label(buttons[1], "Back", BLUE)
 	else
-		engine.draw()
-		drawAround()
+		local state = engine.state()
+		engine.draw(function() drawBehind(state) end)
+		drawAround(state)
 		if mode == "pause" then
-			screen.alpha(0.55)
-			screen.rect(0, 0, 800, 480, INK)
-			screen.alpha(1)
 			screen.text(current.name, 400, 62, PAPER, "large", "center")
 			label(buttons[1], "Continue", GREEN)
 			label(buttons[2], "Start again", BLUE)

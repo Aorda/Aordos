@@ -36,6 +36,7 @@ PLAIN(CornerWedgeClass, "CornerWedgePart", BasePartClass, NEW, CornerWedgePart);
 static const Member SPAWN_MEMBERS[] = { STORED(SpawnLocation, enabled, "Enabled", BOOL), STORED(SpawnLocation, neutral, "Neutral", BOOL), UNUSED(SpawnLocation, duration, "Duration", INT) };
 CLASS(SpawnClass, "SpawnLocation", PartClass, NEW, SPAWN_MEMBERS, SpawnLocation);
 
+static Humanoid *humanOf(const Object &o) { return o.parent && isA(o.parent->cls, ModelClass) ? ((Model *)o.parent)->human : nullptr; }
 Shape Part::shape() const { static const Shape S[] = { BALL, BOX, CYLINDER, WEDGE, CORNER_WEDGE }; return S[kind]; }
 
 void BasePart::show() {
@@ -54,7 +55,7 @@ void BasePart::place(const CF &c, bool tell) {
   cf = c;
   if (body >= 0) {
     world.scene.place(body, c); world.physics.moved(body);
-    if (Object *h = parent ? parent->findClass(HumanoidClass) : nullptr) { Walker &w = ((Humanoid *)h)->walker; if (w.body == body) w.before = c; }   // a teleport is not drawn in between
+    if (Humanoid *h = humanOf(*this)) if (h->walker.body == body) h->walker.before = c;   // a teleport is not drawn in between
   }
   if (tell) { changedProperty(BASEPART_MEMBERS[P_CFrame]); changedProperty(BASEPART_MEMBERS[P_Position]); }
 }
@@ -70,7 +71,7 @@ void BasePart::entered() {
   if (body < 0) { world.message("There is no room for more parts"); return; }
   world.scene[body].owner = this;
   show(); world.scene.place(body, cf); world.physics.added(body);
-  if (Object *h = parent ? parent->findClass(HumanoidClass) : nullptr) world.scene[body].group = ((Humanoid *)h)->walker.group;
+  if (Humanoid *h = humanOf(*this)) world.scene[body].group = h->walker.group;
 }
 void BasePart::left() {
   if (body < 0) return;
@@ -82,6 +83,8 @@ void BasePart::left() {
 static const Member MODEL_MEMBERS[] = { STORED(Model, primary, "PrimaryPart", OBJECT), WORKED_OUT("WorldPivot", CFRAME, [](const Object &o) { return Value::of(((const Model &)o).pivot()); }, [](Object &o, const Value &v) { ((Model &)o).worldPivot = v.cf; }) };
 CLASS(ModelClass, "Model", PVInstanceClass, NEW, MODEL_MEMBERS, Model);
 template <class F> static void eachPart(const Object &o, F f) { for (int i = 0; i < o.children.count; i++) { Object *c = o.children[i]; if (isA(c->cls, BasePartClass)) f(*(BasePart *)c); eachPart(*c, f); } }
+void Model::childAdded(Object *c) { if (&c->cls == &HumanoidClass) human = (Humanoid *)c; }
+void Model::childRemoved(Object *c) { if ((Object *)human == c) human = (Humanoid *)findClass(HumanoidClass); }
 bool Model::bounds(CF &cf, V3 &size) const {
   V3 lo = { 1e9f, 1e9f, 1e9f }, hi = { -1e9f, -1e9f, -1e9f }; bool any = false;
   eachPart(*this, [&](BasePart &p) {
@@ -150,7 +153,8 @@ void Humanoid::detach() {
   if (attached) { int i = world.physics.walkers.find(&walker); if (i >= 0) world.physics.walkers.removeAt(i); }
   attached = false; walker.body = -1;
 }
-void Humanoid::left() { detach(); }
+void Humanoid::entered() { world.humanoids.add(this); }
+void Humanoid::left() { detach(); int i = world.humanoids.find(this); if (i >= 0) world.humanoids.removeAt(i); }
 void Humanoid::changed(const Member &) {}
 void Humanoid::setState(int s) {
   if (s == state) return;

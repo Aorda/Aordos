@@ -113,10 +113,10 @@ end
 -- Stage 1: plain jumps
 checkpoint(1, Vector3.new(0, 0, 0))
 for i = 1, 4 do
-	part("Step", Vector3.new(6, 1, 6), Vector3.new((i % 2) * 4 - 2, i * 1.2, -8 - i * 9), if i % 2 == 0 then BLUE else SAND)
+	part("Step", Vector3.new(6, 1, 6), Vector3.new((i % 2) * 4 - 2, i * 1.2, -3.5 - i * 9), if i % 2 == 0 then BLUE else SAND)
 end
-coin(Vector3.new(2, 9, -35))
-part("Ramp", Vector3.new(8, 6, 12), Vector3.new(0, 7, -56), STONE, "WedgePart").Orientation = Vector3.new(0, 180, 0)
+coin(Vector3.new(2, 8, -30.5))
+part("Ramp", Vector3.new(8, 6, 12), Vector3.new(0, 7, -54), STONE, "WedgePart").Orientation = Vector3.new(0, 180, 0)
 checkpoint(2, Vector3.new(0, 9.5, -67))
 
 -- Stage 2: stairs, then a floor that is lava
@@ -126,7 +126,7 @@ end
 local lava = part("Lava", Vector3.new(16, 1, 40), Vector3.new(0, 14, -109), LAVA)
 deadly(lava)
 for i = 1, 4 do
-	local pillar = part("Pillar", Vector3.new(5, 5, 5), Vector3.new((i % 2) * 7 - 3.5, 15.2, -85 - i * 9.5), PURPLE)
+	local pillar = part("Pillar", Vector3.new(5, 5, 5), Vector3.new((i % 2) * 6 - 3, 15.2, -85 - i * 9.5), PURPLE)
 	pillar.Shape = Enum.PartType.Cylinder
 	pillar.Orientation = Vector3.new(0, 0, 90)
 	if i % 2 == 0 then coin(pillar.Position + Vector3.new(0, 4.6, 0)) end

@@ -15,7 +15,8 @@ void close();
 bool running();
 const char *failure();            // why the game had to stop, or nullptr
 void update(float dt);
-void draw();                      // leaves the 3D picture on the frame; 2D can be drawn on top
+void render();                    // draws the 3D picture
+void show();                      // enlarges it onto the frame; 2D can be drawn on top
 void input(const Event &e);
 const Controls &controls();
 

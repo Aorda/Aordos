@@ -73,7 +73,7 @@ static void receive(const char *id, size_t size) {
 
 // Opens and closes an app many times, to see whether memory gets lost
 // The memory of the running app itself is left out, because that changes all the time.
-static struct { char id[16]; int left, wait; size_t slow, fast; bool inApp; } cycle;
+static struct { char id[16], argument[16]; int left, wait; size_t slow, fast; bool inApp; } cycle;
 static void stepCycle() {
   if (!cycle.left || cycle.wait-- > 0) return;
   cycle.wait = 2;
@@ -83,7 +83,7 @@ static void stepCycle() {
   } else if (cycle.left < 0) {
     char s[160]; snprintf(s, sizeof s, "cycle %s done | slow memory %+d bytes | fast memory %+d bytes", cycle.id, (int)(hw::slowUsed() - host::memoryUsed() - cycle.slow), (int)(cycle.fast - hw::fastFree()));
     log(s); cycle.left = 0;
-  } else { shell::open(cycle.id); cycle.inApp = true; }
+  } else { shell::open(cycle.id, cycle.argument[0] ? cycle.argument : nullptr); cycle.inApp = true; }
 }
 
 static bool holdPicture = false;   // leaves a test picture on the screen long enough for a screenshot
@@ -93,7 +93,7 @@ static void run(char *line) {
   else if (!strcmp(line, "shot")) screenshot();
   else if (!strcmp(line, "log")) { hw::usbWrite(history, historySize); historySize = 0; say("END"); }
   else if (!strcmp(line, "home")) { shell::home(); say("OK"); }
-  else if (sscanf(line, "open %15s %7s", a, b) >= 1) say(shell::open(a, b[0] ? b : nullptr) ? "OK" : "ERR no such app");
+  else if (sscanf(line, "open %15s %15s", a, b) >= 1) say(shell::open(a, b[0] ? b : nullptr) ? "OK" : "ERR no such app");
   else if (sscanf(line, "down %d %d %d", &f, &x, &y) == 3) { events::inject(f, x, y, true); say("OK"); }
   else if (sscanf(line, "up %d", &f) == 1) { events::inject(f, 0, 0, false); say("OK"); }
   else if (sscanf(line, "key %11s %7s", a, b) == 2) {
@@ -102,19 +102,19 @@ static void run(char *line) {
   }
   else if (!strncmp(line, "time ", 5)) { hw::setClock(atoll(line + 5)); say("OK"); }
   else if (sscanf(line, "push %15s %d", a, &x) == 2) receive(a, x);
-  else if (sscanf(line, "cycle %15s %d", a, &x) == 2) {
+  else if (sscanf(line, "cycle %15s %d", a, &x) == 2 || sscanf(line, "cycle %15s %15s %d", a, b, &x) == 3) {
     if (!apps::find(a) || x < 1) { say("ERR"); return; }
-    snprintf(cycle.id, sizeof cycle.id, "%s", a); cycle.left = x; cycle.wait = 2; cycle.inApp = false;
+    snprintf(cycle.id, sizeof cycle.id, "%s", a); snprintf(cycle.argument, sizeof cycle.argument, "%s", b); cycle.left = x; cycle.wait = 2; cycle.inApp = false;
     cycle.slow = hw::slowUsed() - host::memoryUsed(); cycle.fast = hw::fastFree(); say("OK");
   }
-  else if (sscanf(line, "bench3d %d %d", &x, &y) >= 1) { char s[300]; engine::bench(x, s, sizeof s, y); say("%s", s); holdPicture = true; }
+  else if (sscanf(line, "bench3d %d %d %d", &x, &y, &f) >= 1) { char s[300]; engine::bench(x, s, sizeof s, y, f > 1 ? f : 1); say("%s", s); holdPicture = true; }
   else if (!strcmp(line, "state")) say("%s %s", shell::appId(), shell::hasFailed() ? "failed" : "running");
   else if (!strcmp(line, "crash")) { say("OK"); hw::sleep(50); ((void (*)())0xDEAD0001)(); }   // to test the restart after a crash
   else if (!strcmp(line, "hang")) { say("OK"); for (;;) {} }                                     // to test the watchdog
   else if (!strcmp(line, "restart")) { say("OK"); hw::sleep(100); hw::restart(); }
   else if (!strcmp(line, "game")) {
     engine::game::Numbers n = engine::game::numbers();
-    say("parts %d, drawn %d, objects %d | scripts %.2f ms, physics %.2f ms, render %.2f ms, copy %.2f ms | Luau %u KB, engine %u KB", n.parts, n.drawn, n.objects, n.scriptMs, n.physicsMs, n.renderMs, n.copyMs, (unsigned)(n.luauMemory / 1024), (unsigned)(n.engineMemory / 1024));
+    say("parts %d, drawn %d, objects %d | scripts %.2f ms, physics %.2f ms, render %.2f ms, copy %.2f ms (longest %.1f) | Luau %u KB, engine %u KB", n.parts, n.drawn, n.objects, n.scriptMs, n.physicsMs, n.renderMs, n.copyMs, hw::longestCopy() / 1000.0, (unsigned)(n.luauMemory / 1024), (unsigned)(n.engineMemory / 1024));
   }
   else if (!strcmp(line, "stat")) {
     auto &t = host::frame;
