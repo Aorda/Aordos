@@ -81,4 +81,5 @@ The normal Luau libraries work: `math`, `string`, `table`, `coroutine`, `buffer`
 ## Limits
 - 2 MB of memory per app.
 - One call into the app may take 2 seconds, then Aordos stops it.
-- A mistake shows the error screen with the line number. It never takes Aordos down; `aordos.ps1 test` checks that with 17 apps that misbehave on purpose.
+- A mistake shows the error screen with the line number. `aordos.ps1 test` checks this with 18 apps that misbehave on purpose. If an app still manages to crash the GIGA, Aordos restarts and names the app.
+- Very long scripts are refused when compiling them takes more than 3 MB. 3,300 lines worked, 5,200 lines with a function each did not.

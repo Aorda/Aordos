@@ -19,7 +19,8 @@ This project was planned in another chat. This file and the first two hold every
 ## Status (29 Dec 2026, evening)
 - The GIGA has arrived and is connected over USB-C. It first showed no lights because the wrong port was used. It is detected and uploads work. Its port was COM3 while a program runs, COM4 in upload mode.
 - Arduino CLI 1.6.1 and board package `arduino:mbed_giga` 4.6.0 are installed, with the USB drivers.
-- **Aordos boots on the GIGA** (`firmware/aordos`): home screen, Pong and System in Luau, status bar, error screen, automatic restart after a crash. 51 pictures per second. Tested on the board with injected taps and 17 misbehaving apps. Not tested yet: real fingers on Aordos, and keys, because the keyboard is not wired.
+- **Aordos boots on the GIGA** (`firmware/aordos`): home screen, Pong and System in Luau, status bar, error screen, automatic restart after a crash. 51 pictures per second. Tested on the board with injected taps and keys and 18 misbehaving apps. Not tested yet: real fingers on Aordos, and the real keyboard, which is not wired.
+- Known limit: if even the interrupts stop, only the hardware watchdog restarts the GIGA. Then no reason is shown and it does not count towards safe mode.
 - Feed Okan is not built: ask Arda how the game works.
 - `prototypes/blink` runs on the real board (checked over USB).
 - `prototypes/giga-engine-test` runs on the real board: 25.5 fps with 100, 300 and 1000 parts. Arda confirmed the picture is upright (USB ports on the left) and smooth. The copy to the screen is the limit, not the engine. Details in `docs/roblox-plan.md`.
@@ -92,7 +93,7 @@ arduino-cli monitor -p COMx --config baudrate=115200
 - Where things are in `firmware/aordos`: `src/hw/giga.cpp` hardware layer, `src/core/shell.cpp` status bar, error screen and switching apps, `src/core/host.cpp` runs one app, `src/core/gfx.cpp` drawing, `src/core/dev.cpp` USB commands, `apps/` the Luau apps, `tests/` apps that misbehave on purpose.
 - Aordos runs on its own 512 KB stack in slow memory. Luau can nest 200 calls through C++, which used 231 KB in the tests; with 96 KB the GIGA crashed.
 - Luau reports errors by jumping (longjmp). Functions that Luau calls must not hold C++ objects with destructors, such as `std::string`.
-- The 3D test puts its picture at address 0x30000000, a memory bank that is free only while the M4 core is unused.
+- The 3D test puts its picture at address 0x30000000, a memory bank that is free only while the M4 core is unused. The same goes for the crash note at 0x3800F000.
 - SD card: SdFat, using `SPI1`.
 
 ### Input

@@ -39,7 +39,7 @@ function Invoke-Build {
   $size = 0; $ram = 0
   if (($log -join "`n") -match '(\d+) byte[^\d]+\((\d+)%\)[\s\S]*?(\d+) byte[^\d]+\((\d+)%\)') { $size = [int]$Matches[1]; $ram = [int]$Matches[3] }
   $luau = 0; foreach ($m in [regex]::Matches([IO.File]::ReadAllText("$build\aordos.ino.map"), '0x0*(80[4-9a-f][0-9a-f]{4}|81[0-9a-f]{5})\s+0x([0-9a-f]+)\s+\S*libluau(compiler)?\.a')) { $luau += [Convert]::ToInt32($m.Groups[2].Value, 16) }
-  'Storage {0:N0} bytes = {1:N0} KB of 1,835 KB usable (limit {2} KB). Luau and its compiler: {3:N0} KB (limit {4} KB)' -f $size, ($size / 1KB), ($LIMIT_ALL / 1KB), ($luau / 1KB), ($LIMIT_LUAU / 1KB)
+  'Storage {0:N0} bytes = {1:N0} KB of 1,792 KB usable (limit {2} KB). Luau and its compiler: {3:N0} KB (limit {4} KB)' -f $size, ($size / 1KB), ($LIMIT_ALL / 1KB), ($luau / 1KB), ($LIMIT_LUAU / 1KB)
   'Fast memory in use from the start: {0:N0} bytes = {1:N0} KB of 511 KB' -f $ram, ($ram / 1KB)
   if (-not $size -or -not $luau) { throw 'Could not read the sizes.' }
   if ($size -gt $LIMIT_ALL -or $luau -gt $LIMIT_LUAU) { throw 'Aordos is over its storage limit.' }
@@ -57,7 +57,7 @@ function Invoke-Upload {
 $script:port = $null
 function Open-Giga {
   $p = New-Object IO.Ports.SerialPort (Find-Giga), 115200
-  $p.DtrEnable = $true; $p.RtsEnable = $true; $p.ReadTimeout = 6000; $p.WriteTimeout = 3000; $p.ReadBufferSize = 1MB; $p.NewLine = "`n"; $p.Encoding = [Text.Encoding]::UTF8
+  $p.DtrEnable = $true; $p.RtsEnable = $true; $p.ReadTimeout = 12000; $p.WriteTimeout = 3000; $p.ReadBufferSize = 1MB; $p.NewLine = "`n"; $p.Encoding = [Text.Encoding]::UTF8
   $p.Open(); $script:port = $p; Start-Sleep -Milliseconds 80; $p.DiscardInBuffer(); $p.WriteLine('ping'); $r = $p.ReadLine()
   if ($r -notlike 'AORDOS*') { $p.Close(); throw "Unexpected answer: $r" }
 }
@@ -102,10 +102,10 @@ function Invoke-Test {
   foreach ($f in Get-ChildItem "$sketch\tests\*.luau") {
     $text = [IO.File]::ReadAllText($f.FullName); $expect = [regex]::Match($text, '--@expect (.+)').Groups[1].Value.Trim(); $keeps = $text.Contains('--@keeps-running')
     [void](Get-Log); [void](Send-App $f.FullName); $all = @(); $state = ''
-    for ($i = 0; $i -lt 60; $i++) { Start-Sleep -Milliseconds 100; $state = Get-Answer 'state'; $all += @(Get-Log); if (($all -join "`n").Contains($expect) -and ($keeps -or $state -like '*failed')) { break } }
+    for ($i = 0; $i -lt 200; $i++) { Start-Sleep -Milliseconds 100; $state = Get-Answer 'state'; $all += @(Get-Log); if (($all -join "`n").Contains($expect) -and ($keeps -or $state -like '*failed')) { break } }
     $ok = ($all -join "`n").Contains($expect) -and ($keeps -eq ($state -notlike '*failed'))
     if ($state -like '*failed') { Send-Line 'tap 200 424' } else { Send-Line 'home' }   # the Home button of the error screen
-    Start-Sleep -Milliseconds 250; $back = Get-Answer 'state'; if ($back -ne 'home running') { $ok = $false }
+    for ($i = 0; $i -lt 40; $i++) { Start-Sleep -Milliseconds 200; $back = Get-Answer 'state'; if ($back -eq 'home running') { break } }; if ($back -ne 'home running') { $ok = $false }
     '{0}  {1,-11} {2}' -f $(if ($ok) { 'ok  ' } else { $bad++; 'FAIL' }), $f.BaseName, (($all | Select-Object -First 1) -replace '^Test: ', '')
     if (-not $ok) { "      expected: $expect | state: $state | afterwards: $back" }
     if ($all -match 'left \d+ bytes behind') { $bad++; '      lost memory' }

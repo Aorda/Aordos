@@ -27,7 +27,7 @@ Roblox has 111 public repositories, and Luau has its own organisation. **The eng
 - **cube (3D model generator):** research-only licence and needs a large graphics card.
 
 ## Is it too heavy?
-No, even with the compiler on board. The sketch has about 1,835 KB of usable storage. (Arduino's tool prints 1,966 KB, which ignores part of the space used by the bootloader.)
+No, even with the compiler on board. The sketch has 1,792 KB of usable storage (1,835,008 bytes; the tables here count in thousands of bytes). Arduino's tool prints more, because it ignores part of the space used by the bootloader.
 
 | Build | Storage | Share |
 |---|---|---|
@@ -35,6 +35,8 @@ No, even with the compiler on board. The sketch has about 1,835 KB of usable sto
 | + Luau and the test engine | 321 KB | 17% |
 | + Wi-Fi with secure connections | 611 KB | 33% |
 | + Luau compiler | about 863 KB (*added up, not built*) | 47% |
+
+**The first real Aordos, 29 December 2026:** 714,060 bytes (697 KB, 39%) with the core, Luau, the compiler, the font (about 100 KB) and three apps. No Wi-Fi and no 3D engine yet. The build tool reports 397 KB for Luau and its compiler; the C++ runtime they pull in adds roughly 50 KB more.
 
 Luau and the test engine together add **201 KB, 11%**. The 3D engine and Roblox-style objects are only about 10 KB of that. A real engine will be bigger: plan for 150 KB more for physics, sound, UI and more of the API (*estimate*).
 

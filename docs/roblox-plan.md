@@ -106,7 +106,9 @@ These are cheap today and expensive to change later.
 | 3D picture, 400x240 | second fast bank (M4 core unused) | 188 KB |
 | Depth buffer, 400x240 | main fast RAM | 188 KB |
 | Two full-screen pictures, 800x480 | SDRAM | 1.5 MB |
-| Luau, for the open app and a Roblox game | SDRAM | 2 MB |
+| Luau, for the open app and a Roblox game | SDRAM | 2 MB, enforced per app |
+| Aordos' own stack | SDRAM | 0.5 MB, taken from "spare" |
+| Compiling a script, only while an app opens | SDRAM | 1 MB stack, plus up to 3 MB. Must be done before the world objects are loaded |
 | World objects, meshes, sounds | SDRAM | 3 MB |
 | Network, files, spare | SDRAM | 1.5 MB |
 

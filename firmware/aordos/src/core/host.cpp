@@ -190,6 +190,7 @@ static int onError(lua_State *S) {   // keeps the message and where it happened,
   return 1;
 }
 static bool call(Call c) {
+  hw::alive();   // each call has its own time limit, so many slow calls in a row are not a freeze
   errorText[0] = 0;
   lua_settop(T, 0);
   lua_getref(T, handlerRef); lua_getref(T, dispatchRef); lua_pushlightuserdata(T, &c);

@@ -14,7 +14,8 @@ static uint8_t touchAddress = 0;
 extern "C" uint32_t __end__;   // where the fast memory for new data begins, from the linker
 
 // ---- Crashes ----
-// This note survives a restart, because it lives in a memory bank that nothing else uses.
+// This note survives a restart, because it lives in a small memory bank (SRAM4) that Aordos does not use.
+// Arduino reserves that bank for talking to the M4 core, so move the note if the M4 is ever used.
 struct Note { uint32_t magic, crashes; char activity[24], reason[72]; };
 static Note &note = *(Note *)0x3800F000;
 static const uint32_t MAGIC = 0xA02D0526;
