@@ -65,7 +65,7 @@ The GIGA has 8 MB of slow memory and about 524 KB of main fast memory. The 3D pi
 | Rocket Arena | 1,790 | 8.8 million | 18 fps |
 | Chaos Canyon | 2,063 | 11.5 million | 14 fps |
 
-These views show nearly the whole map, the worst case. During play less is visible. The speed assumes real memory delays cut the chip to a third of its ideal speed. The real board did about twice as well in the engine test, but the copy to the screen, not counted here, currently caps everything at 25.5 fps.
+These views show nearly the whole map, the worst case. During play less is visible. The speed assumes real memory delays cut the chip to a third of its ideal speed. The real board did about twice as well in the engine test, but the copy to the screen is not counted here. With today's copy, expect 25.5 fps for the lightest level and about 17 fps for the heavier ones (*estimate*).
 
 - **Start with Sword Fight in the Dark:** few parts and 21 KB of scripts. Rocket Fight Advanced is smaller still (88 parts).
 - **Crossroads is the one to show people.**

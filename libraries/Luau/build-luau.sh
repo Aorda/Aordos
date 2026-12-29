@@ -1,7 +1,7 @@
 #!/bin/bash
 # Rebuilds src/cortex-m7/libluau.a from Roblox's official source. Linux or WSL.
 # Usage: ARM=/path/to/arm-none-eabi-gcc-7/bin ./build-luau.sh   (use the compiler that comes with Arduino's GIGA package)
-# The library sits directly in src/cortex-m7: Arduino CLI 1.6.1 does not find it in an fpv5-d16-softfp subfolder.
+# The library sits directly in src/cortex-m7: with board package 4.6.0, Arduino CLI 1.6.1 does not look in an fpv5-d16-softfp subfolder.
 set -e; cd "$(dirname "$0")"; ARM=${ARM:+$ARM/}; W=$(mktemp -d)
 git init -q $W/luau; git -C $W/luau fetch -q --depth 1 https://github.com/luau-lang/luau.git 658989e5a686c2983fc47bbf28c20a4733aef232; git -C $W/luau checkout -q FETCH_HEAD
 # Smaller memory pages: Luau's idle memory drops from about 258 KB to 66 KB.

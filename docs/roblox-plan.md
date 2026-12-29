@@ -50,9 +50,9 @@ In an emulator of the GIGA's processor type (Cortex-M7), with the official Luau 
 | 1000 parts | **25.4** | 0.7 ms | 18.6 ms | 20.0 ms | 19.3 ms (52 fps) | 134 KB |
 
 - **The engine is about twice as fast as we estimated** (60 fps for 300 parts, 25 for 1000).
-- **The screen step is the limit.** Arduino's display settings refresh the screen 50.9 times a second (worked out from the library's timing values), and each picture waits for a refresh. All three scenes miss the first refresh and take the second: 2 x 19.6 ms = 25.5 fps.
+- **The screen step is the limit.** Arduino's display settings refresh the screen 50.9 times a second (worked out from the library's timing values), and each picture waits for a refresh. All three scenes miss the first refresh and take the second: 2 x 19.6 ms = 25.5 fps. With this wait the only possible speeds are 50.9, 25.5, 17.0, 12.7 fps and so on. The 1000-part scene has at most about 5 ms to spare before it drops to 17 fps.
 - Doubling the picture and copying it to the screen memory therefore takes roughly 15-20 ms (*worked out from the table, not measured separately*).
-- To reach 50.9 fps, script, 3D and copy together must fit in 19.6 ms. For 300 parts the copy must drop to about 12 ms. For 1000 parts it must run in the background, for example with the chip's DMA2D copy unit, and even then it is tight.
+- To reach 50.9 fps, script, 3D and copy together must fit in 19.6 ms. For 300 parts the copy must drop to about 12 ms. For 1000 parts it would have to run in the background while the next picture is drawn, and even then it is tight. How to do that is open: the copy also enlarges and turns the picture, which the chip's DMA2D copy unit cannot do.
 - Not included: sound, physics, networking.
 
 For comparison, Quake already runs at 27 fps on an Arduino Nano Matter, a slower board with 256 KB of RAM.
