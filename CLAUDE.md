@@ -19,7 +19,7 @@ This project was planned in another chat. This file and the first two hold every
 ## Status (29 Dec 2026, evening)
 - The GIGA has arrived and is connected over USB-C. It first showed no lights because the wrong port was used. It is detected and uploads work. Its port was COM3 while a program runs, COM4 in upload mode.
 - Arduino CLI 1.6.1 and board package `arduino:mbed_giga` 4.6.0 are installed, with the USB drivers.
-- **Aordos boots on the GIGA** (`firmware/aordos`): home screen, Pong and System in Luau, status bar, error screen, automatic restart after a crash. 51 pictures per second. Tested on the board with injected taps and keys and 18 misbehaving apps. Not tested yet: real fingers on Aordos, and the real keyboard, which is not wired.
+- **Aordos boots on the GIGA** (`firmware/aordos`): home screen, Pong and System in Luau, status bar, error screen, automatic restart after a crash. 51 pictures per second. Tested on the board with injected taps and keys and 18 misbehaving apps. Arda played Pong with real fingers and used the Home button at the screen edge: both work well. Not tested yet: the real keyboard, which is not wired.
 - Known limit: if even the interrupts stop, only the hardware watchdog restarts the GIGA. Then no reason is shown and it does not count towards safe mode.
 - Feed Okan is not built: ask Arda how the game works.
 - `prototypes/blink` runs on the real board (checked over USB).
