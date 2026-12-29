@@ -25,7 +25,7 @@ Two more options:
 Doom and Quake reached odd devices because their source code is public. For Roblox, the public part is **Luau**, its programming language (MIT licence). That is our way in.
 
 ## Option A: our own engine on the GIGA
-Write a small engine that understands Luau and the parts of Roblox's API our games use: `Instance`, `Part`, `Vector3`, `CFrame`, `Color3`, `RunService`, `task`, input. A PC tool converts a Roblox place file into a compact Aordos package.
+Write a small engine that understands Luau and the parts of Roblox's API our games use: `Instance`, `Part`, `Vector3`, `CFrame`, `Color3`, `RunService`, `task`, input. Roblox place files are converted into a compact form, on the GIGA itself if possible.
 
 ### Tested on 29 December 2026
 In an emulator of the GIGA's processor type (Cortex-M7), with the official Luau source. Code in `prototypes/roblox-engine-test`.
@@ -98,7 +98,7 @@ These are cheap today and expensive to change later.
 5. **3D is drawn at 400x240 and doubled to 800x480.** Text and menus are drawn at full size on top.
 6. **A game world is a list of objects plus updates.** Local scripts (A), the live relay (B) and later features all feed the same list. Video (D) is a separate full-screen mode.
 7. **Input is events:** key down, key up, touch. The keyboard already reports both. Touchscreen and keyboard are the only inputs; there is no mouse, at least not at first. Games that expect a mouse need touch or key controls when we port them.
-8. **A PC tool does the heavy work.** It compiles scripts to bytecode, so the GIGA carries no compiler. It also reads `.rbxl` place files (`rbx-dom` is open source), strips what we do not support and writes the Aordos package. The GIGA never parses Roblox files.
+8. **The GIGA does its own work.** It compiles scripts itself, measured on the real board. Decided by Arda on 29 December 2026; it replaces the earlier plan where a PC tool did this. Converting `.rbxl` place files should move to the GIGA too. Until that works, the PC tool in `tools/roblox-levels` can prepare them.
 9. **Fixed memory budget,** checked in every build:
 
 | Use | Where | Size |
@@ -110,6 +110,24 @@ These are cheap today and expensive to change later.
 | World objects, meshes, sounds | SDRAM | 3 MB |
 | Network, files, spare | SDRAM | 1.5 MB |
 
+## Aordos stands on its own
+Goal set by Arda on 29 December 2026: a real operating system on a real computer, needing a PC or other outside help as little as possible. The ways to get there below are proposals.
+
+| Job | On Aordos itself | State |
+|---|---|---|
+| Write and change apps | A code editor app and a Luau console | Compiling and running scripts is tested on the board |
+| Manage files | A file manager for the SD card | Waiting for the SD card reader |
+| Get apps and games | Copy them to the SD card, later download them over Wi-Fi | Not tested |
+| Set up the device | A settings app: Wi-Fi, clock from the internet, brightness, sound | Not tested |
+| Start without an SD card | Launcher in the firmware, settings and basic apps in the GIGA's built-in 16 MB storage chip | Not tested |
+| Update Aordos | From a file or over Wi-Fi, with Arduino's `Arduino_Portenta_OTA` library, which lists the GIGA as supported | Not tested |
+| Open Roblox place files | Read `.rbxl` on the GIGA | Not tested. The PC tool is small, so this looks realistic |
+| Handle errors | An error screen with the script's line number | Error messages are tested on the board |
+
+**What will still need a PC:** building the C++ core, installing Aordos the first time, and rescuing a board whose update failed.
+
+Aordos runs on Mbed OS, the small kernel inside Arduino's board package, which provides threads and drivers. Say so when presenting it as an operating system.
+
 ## Stages
 Each stage ends with something that can be shown.
 
@@ -117,7 +135,7 @@ Each stage ends with something that can be shown.
 2. **Real speed test.** Upload `prototypes/giga-engine-test`. *Done when we have true frame rates. This decides how far option A can go.* **Done 29 December 2026:** 25.5 fps with up to 1000 parts, limited by the copy to the screen, not by the engine.
 3. **Aordos core.** PC simulator, the core in C++, then launcher, Pong and Feed Okan in Luau, same code on both. *Done when you can open, close and switch between both apps on the GIGA without a restart or lost memory.*
 4. **3D engine.** The Roblox app: Roblox's API, parts, camera, character movement, box collisions, sound. *Done when a small obstacle course written in Luau is playable on Aordos.*
-5. **First games.** A classic Roblox level first (Sword Fight in the Dark, then Crossroads; MIT licensed), then one simple Tesvi game, both through the PC tool. *This is the first public claim: a Roblox game running natively on an Arduino.*
+5. **First games.** A classic Roblox level first (Sword Fight in the Dark, then Crossroads; MIT licensed), then one simple Tesvi game, converted on Aordos if that works by then. *This is the first public claim: a Roblox game running natively on an Arduino.*
 6. **Live link.** Option B in a test place. *Second claim: an Arduino playing in a live Roblox server.*
 7. **UNO Q experiment.** Only after asking Roblox. *Third claim: the real app on an Arduino.*
 

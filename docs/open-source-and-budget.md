@@ -9,10 +9,12 @@ Roblox has 111 public repositories, and Luau has its own organisation. **The eng
 |---|---|---|
 | Luau virtual machine | MIT | Runs the game scripts. Packaged in `libraries/Luau` |
 
-### Use on the PC, so it costs the GIGA nothing
+| Luau compiler | MIT | Compiles scripts on the GIGA itself. Tested in `prototypes/compiler-test` |
+
+### Use on the PC while developing, so it costs the GIGA nothing
 | Project | Licence | Use |
 |---|---|---|
-| Luau compiler and type checker | MIT | Turns scripts into bytecode and finds mistakes before they reach the board |
+| Luau type checker | MIT | Finds mistakes before scripts reach the board |
 | creator-docs | CC BY 4.0, code MIT | The full API as structured files: 649 classes, 522 enums, 49 data types. Generate our API tables, enum numbers and "not supported" errors from it. Credit Roblox |
 | Old-Open-Source-Levels | MIT | 31 classic levels as real place files. Test material and first games |
 | rbx-test-files | MIT | Small place files for testing our converter |
@@ -25,42 +27,43 @@ Roblox has 111 public repositories, and Luau has its own organisation. **The eng
 - **cube (3D model generator):** research-only licence and needs a large graphics card.
 
 ## Is it too heavy?
-No, as long as the compiler stays on the PC. The sketch has about 1,835 KB of usable storage. (Arduino's tool prints 1,966 KB, which ignores part of the space used by the bootloader.)
+No, even with the compiler on board. The sketch has about 1,835 KB of usable storage. (Arduino's tool prints 1,966 KB, which ignores part of the space used by the bootloader.)
 
 | Build | Storage | Share |
 |---|---|---|
 | Arduino's own code + screen | 120 KB | 7% |
 | + Luau and the test engine | 321 KB | 17% |
 | + Wi-Fi with secure connections | 611 KB | 33% |
+| + Luau compiler | about 863 KB (*added up, not built*) | 47% |
 
 Luau and the test engine together add **201 KB, 11%**. The 3D engine and Roblox-style objects are only about 10 KB of that. A real engine will be bigger: plan for 150 KB more for physics, sound, UI and more of the API (*estimate*).
 
 ### What made it small
 | Change | Effect |
 |---|---|
-| Compile scripts on the PC, not on the GIGA | storage 659 KB to 218 KB in the emulator build |
+| Compile scripts on the PC, not on the GIGA (given up on purpose, see below) | storage 659 KB to 218 KB in the emulator build |
 | Smaller memory pages inside Luau | idle memory 258 KB to 66 KB |
 | Same, with the 300-part scene running | peak memory 472 KB to 120 KB |
 
 The picture stayed identical, pixel for pixel.
 
 ### Compiling on the GIGA: measured on the real board
-Measured 29 December 2026 with `prototypes/compiler-test`. **Whether Aordos will do this is not decided yet.**
+Measured 29 December 2026 with `prototypes/compiler-test`. **Decided by Arda the same day: Aordos compiles its own scripts.**
 
 - **Storage:** 252 KB more. The table above compares early emulator builds, where the difference was larger.
 - **Time:** 7 ms for our test scene, 66 ms for 865 lines, 218 ms for 3,337 lines.
 - **Memory while compiling:** 56 KB for the test scene, up to 1.4 MB for 3,337 lines. It is slow memory and is given back afterwards. Permanent cost: under 2 KB.
 - **Safety:** broken scripts, extreme nesting and running out of memory all ended in a normal error on the board. The compiler needs about 1 MB of slow memory as its stack for the worst case.
 - **Bytecode files are the riskier choice:** Luau does not check bytecode when loading it, so a damaged file could crash the device. It also goes stale when Luau's format changes. Source text has neither problem.
-- With it, Luau and the test engine would take about 453 KB, so the 400 KB limit below would have to rise. The 1.2 MB limit for all of Aordos could stay.
+- With it, Luau and the test engine take about 453 KB, so the limit below went up from 400 to 650 KB.
 
 ### Fast memory is the real limit
 The GIGA has 8 MB of slow memory and about 524 KB of main fast memory. The 3D picture and its depth buffer need 375 KB of fast memory. The picture now sits in a second fast bank (288 KB) that is free while the M4 core is unused. That leaves about 255 KB of main fast memory with Wi-Fi included. Without this change it would be too tight.
 
 ### Rules to keep it light
-1. Set limits now: engine and Luau 400 KB of storage, all of Aordos 1.2 MB. Print both in every build and fail the build when they are passed.
+1. Set limits now: engine and Luau with its compiler 650 KB of storage, all of Aordos 1.2 MB. Print both in every build and fail the build when they are passed.
 2. Games, levels, pictures and sounds live on the memory card, never in the firmware.
-3. Scripts reach the GIGA as bytecode only.
+3. Scripts are stored as Luau source text and compiled on the GIGA. No bytecode files on the card.
 4. Add a Roblox feature only when a chosen game needs it.
 5. Luau's memory lives in slow memory. Only the picture, depth buffer and hot loops get fast memory.
 6. The Roblox app frees everything when it closes.

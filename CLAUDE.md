@@ -2,9 +2,10 @@
 
 A handheld computer that Arda is building, running his own "OS" on an Arduino. It follows Aordos 1.0 from high school (0.96" mono screen: Pong, Feed Okan, home screen with clock, 2.5 FPS animation player, 3-song buzzer playlist, 4x4 resistor keypad).
 
-**Two goals**
-1. A good handheld: big colour screen, keyboard, battery, 3D-printed case, launcher and apps.
-2. Be the first to run Roblox games on an Arduino, using our own engine.
+**Goals**
+1. **A real operating system and a real computer that stands on its own** (decided by Arda, 29 December 2026). It should need a PC or other outside help as little as possible. When something could be done on the PC or on Aordos, choose Aordos.
+2. A good handheld: big colour screen, keyboard, battery, 3D-printed case, launcher and apps.
+3. Be the first to run Roblox games on an Arduino, using our own engine.
 
 **Hard requirement: it must run on Arduino.** Do not suggest swapping to a Raspberry Pi or similar.
 
@@ -21,7 +22,7 @@ This project was planned in another chat. This file and those two hold everythin
 - `prototypes/blink` runs on the real board (checked over USB).
 - `prototypes/giga-engine-test` runs on the real board: 25.5 fps with 100, 300 and 1000 parts. Arda confirmed the picture is upright (USB ports on the left) and smooth. The copy to the screen is the limit, not the engine. Details in `docs/roblox-plan.md`.
 - `prototypes/touch-test` runs on the real board: touch works. Five targets were hit within 26 pixels, and three fingers at once were recorded. Four and five fingers and the outer edges are not tested yet.
-- `prototypes/compiler-test` runs on the real board: the GIGA can compile Luau scripts itself, 3,337 lines in 0.2 seconds, for 252 KB of storage. Not decided yet whether Aordos will use it.
+- `prototypes/compiler-test` runs on the real board: the GIGA can compile Luau scripts itself, 3,337 lines in 0.2 seconds, for 252 KB of storage.
 - BerryBase parts are due 29-31 Dec, the printed case 4-8 Jan. Nothing is wired yet.
 
 ## First session, in order
@@ -70,7 +71,9 @@ arduino-cli monitor -p COMx --config baudrate=115200
 - **Every app has the same interface:** start, update, draw, input, stop. On stop it gives back all memory.
 - **Three layers:** hardware (only place that includes Arduino headers), core with the 3D engine, apps. The same core and apps must also run on a PC.
 - 3D is drawn at 400x240 and doubled to 800x480. Text and menus are drawn at full size.
-- Scripts are compiled on the PC. Games, levels, pictures and sounds live on the microSD card.
+- **Scripts are compiled on the GIGA** (decided by Arda, 29 December 2026). Apps and games are stored as Luau source text, never as bytecode files: Luau does not check bytecode for damage. Give the compiler about 1 MB of slow memory as its stack, see `prototypes/compiler-test`.
+- Games, levels, pictures and sounds live on the microSD card.
+- What Aordos should do without a PC is listed in `docs/roblox-plan.md`, "Aordos stands on its own".
 - `libraries/Luau` is Roblox's Luau, slimmed for the GIGA. Rebuild it with its `build-luau.sh`.
 - The 3D test puts its picture at address 0x30000000, a memory bank that is free only while the M4 core is unused.
 - SD card: SdFat, using `SPI1`.
