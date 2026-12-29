@@ -49,7 +49,9 @@ Measured 29 December 2026 with `prototypes/compiler-test`. **Whether Aordos will
 
 - **Storage:** 252 KB more. The table above compares early emulator builds, where the difference was larger.
 - **Time:** 7 ms for our test scene, 66 ms for 865 lines, 218 ms for 3,337 lines.
-- **Memory while compiling:** 56 KB for the test scene, up to 1.4 MB for 3,337 lines. It is slow memory and is given back afterwards.
+- **Memory while compiling:** 56 KB for the test scene, up to 1.4 MB for 3,337 lines. It is slow memory and is given back afterwards. Permanent cost: under 2 KB.
+- **Safety:** broken scripts, extreme nesting and running out of memory all ended in a normal error on the board. The compiler needs about 1 MB of slow memory as its stack for the worst case.
+- **Bytecode files are the riskier choice:** Luau does not check bytecode when loading it, so a damaged file could crash the device. It also goes stale when Luau's format changes. Source text has neither problem.
 - With it, Luau and the test engine would take about 453 KB, so the 400 KB limit below would have to rise. The 1.2 MB limit for all of Aordos could stay.
 
 ### Fast memory is the real limit

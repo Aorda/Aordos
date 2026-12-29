@@ -7,6 +7,8 @@
 #include <LuauCompiler.h>
 #include <scripts.h>
 #include <mbed.h>
+#include <new>
+#include <string>
 #include <scene_bytecode.h>   // the scene, compiled on the PC
 #ifndef WITH_COMPILER
 #define WITH_COMPILER 1
@@ -15,12 +17,12 @@
 // While the compiler runs, its memory comes from the slow 8 MB memory and is counted.
 // The linker sends every C++ "new" and "delete" here (see --wrap in the README).
 static volatile bool toSlow = false, ranOut = false;
-static size_t used = 0, peak = 0;
+static size_t used = 0, peak = 0, limit = 6 * 1024 * 1024;
 extern "C" {
 void *__real__Znwj(size_t); void *__real__Znaj(size_t); void __real__ZdlPv(void *); void __real__ZdaPv(void *);
 static void *slowNew(size_t n) {
-  size_t *p = (size_t *)SDRAM.malloc(n + 8);
-  if (!p) { ranOut = true; return nullptr; }
+  size_t *p = used + n > limit ? nullptr : (size_t *)SDRAM.malloc(n + 8);
+  if (!p) { ranOut = true; throw std::bad_alloc(); }
   p[0] = n; used += n; if (used > peak) peak = used;
   return p + 2;
 }
@@ -36,7 +38,7 @@ void __wrap__ZdaPvj(void *p, size_t) { __wrap__ZdaPv(p); }
 
 static const int STACK = 64 * 1024;
 alignas(8) static unsigned char stackMemory[STACK];
-static char results[12][200]; static int resultCount = 0;
+static char results[24][240]; static int resultCount = 0;
 
 static void *vmAlloc(void *, void *p, size_t o, size_t n) {
   if (!n) { if (p) SDRAM.free(p); return nullptr; }
@@ -50,15 +52,15 @@ static void compileJob() {
 #if WITH_COMPILER
   lua_CompileOptions o = {}; o.optimizationLevel = 2; o.debugLevel = 1;
   toSlow = true; uint32_t t = micros();
-  job.out = luau_compile(job.source, job.size, &o, &job.outSize);
+  try { job.out = luau_compile(job.source, job.size, &o, &job.outSize); } catch (const std::bad_alloc &) { job.out = nullptr; }
   job.micros = micros() - t; toSlow = false;
 #endif
 }
-static size_t compile(const char *source, size_t size) {   // returns the stack used
-  memset(stackMemory, 0xA5, STACK); used = peak = 0; job = { source, size, nullptr, 0, 0 };
-  { rtos::Thread t(osPriorityNormal, STACK, stackMemory, "compile"); t.start(compileJob); t.join(); }
-  int i = 16; while (i < STACK && (stackMemory[i] == 0xA5 || stackMemory[i] == 0xCC)) i++;
-  return STACK - i;
+static size_t compile(const char *source, size_t size, unsigned char *stack = stackMemory, int stackSize = STACK) {   // returns the stack used
+  memset(stack, 0xA5, stackSize); used = peak = 0; ranOut = false; job = { source, size, nullptr, 0, 0 };
+  { rtos::Thread t(osPriorityNormal, stackSize, stack, "compile"); t.start(compileJob); t.join(); }
+  int i = 16; while (i < stackSize && (stack[i] == 0xA5 || stack[i] == 0xCC)) i++;
+  return stackSize - i;
 }
 
 static void measure(const char *name, const unsigned char *source, size_t size) {
@@ -80,6 +82,18 @@ static void runScript(const char *label, const char *source) {
   lua_close(L); free(job.out);
 }
 
+// Scripts that could upset the compiler. The stack is 2 MB of slow memory here, to see how much they would need.
+static void hardCase(const char *label, const std::string &source) {
+  static const int BIG = 2 * 1024 * 1024;
+  unsigned char *stack = (unsigned char *)SDRAM.malloc(BIG);
+  size_t stackUsed = compile(source.data(), source.size(), stack, BIG);
+  SDRAM.free(stack);
+  std::string message = !job.out ? "no output" : job.out[0] ? "compiled" : std::string(job.out + 1, job.outSize - 1);
+  snprintf(results[resultCount++], 240, "%s: %.110s | stack %u bytes | left over %u bytes%s", label, message.c_str(), (unsigned)stackUsed, (unsigned)used, ranOut ? " | ran out of memory, caught" : "");
+  free(job.out);
+}
+static std::string repeat(const char *s, int n) { std::string r; for (int i = 0; i < n; i++) r += s; return r; }
+
 void setup() {
   Serial.begin(115200); SDRAM.begin();
   for (uint32_t t = millis(); !Serial && millis() - t < 3000;) delay(10);
@@ -90,5 +104,15 @@ void setup() {
   measure("chess", CHESS, sizeof CHESS);   // again, to see that the times repeat
   runScript("run a good script (expect 110)", "local t = {} for i = 1, 10 do t[i] = i * i end return t[10] + #t");
   runScript("run a broken script", "local a = 1\nlocal b = = 2\n");
+  std::string locals; for (int i = 0; i < 250; i++) locals += "local v" + std::to_string(i) + " = f()\n";
+  hardCase("250 locals", locals);
+  for (int n : { 100, 400, 5000 }) {
+    char label[40];
+    snprintf(label, 40, "%d brackets deep", n); hardCase(label, "return " + repeat("(", n) + "x" + repeat(")", n));
+    snprintf(label, 40, "%d tables deep", n); hardCase(label, "return " + repeat("{", n) + repeat("}", n));
+    snprintf(label, 40, "%d functions deep", n); hardCase(label, repeat("local function f() ", n) + repeat("end ", n));
+  }
+  limit = 300 * 1024; hardCase("chess with only 300 KB", std::string((const char *)CHESS, sizeof CHESS)); limit = 6 * 1024 * 1024;
+  runScript("still working afterwards (expect 110)", "local t = {} for i = 1, 10 do t[i] = i * i end return t[10] + #t");
 }
 void loop() { Serial.println("--- compiler test"); for (int i = 0; i < resultCount; i++) Serial.println(results[i]); delay(2000); }
