@@ -44,6 +44,14 @@ Luau and the test engine together add **201 KB, 11%**. The 3D engine and Roblox-
 
 The picture stayed identical, pixel for pixel.
 
+### Compiling on the GIGA: measured on the real board
+Measured 29 December 2026 with `prototypes/compiler-test`. **Whether Aordos will do this is not decided yet.**
+
+- **Storage:** 252 KB more. The table above compares early emulator builds, where the difference was larger.
+- **Time:** 7 ms for our test scene, 66 ms for 865 lines, 218 ms for 3,337 lines.
+- **Memory while compiling:** 56 KB for the test scene, up to 1.4 MB for 3,337 lines. It is slow memory and is given back afterwards.
+- With it, Luau and the test engine would take about 453 KB, so the 400 KB limit below would have to rise. The 1.2 MB limit for all of Aordos could stay.
+
 ### Fast memory is the real limit
 The GIGA has 8 MB of slow memory and about 524 KB of main fast memory. The 3D picture and its depth buffer need 375 KB of fast memory. The picture now sits in a second fast bank (288 KB) that is free while the M4 core is unused. That leaves about 255 KB of main fast memory with Wi-Fi included. Without this change it would be too tight.
 

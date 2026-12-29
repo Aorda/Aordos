@@ -21,6 +21,7 @@ This project was planned in another chat. This file and those two hold everythin
 - `prototypes/blink` runs on the real board (checked over USB).
 - `prototypes/giga-engine-test` runs on the real board: 25.5 fps with 100, 300 and 1000 parts. Arda confirmed the picture is upright (USB ports on the left) and smooth. The copy to the screen is the limit, not the engine. Details in `docs/roblox-plan.md`.
 - `prototypes/touch-test` runs on the real board: touch works. Five targets were hit within 26 pixels, and three fingers at once were recorded. Four and five fingers and the outer edges are not tested yet.
+- `prototypes/compiler-test` runs on the real board: the GIGA can compile Luau scripts itself, 3,337 lines in 0.2 seconds, for 252 KB of storage. Not decided yet whether Aordos will use it.
 - BerryBase parts are due 29-31 Dec, the printed case 4-8 Jan. Nothing is wired yet.
 
 ## First session, in order
