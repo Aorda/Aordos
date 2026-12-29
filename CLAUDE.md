@@ -1,0 +1,132 @@
+# Aordos 2.0
+
+A handheld computer that Arda is building, running his own "OS" on an Arduino. It follows Aordos 1.0 from high school (0.96" mono screen: Pong, Feed Okan, home screen with clock, 2.5 FPS animation player, 3-song buzzer playlist, 4x4 resistor keypad).
+
+**Two goals**
+1. A good handheld: big colour screen, keyboard, battery, 3D-printed case, launcher and apps.
+2. Be the first to run Roblox games on an Arduino, using our own engine.
+
+**Hard requirement: it must run on Arduino.** Do not suggest swapping to a Raspberry Pi or similar.
+
+## Read first
+- `docs/roblox-plan.md`: the options, the decisions and the stages. **Follow its stages.**
+- `docs/open-source-and-budget.md`: what Roblox has published, measured sizes, space rules, first games.
+
+This project was planned in another chat. This file and those two hold everything decided there.
+
+## Status (29 Dec 2026, evening)
+- The GIGA has arrived and is connected over USB-C. It first showed no lights because the wrong port was used. Windows now sees it on COM4, so the cable carries data.
+- Arduino CLI was not found on the PC. No board package yet.
+- No Aordos code exists yet. `firmware/` and `simulator/` are empty.
+- `prototypes/giga-engine-test` builds for the GIGA but has never run on a real board.
+- BerryBase parts are due 29-31 Dec, the printed case 4-8 Jan. Nothing is wired yet.
+
+## First session, in order
+1. Get the board powered and detected.
+2. `git init`, first commit.
+3. Install the board package, then build and upload a blink sketch.
+4. Upload `prototypes/giga-engine-test`. Save the printed numbers in `docs/roblox-plan.md`, replacing the estimates.
+5. A test that shows touch points and a USB mouse on the screen.
+6. Then stage 3: the C++ core and the PC simulator.
+
+## Board shows no life
+- With working power, the power light is lit. It is marked ON, next to the USB-C port. The Display Shield mounts on the underside of the GIGA, so it does not cover the lights.
+- Check the port first: this happened once because the wrong port was used.
+- Try a USB-C cable that is known to carry data, plugged straight into the PC, not into a hub. A dead cable gives no light. A charge-only cable gives light, but the PC does not see the board.
+- Use the GIGA's USB-C port. **Never connect its USB-A port to a PC**: that port is for a mouse or keyboard and can damage the PC.
+- When it has power but is not detected: press RST twice quickly. The green light next to BOOT0 should start pulsing, then upload.
+- A light that repeats 4 slow and 4 fast red flashes means the program crashed. Press RST twice and upload again.
+
+## Tools (Windows)
+```
+arduino-cli core update-index
+arduino-cli core install arduino:mbed_giga --run-post-install
+arduino-cli board list
+arduino-cli compile --fqbn arduino:mbed_giga:giga --libraries libraries prototypes/giga-engine-test/giga_engine_test
+arduino-cli upload -p COMx --fqbn arduino:mbed_giga:giga prototypes/giga-engine-test/giga_engine_test
+arduino-cli monitor -p COMx --config baudrate=115200
+```
+- `--run-post-install` installs the USB drivers. Windows may ask Arda for permission.
+- Only one program can use the serial port. Close monitors before uploading.
+- The COM number can change after a double reset. Run `board list` again.
+- **Board package:** Arduino's Mbed package for the GIGA reached end of life in July 2026. The newer Zephyr package is stable, but its display support looked incomplete when last checked. Use the Mbed package, note its version here, and do not upgrade it without a reason.
+
+## Working rules
+- Arda has made Roblox games since 2011 and knows Luau very well. He last used Arduino in high school. Explain hardware steps plainly, one at a time, and say what he should see.
+- He does the physical work. Before anything that could damage parts (battery, wiring, 5 V), tell him what to check and wait.
+- Test on the real board early. Say clearly what was tested on the board, in the emulator, or not at all.
+- Print storage and memory use after every build. Limits are in `docs/open-source-and-budget.md`.
+- Commit after every working step.
+
+## Software design
+- **Aordos and its own apps are C++.** Launcher, home screen, Pong, Feed Okan, music. Luau is used only inside the Roblox app: its engine is C++, the games it runs are Luau.
+- **Every app has the same interface:** start, update, draw, input, stop. On stop it gives back all memory.
+- **Three layers:** hardware (only place that includes Arduino headers), core, apps. The same core and apps must also build on a PC.
+- 3D is drawn at 400x240 and doubled to 800x480. Text and menus are drawn at full size.
+- Scripts are compiled on the PC. Games, levels, pictures and sounds live on the microSD card.
+- `libraries/Luau` is Roblox's Luau, slimmed for the GIGA. Rebuild it with its `build-luau.sh`.
+- The 3D test puts its picture at address 0x30000000, a memory bank that is free only while the M4 core is unused.
+- SD card: SdFat, using `SPI1`.
+
+### Input
+All sources become the same kind of event in one queue (key down, key up, pointer move, pointer down, pointer up), which goes to the open app. Inside the Roblox app they become `UserInputService` events.
+
+| Source | Connection | Notes |
+|---|---|---|
+| M5Stack keyboard | I2C + INT pin | Reports press and release. Main input |
+| Touchscreen | built into the shield | Up to 5 fingers. Library `Arduino_GigaDisplayTouch`. Some shields have a different touch setup that the library handles badly, so test early |
+| USB mouse | GIGA USB-A port | Later. Set PA_15 HIGH to power the port. `USBHostGiga` is still alpha; `Arduino_USBHostMbed5` is the other library |
+
+## Hardware
+| Part | Notes |
+|---|---|
+| Arduino GIGA R1 WiFi (ABX00063) | STM32H747, 1 MB RAM + 8 MB SDRAM. **3.3 V logic only** |
+| GIGA Display Shield (ASX00039) | 3.97", 800x480, touch, plugs straight onto the GIGA. Mounted rotated 180 degrees in the case, so the GIGA's USB ports are on the left |
+| M5Stack Tab5 Keyboard (A164) | 70 keys, I2C address 0x6D, 3.3 V, has an INT pin |
+| Adafruit PowerBoost 1000C (2465) | Charges the battery over micro-USB and makes 5 V. **Never power it without a battery connected** |
+| LiPo 955465, 3.7 V 5000 mAh | Has protection. **Check polarity with a multimeter before the first connection** |
+| Adafruit PAM8302 (2130) + 20 mm 8 ohm speaker | Mono amplifier |
+| Adafruit microSD breakout (4682) + 32 GB card | 3.3 V |
+| CR2032 in holder | Keeps the clock running |
+| Slide switch S6P, 1N4001 diode, 47k resistors | Power switch, USB back-feed protection, battery gauge |
+
+## Planned wiring (untested)
+| From | To |
+|---|---|
+| Keyboard SDA / SCL | D20 / D21 |
+| Keyboard INT | any free digital pin |
+| Keyboard VCC / GND | 3V3 / GND |
+| microSD CLK / SO / SI / CS | D13 / D12 / D11 / D10 |
+| microSD 3V / GND | 3V3 / GND |
+| Amplifier A+ / A- | DAC0 (A12) / GND |
+| Amplifier Vin / GND | 5V / GND |
+| Coin cell + / - | VRTC / GND. VRTC is a bare solder pad on the GIGA |
+| PowerBoost 5V | 1N4001, then GIGA 5V pin. Stripe towards the GIGA |
+| PowerBoost GND | GIGA GND |
+| Slide switch | connects PowerBoost EN to GND = off |
+| Battery + | 47k, then an analog pin, then 47k to GND. Reads half the battery voltage |
+
+- Plugs on the GIGA side must be low: at most about 6 mm above its headers. Solder wires to cut pieces of pin header; normal jumper plugs are too tall for the case.
+
+### Still to confirm
+- **Keyboard connector pinout is unknown.** Read it from M5Stack's schematic, linked on https://docs.m5stack.com/en/tab5/Tab5_Keyboard, before wiring. Do not guess.
+- The diode drops the 5 V line by several tenths of a volt. Measure the GIGA's 5V pin under load and check it runs reliably.
+- Whether Wi-Fi works well with the antenna in the gap beside the battery.
+
+## Keyboard protocol
+In its Normal mode each event is one byte: bit 7 = pressed, bits 6-4 = row (0-4), bits 3-0 = column (0-13).
+
+## Case
+Outside 135 x 144.5 x 30.1 mm, two halves, closed by three hooks at the bottom and four M2.5x20 countersunk screws into M2.5 nuts. Modules are held by M2.5x5 screws. Ordered in blue PETG, 100% fill, no supports.
+
+- `case/model.py` is the editable design (Python, CadQuery). Running it writes `front` and `lid` as STEP and STL.
+- `check.py` tests for collisions, `swing.py` simulates closing the lid, `overhang.py` checks printability, `render.py` makes pictures. They need cadquery, trimesh, manifold3d and pyvista, and read `front` and `lid`, so run `model.py` first.
+- The engraved name uses a Linux font path (DejaVu Sans Mono Bold). On Windows, point `fontPath` in `model.py` at a local font first.
+- Two files are ready to print: `Aordos case front.stl` and `Aordos case back.stl`.
+
+### Measure on the real parts
+- Screen board: centres of the four corner holes 96 x 70 mm apart
+- Keyboard body: 128 x 52 mm, without the clips and pins
+- Coin cell holder: at most 36 x 27 x 8 mm. Its size is not published, so this is the least certain part
+
+If something is off, change `case/model.py` and export again.

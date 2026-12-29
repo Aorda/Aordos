@@ -1,0 +1,6 @@
+# Bash scripts break if Windows changes their line endings
+*.sh text eol=lf
+
+*.a binary
+*.stl binary
+*.step -text

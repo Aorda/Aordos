@@ -1,0 +1,9 @@
+# Build output
+build/
+*.elf
+*.map
+*.o
+__pycache__/
+
+# Settings for this PC only
+.claude/settings.local.json
