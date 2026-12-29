@@ -47,7 +47,11 @@ function Invoke-Build {
 
 function Invoke-Upload {
   $ErrorActionPreference = 'Continue'
-  $log = & $cli upload --no-color -p (Find-Giga) --fqbn $fqbn --input-dir $build $sketch 2>&1 | ForEach-Object { "$_" }
+  for ($try = 1; $try -le 3; $try++) {   # now and then the GIGA misses the request to switch to upload mode
+    $log = & $cli upload --no-color -p (Find-Giga) --fqbn $fqbn --input-dir $build $sketch 2>&1 | ForEach-Object { "$_" }
+    if (-not $LASTEXITCODE) { break }
+    if ($try -lt 3) { 'The upload did not start, trying again.'; Start-Sleep 3 }
+  }
   if ($LASTEXITCODE) { $log | Select-Object -Last 8; throw 'The upload failed.' }
   'Uploaded.'
   for ($i = 0; $i -lt 40; $i++) { Start-Sleep -Milliseconds 250; try { Open-Giga; break } catch { if ($i -eq 39) { throw } } }
