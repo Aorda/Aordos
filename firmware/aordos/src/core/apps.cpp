@@ -16,7 +16,12 @@ static int n = 0;
 //   --@name Pong        --@color F28C28        --@fullscreen        --@hidden
 //   --@part Block 0,2,0 4,4,4 #E8622C 0,45,0 glow      one part of its model: shape, position, size, colour, and if
 //                                                       needed how it is turned, and "glow" or how solid it is (0 to 1)
+//   --@photo okan 0,5,1 3 0,0,0                          a picture as part of the model: name, position, height, turn
 static const int MAX_PARTS = 60;
+static bool readPhoto(const char *line, ModelPart &p) {
+  p = {}; p.solid = 1;
+  return sscanf(line, "%15s %f,%f,%f %f %f,%f,%f", p.photo, &p.position.x, &p.position.y, &p.position.z, &p.size.y, &p.turn.x, &p.turn.y, &p.turn.z) >= 5;
+}
 static bool readPart(const char *line, ModelPart &p) {
   static const char *const NAMES[] = { "Block", "Ball", "Cylinder", "Wedge", "CornerWedge" };
   char name[16], look[8] = ""; unsigned long c; p = {}; p.solid = 1;
@@ -44,6 +49,7 @@ static void readHeader(App &a) {
     else if (!strcmp(line, "--@hidden")) a.hidden = true;
     else if (!strcmp(line, "--@game")) a.game = true;
     else if (!strncmp(line, "--@part ", 8) && n < MAX_PARTS && readPart(line + 8, found[n])) n++;
+    else if (!strncmp(line, "--@photo ", 9) && n < MAX_PARTS && readPhoto(line + 9, found[n])) n++;
     s = e + 1;
   }
   if (!n) {   // no model: a crate in the colour of the app

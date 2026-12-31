@@ -4,7 +4,9 @@
 #include "../engine/game.h"
 #include "../engine/render/render.h"
 #include "../engine/scene/shapes.h"
+#include "../hw/hw.h"
 #include "apps.h"
+#include "pictures.h"
 #include "shell.h"
 #include "types.h"
 
@@ -18,8 +20,10 @@ struct Piece { int body, group, next; CF own; V3 size; };   // next: another par
 struct Shaped { Mesh mesh; V3 *corners; Face *faces; Rgb *colors; uint16_t *beside; };
 
 struct Stage {
+  uint16_t *backdrop = nullptr; int behind = -1;   // a finished picture of one group, see stage.backdrop
   Scene scene; List<Group> groups; List<Piece> pieces; List<Shaped *> meshes; bool moved = true, turned = true;   // turned: the camera did; moved: some group has 'changed'
   ~Stage() {
+    render::useBackdrop(nullptr); hw::slowFree(backdrop);
     for (int i = 0; i < meshes.count; i++) {
       Shaped &s = *meshes[i]; int c = s.mesh.cornerCount, f = s.mesh.faceCount;
       giveBack(s.corners, c * sizeof(V3)); giveBack(s.faces, f * sizeof(Face)); giveBack(s.colors, f * sizeof(Rgb)); giveBack(s.beside, f * 16); drop(&s);
@@ -31,6 +35,7 @@ static Stage *stage = nullptr;
 void close() {
   if (!stage) return;
   drop(stage); stage = nullptr;
+  render::setGray(0);
   render::endSharp();
   if (memoryUsed()) shell::log("the stage left %u bytes behind", (unsigned)memoryUsed());
 }
@@ -86,6 +91,11 @@ static Piece &pieceAt(lua_State *L, int i) {
   return s.pieces[k];
 }
 
+static int newPhoto(lua_State *L, int group, const Photo *p, const CF &own, float height) {
+  int id = newPiece(L, group, BOX, own, { height * p->w / p->h, height, 0.01f }, { 255, 255, 255 }, 1, true);
+  stage->scene[stage->pieces[id].body].photo = p;
+  return id;
+}
 // stage.group(parent?) -> group
 static int group(lua_State *L) { get(L); lua_pushinteger(L, newGroup(L, lua_isnoneornil(L, 1) ? 0 : groupAt(L, 1))); return 1; }
 // stage.part(group, shape, position, size, color, turn?, solid?, glows?) -> part
@@ -103,10 +113,24 @@ static int model(lua_State *L) {
   App *a = apps::find(luaL_checkstring(L, 1));
   if (!a) luaL_error(L, "there is no app called '%s'", lua_tostring(L, 1));
   int g = newGroup(L, lua_isnil(L, 2) ? 0 : groupAt(L, 2));
-  for (int i = 0; i < a->partCount; i++) { const ModelPart &m = a->parts[i]; newPiece(L, g, m.shape, turned(m.turn, m.position), m.size, m.color, m.solid, m.glows); }
+  for (int i = 0; i < a->partCount; i++) {
+    const ModelPart &m = a->parts[i];
+    if (m.photo[0]) { if (const Photo *p = pictures::get(m.photo)) newPhoto(L, g, p, turned(m.turn, m.position), m.size.y); continue; }
+    newPiece(L, g, m.shape, turned(m.turn, m.position), m.size, m.color, m.solid, m.glows);
+  }
   lua_pushinteger(L, g);
   return 1;
 }
+// stage.photo(group, name, position, height, turn?) -> part, width. The position is the middle of the picture
+static int photo(lua_State *L) {
+  lua_settop(L, 5);
+  int g = groupAt(L, 1); const char *name = luaL_checkstring(L, 2), *problem = nullptr; V3 p = vec(L, 3); float height = num(L, 4); V3 t = optVec(L, 5, { 0, 0, 0 });
+  const Photo *f = pictures::get(name, &problem);
+  if (!f) luaL_error(L, "the picture '%s' cannot be used: %s", name, problem);
+  lua_pushinteger(L, newPhoto(L, g, f, turned(t, p), height)); lua_pushnumber(L, height * f->w / f->h);
+  return 2;
+}
+static int gray(lua_State *L) { get(L); render::setGray(num(L, 1)); return 0; }   // stage.gray(amount): 0 = in colour, 1 = black and white
 // stage.mesh(group, corners, faces, colors) -> part. Faces are lists of 3 to 8 corner numbers, colors has one for each face
 static int mesh(lua_State *L) {
   lua_settop(L, 4);
@@ -172,6 +196,10 @@ static int camera(lua_State *L) {
   return 0;
 }
 
+static bool isBehind(int group) {   // is it part of the backdrop?
+  for (int g = group; g > 0 && stage->behind > 0; g = stage->groups[g].parent) if (g == stage->behind) return true;
+  return false;
+}
 static void arrange() {
   Stage &s = *stage;
   if (!s.moved) return;
@@ -194,16 +222,35 @@ static void arrange() {
     Group &g = s.groups[i];
     if (!g.changed) continue;
     g.changed = false;
+    const bool hidden = isBehind(i);
     for (int k = g.first; k >= 0; k = s.pieces[k].next) {
       const Piece &p = s.pieces[k]; Body &b = s.scene[p.body];
       b.visible = i == 0 || g.inView;
       if (!b.visible) continue;
+      if (hidden) b.visible = false;
       CF own = p.own; own.p = own.p * g.worldSize;
       s.scene.place(p.body, g.world * own); s.scene.resize(p.body, p.size * g.worldSize);
     }
   }
 }
 // stage.draw(quick?)
+// stage.backdrop(group): draws this group once and uses the picture from then on, so whatever is in it costs nothing.
+// Everything else must be in front of it. Call it again when something in it has changed.
+static int setBackdrop(lua_State *L) {
+  int root = groupAt(L, 1); Stage &s = *stage;
+  if (!s.backdrop && !(s.backdrop = (uint16_t *)hw::slowAlloc(hw::W * hw::H * 2))) luaL_error(L, "there is not enough memory for a backdrop");
+  arrange();
+  s.behind = root;
+  auto show = [&](bool back) {
+    for (int i = 0; i < s.pieces.count; i++) {
+      const Piece &p = s.pieces[i]; Body &b = s.scene[p.body];
+      b.visible = isBehind(p.group) == back && (p.group == 0 || s.groups[p.group].inView);
+    }
+  };
+  show(true); render::drawBackdrop(s.scene, s.backdrop); show(false);
+  render::useBackdrop(s.backdrop);
+  return 0;
+}
 static int draw(lua_State *L) { get(L); arrange(); render::drawSharp(stage->scene, lua_toboolean(L, 1)); return 0; }
 // stage.find(group, position?) -> x, y, distance on the screen, or nil when it is behind the camera
 static int find(lua_State *L) {
@@ -223,8 +270,8 @@ static int numbers(lua_State *L) {
 }
 
 void add(lua_State *L) {
-  static const luaL_Reg STAGE[] = { { "group", group }, { "part", part }, { "model", model }, { "mesh", mesh }, { "move", move }, { "show", show }, { "paint", paint },
-    { "light", light }, { "sky", sky }, { "camera", camera }, { "draw", draw }, { "find", find }, { "numbers", numbers }, { nullptr, nullptr } };
+  static const luaL_Reg STAGE[] = { { "group", group }, { "part", part }, { "model", model }, { "mesh", mesh }, { "photo", photo }, { "gray", gray }, { "move", move }, { "show", show }, { "paint", paint },
+    { "light", light }, { "sky", sky }, { "camera", camera }, { "backdrop", setBackdrop }, { "draw", draw }, { "find", find }, { "numbers", numbers }, { nullptr, nullptr } };
   luaL_register(L, "stage", STAGE); lua_pop(L, 1);
 }
 

@@ -8,8 +8,10 @@
 #include "compiler.h"
 #include "engine_api.h"
 #include "icons.h"
+#include "pictures.h"
 #include "shell.h"
 #include "stage_api.h"
+#include "storage.h"
 #include "types.h"
 #include "vm.h"
 
@@ -77,6 +79,38 @@ static int systemClock(lua_State *S) {
   if (t) lua_pushnumber(S, (double)t); else lua_pushnil(S);
   return 1;
 }
+// system.save(name, value) keeps a string, number or boolean without power; nil forgets it. system.load(name) gets it back
+static int systemSave(lua_State *S) {
+  const char *name = luaL_checkstring(S, 1); char value[storage::LONGEST]; size_t n = 0;
+  luaL_argcheck(S, name[0] && name[0] != '!' && strlen(name) <= 24, 1, "a name has 1 to 24 characters and does not begin with !");
+  switch (lua_type(S, 2)) {
+    case LUA_TNONE: case LUA_TNIL: break;
+    case LUA_TBOOLEAN: value[0] = 'b'; value[1] = lua_toboolean(S, 2); n = 2; break;
+    case LUA_TNUMBER: { double d = lua_tonumber(S, 2); value[0] = 'n'; memcpy(value + 1, &d, 8); n = 9; break; }
+    case LUA_TSTRING: { size_t l; const char *s = lua_tolstring(S, 2, &l); if (l > sizeof value - 1) luaL_error(S, "a text can have up to %d characters", (int)sizeof value - 1); value[0] = 's'; memcpy(value + 1, s, l); n = l + 1; break; }
+    default: luaL_error(S, "only texts, numbers and true or false can be saved, not a %s", luaL_typename(S, 2));
+  }
+  lua_pushboolean(S, storage::save(app->id, name, value, n));
+  return 1;
+}
+static int systemLoad(lua_State *S) {
+  size_t n; const uint8_t *v = storage::load(app->id, luaL_checkstring(S, 1), n);
+  if (!v || n < 1) lua_pushnil(S);
+  else if (v[0] == 'b') lua_pushboolean(S, n > 1 && v[1]);
+  else if (v[0] == 'n' && n == 9) { double d; memcpy(&d, v + 1, 8); lua_pushnumber(S, d); }
+  else lua_pushlstring(S, (const char *)v + 1, n - 1);
+  return 1;
+}
+// system.notice(text, seconds) shows a short message above the app's building, from then on. system.notice() takes it back
+static int systemNotice(lua_State *S) {
+  char value[60]; double at = (double)hw::clock();
+  if (lua_isnoneornil(S, 1) || !at) { storage::save(app->id, "!notice", nullptr, 0); return 0; }
+  size_t n; const char *s = luaL_checklstring(S, 1, &n); at += luaL_optnumber(S, 2, 0);
+  if (n > 40) n = 40;
+  memcpy(value, &at, 8); memcpy(value + 8, s, n);
+  storage::save(app->id, "!notice", value, 8 + n);
+  return 0;
+}
 static void pushColor(lua_State *S, gfx::Color c) { types::pushColor3(S, { (c >> 11) / 31.0f, (c >> 5 & 63) / 63.0f, (c & 31) / 31.0f }); }
 static int listApps(lua_State *S, bool games) {
   lua_newtable(S);
@@ -87,6 +121,8 @@ static int listApps(lua_State *S, bool games) {
     lua_pushstring(S, a->id); lua_setfield(S, -2, "id");
     lua_pushstring(S, a->name); lua_setfield(S, -2, "name");
     pushColor(S, a->color); lua_setfield(S, -2, "color");
+    size_t n; double at, now = (double)hw::clock();
+    if (const uint8_t *v = storage::load(a->id, "!notice", n)) { memcpy(&at, v, 8); if (now && now >= at) { lua_pushlstring(S, (const char *)v + 8, n - 8); lua_setfield(S, -2, "notice"); } }
     lua_rawseti(S, -2, k++);
   }
   return 1;
@@ -101,7 +137,7 @@ static int systemInfo(lua_State *S) {
   set("appMemory", vm.memoryUsed()); set("appMemoryLimit", MEMORY_LIMIT);
   set("slowMemory", hw::slowUsed()); set("slowMemoryTotal", hw::slowTotal());
   set("fastMemoryFree", hw::fastFree());
-  set("programSize", hw::programSize()); set("programSpace", 1792 * 1024);
+  set("programSize", hw::programSize()); set("programSpace", hw::PROGRAM_SPACE);
   return 1;
 }
 static int print(lua_State *S) {
@@ -117,7 +153,7 @@ static int print(lua_State *S) {
 static const luaL_Reg SCREEN[] = { { "clear", screenClear }, { "alpha", screenAlpha }, { "rect", screenRect }, { "circle", screenCircle }, { "line", screenLine },
   { "text", screenText }, { "textSize", screenTextSize }, { "icon", screenIcon }, { nullptr, nullptr } };
 static const luaL_Reg SYSTEM[] = { { "open", systemOpen }, { "home", systemHome }, { "clock", systemClock }, { "apps", systemApps }, { "games", systemGames },
-  { "info", systemInfo }, { nullptr, nullptr } };
+  { "info", systemInfo }, { "save", systemSave }, { "load", systemLoad }, { "notice", systemNotice }, { nullptr, nullptr } };
 
 // ---- Calling the app ----
 struct Call {
@@ -202,6 +238,7 @@ void close() {
   if (T && appRef != LUA_NOREF && !call({ Call::STOP })) shell::log("%s failed while stopping: %s", app->name, errorText);
   engine_api::close();
   stage_api::close();
+  pictures::forget();
   T = nullptr;
   vm.close();
 }

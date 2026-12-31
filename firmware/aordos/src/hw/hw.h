@@ -54,6 +54,7 @@ size_t slowTotal();
 size_t slowLargest();      // the largest piece that is still in one
 size_t fastFree();
 size_t programSize();
+const size_t PROGRAM_SPACE = 1536 * 1024;   // without Arduino's starter in front and the two blocks for storage behind
 // 192 KB of fast memory that belongs to the 3D renderer for good, so that a picture can never fail for lack of one
 // large free piece. What is in it only has to last for one picture, so everyone who draws in 3D shares it.
 // In plain mode, writing goes past the processor's cache, which would first fetch the old pixels, and the graphics unit
@@ -89,6 +90,13 @@ void alive();                           // call at least every 6 seconds, or the
 void setActivity(const char *what);     // what to blame if it crashes now
 const char *lastCrash();                // why the GIGA restarted, or nullptr after a normal start
 bool safeMode();                        // true after 3 crashes in a row right after starting
+
+// Two blocks at the end of the program memory that keep their content without power. See core/storage.
+// Written in steps of 32 bytes, and every place only once until its block is erased. Erasing takes 1 to 2 seconds.
+const size_t STORE_SIZE = 128 * 1024;
+bool storeRead(int block, size_t at, void *to, size_t size);      // false when it was damaged by a power cut
+bool storeWrite(int block, size_t at, const void *from, size_t size);
+bool storeErase(int block);
 
 // Finds out where the time goes: 10,000 times a second, notes which instruction the processor is at. counts[i] is for
 // the 32 bytes of program from 0x08040000 + i * 32 on.

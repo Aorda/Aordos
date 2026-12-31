@@ -60,7 +60,8 @@ The home screen and the icons use the same scenes and the same renderer, but ano
 - **Two steps:** first all faces are worked out once and noted down in the order they must be drawn, from far to near. Then each strip draws the ones that touch it. Doing both at once was slow, because the slow memory is busy with copying by then.
 - **Soft edges:** a pixel at the outline of a part is mixed with what is behind it, by how much it is covered. Edges between two faces of the same part stay hard, or the background would shine through. Two faces that share an edge must calculate it with exactly the same numbers, or single pixels stay empty.
 - **Quick pictures** (`drawSharp(scene, true)`): only every second column, doubled. 15 ms instead of 19 for the home screen, so it runs at 50.9 pictures a second while it moves and is sharp when it rests.
-- A custom mesh (`Body::mesh`) counts as scenery and is drawn first.
+- A custom mesh (`Body::mesh`) counts as scenery and is drawn first. A photo (`Body::photo`) is a flat picture in the scene, always in its own colours.
+- **Backdrop** (`drawBackdrop`): what never moves is drawn once into the slow memory, and later pictures begin with it instead of the sky. Reading it back is slow (12 ms), because the finished picture is written to the same memory at the same time. So quick pictures use a copy of half the size in the second fast bank. For Feed Okan: 15 ms while dragging, 32 at rest.
 - Speed was found with `aordos.ps1 profile 3`, which shows where the processor spends its time. **Measure before making anything faster:** several good ideas made no difference at all.
 
 ## Memory

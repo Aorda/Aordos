@@ -68,6 +68,8 @@ Positions start at the top left. Edges are smooth, and positions may have decima
 | `system.open(appId, argument?)`, `system.home()` | switches apps; the text in `argument` is given to `app.start` |
 | `system.apps()`, `system.games()` | list of apps, or of 3D games, with `id`, `name`, `color` |
 | `system.info()` | memory, storage and speed |
+| `system.save(name, value)`, `system.load(name)` | remembers a text (up to 999 characters), a number or `true`/`false` when the power is off. Every app has its own names. Saving `nil` forgets it. Save when something happens, not for every picture: each save wears the memory a little |
+| `system.notice(text, seconds?)` | shows a short message above the app's building on the home screen, from then on, for example "I'm hungry" in 5 hours. Up to 40 characters, one per app. `system.notice()` takes it back. It needs the clock |
 | `print(...)` | shows up on the PC with `aordos.ps1 log` |
 
 The normal Luau libraries work: `math`, `string`, `table`, `coroutine`, `buffer`, `vector`, `os.date` and so on.
@@ -96,6 +98,7 @@ Every app has a small 3D model made of parts, as in Roblox. It is the building o
 ```
 - Shapes: `Block`, `Ball`, `Cylinder`, `Wedge`, `CornerWedge`. Positions are the middle of the part, in studs. The ground is at y = 0 and the front looks towards +z.
 - `turn` is in degrees: around y first, then x, then z. It must be there when `glow` or a number from 0 to 1 follows.
+- `--@photo okan-head 0,5.65,0.3 3` adds a picture: its name, the position of its middle, its height, and if needed how it is turned.
 - About 7 studs wide and 7 high looks right. At most 60 parts; 10 to 20 are enough. Let parts reach a little into each other, or a thin line can show between them.
 
 ## 3D in an app
@@ -106,17 +109,23 @@ The `stage` library draws 3D at full size with smooth edges. The home screen is 
 | `stage.group(parent?)` | a new group. Moving a group moves everything in it, also the groups inside it |
 | `stage.part(group, shape, position, size, color, turn?, solid?, glows?)` | adds a part and returns its number. Positions and sizes are `vector.create(x, y, z)` |
 | `stage.model(appId, parent?)` | a new group with the model of an app |
+| `stage.photo(group, name, position, height, turn?)` | puts a picture into the scene; other things can stand in front of it. Returns the part and the width. When it stands upright and one of its pixels is about one on the screen, it is shown perfectly sharp |
 | `stage.mesh(group, corners, faces, colors)` | your own shape: a list of vectors, a list of faces with 3 to 8 corner numbers each, and a colour for every face. Corners go anticlockwise seen from outside. Up to 700 corners. It is drawn before everything else, so use it for scenery |
 | `stage.move(group, position, turn?, size?)` | |
 | `stage.show(group, on)` | |
 | `stage.paint(part, color, solid?, glows?)` | |
 | `stage.sky(above, atTheHorizon)`, `stage.light(towardsTheSun, colorInTheShade, colorOfTheSun)` | |
 | `stage.camera(eye, target, angle?)` | |
+| `stage.backdrop(group)` | draws this group once and uses the finished picture from then on, so a room full of details costs almost nothing. Everything else must be in front of it. Call it again when something in it has changed, or after `stage.gray`. In quick pictures it is a little softer |
+| `stage.gray(amount)` | 0 = in colour, 1 = the whole scene in black and white |
 | `stage.draw(quick?)` | draws it all over the whole screen. Everything else comes after it. With `true` it draws only every second column and doubles it, in little more than half the time: use that while things move fast |
 | `stage.find(group, position?)` | where a point of a group is on the screen: x, y and the distance |
+
+## Pictures
+Pictures are ordinary JPEG files ("baseline", not "progressive"), read by the GIGA itself. Put `name.jpg` into `firmware/aordos/pictures`. If some of it should be see-through, add `name-mask.jpg` of the same size: white is solid, black is see-through. `tools/make-picture.ps1` cuts, shrinks and saves both from a PNG or WebP with transparency. Pictures use storage, so keep them small: Okan at 233x330 takes 16 KB. Once the SD card reader is wired, they will live there.
 
 ## Limits
 - 2 MB of memory per app.
 - One call into the app may take 2 seconds, then Aordos stops it.
-- A mistake shows the error screen with the line number. `aordos.ps1 test` checks this with 18 apps that misbehave on purpose. If an app still manages to crash the GIGA, Aordos restarts and names the app.
+- A mistake shows the error screen with the line number. `aordos.ps1 test` checks this with 19 apps, most of which misbehave on purpose. If an app still manages to crash the GIGA, Aordos restarts and names the app.
 - Very long scripts are refused when compiling them takes more than 3 MB. 3,300 lines worked, 5,200 lines with a function each did not.

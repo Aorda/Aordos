@@ -12,6 +12,7 @@
 #include "events.h"
 #include "host.h"
 #include "shell.h"
+#include "storage.h"
 
 namespace dev {
 
@@ -158,6 +159,8 @@ static void run(char *line) {
     if (profiled || !(profiled = (uint16_t *)hw::slowAlloc(hw::PROFILE_SIZE * 2))) { say("ERR"); return; }
     memset(profiled, 0, hw::PROFILE_SIZE * 2); profileEnd = hw::millis() + x * 1000; hw::profile(profiled);
   }
+  else if (!strcmp(line, "store")) say("%s", storage::state());
+  else if (!strcmp(line, "store clear")) say(storage::clear() ? "OK" : "ERR");
   else if (!strcmp(line, "memtest")) testMemory();
   else if (!strcmp(line, "state")) say("%s %s", shell::appId(), shell::hasFailed() ? "failed" : "running");
   else if (!strcmp(line, "crash")) { say("OK"); hw::sleep(50); ((void (*)())0xDEAD0001)(); }   // to test the restart after a crash

@@ -12,6 +12,7 @@ struct Rgb { uint8_t r, g, b; };
 
 struct Mover;          // see physics.h
 struct Mesh;           // see shapes.h
+struct Photo;          // see photo.h
 
 struct Body {
   CF cf;               // where it is
@@ -24,6 +25,7 @@ struct Body {
   bool used, visible, solid, touchable, queryable, anchored;
   bool glows;          // drawn in its own colour, whatever the light
   const Mesh *mesh;    // its own faces instead of the ones of its shape, or nullptr
+  const Photo *photo;  // a flat picture on its front instead of a shape, or nullptr. Only in sharp pictures
   uint8_t material;    // kept for textures later
   uint16_t group;      // bodies of one character share a group and do not collide with each other; 0 = none
   void *owner;         // for the object layer; the scene never looks at it

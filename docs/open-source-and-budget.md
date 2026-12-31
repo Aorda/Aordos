@@ -27,7 +27,7 @@ Roblox has 111 public repositories, and Luau has its own organisation. **The eng
 - **cube (3D model generator):** research-only licence and needs a large graphics card.
 
 ## Is it too heavy?
-No, even with the compiler on board. The sketch has 1,792 KB of usable storage (1,835,008 bytes; the tables here count in thousands of bytes). Arduino's tool prints more, because it ignores part of the space used by the bootloader.
+No, even with the compiler on board. The sketch has 1,792 KB of usable storage (since 1 January 2027: 1,536 KB, the last 256 KB remember things without power) (1,835,008 bytes; the tables here count in thousands of bytes). Arduino's tool prints more, because it ignores part of the space used by the bootloader.
 
 | Build | Storage | Share |
 |---|---|---|

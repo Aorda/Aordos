@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <string.h>
 #include "../../hw/hw.h"
+#include "../scene/photo.h"
 #include "../scene/shapes.h"
 
 namespace engine {
@@ -31,7 +32,7 @@ static const int MAX_REFS = 4900; static const uint16_t LAST = 0xFFFF;
 struct Tight { V3 points[MAX_CORNERS]; Ref refs[MAX_REFS]; uint16_t depth[hw::STRIP * hw::H]; };
 static_assert(sizeof(Tight) <= hw::TIGHT_SIZE, "does not fit into the tight memory");
 static Tight &tight = *(Tight *)hw::tight();
-static uint32_t *const notes = (uint32_t *)hw::spareBank(); static const size_t noteRoom = hw::SPARE_SIZE / 4; static size_t noteSize = 0;   // in steps of 4 bytes
+static uint32_t *const notes = (uint32_t *)hw::spareBank(); static size_t noteRoom = hw::SPARE_SIZE / 4, noteSize = 0;   // in steps of 4 bytes
 static uint16_t *const strips = (uint16_t *)hw::pictureMemory(); static int sharpUsers = 0;   // two of them
 static int refCount = 0; static uint16_t firstRef[hw::STRIPS], lastRef[hw::STRIPS];
 Stats stats;
@@ -93,9 +94,23 @@ static const uint32_t ALL_EDGES = 0xFFFF;
 static bool smooth = false;      // soft edges, for sharp pictures. Needs everything to be drawn from far to near
 static int solid = 32;           // how solid the part is, 0 to 32
 static bool scenery = false;     // it is drawn before all others
+static inline void fetchSoon(const void *p) {   // tells the cache what will be needed next
+#ifdef __GNUC__
+  __builtin_prefetch(p);
+#endif
+}
 static void copyLine(uint16_t *to, const uint16_t *from, int n) {
   if (n & 3) { for (int i = 0; i < n; i++) to[i] = from[i]; return; }   // only small pictures; 8 bytes at once need an even place
   uint64_t *a = (uint64_t *)to; const uint64_t *b = (const uint64_t *)from; for (int i = n / 4; i > 0; i--) *a++ = *b++;
+}
+// From the slow memory, where it helps to ask for the next pixels before they are needed
+static void copyFar(uint16_t *to, const uint16_t *from, int n) {
+  uint32_t *a = (uint32_t *)to; const uint32_t *b = (const uint32_t *)from;
+  for (int i = n / 16; i > 0; i--, a += 8, b += 8) {
+    fetchSoon(b + 24);
+    uint32_t c = b[0], d = b[1], e = b[2], f = b[3]; a[0] = c; a[1] = d; a[2] = e; a[3] = f;
+    c = b[4]; d = b[5]; e = b[6]; f = b[7]; a[4] = c; a[5] = d; a[6] = e; a[7] = f;
+  }
 }
 static void zero(uint16_t *p, int n) { uint64_t *a = (uint64_t *)p; for (int i = (n + 3) / 4; i > 0; i--) *a++ = 0; }
 
@@ -267,6 +282,7 @@ static void fillSoft(const Corner *p, int n, uint16_t color, uint32_t soft, bool
   stats.pixels += pixels;
 }
 
+static bool quickly = false;     // only every second column
 static float focus, focusX;   // how many pixels one stud is at distance 1. focusX: from left to right, half as many in quick pictures
 static inline Corner toScreen(V3 v) { float near = 1 / v.z; return { LINE * 0.5f + v.y * focus * near, across3 * 0.5f + v.x * focusX * near, near * front }; }
 static void note(const Corner *p, int n, uint16_t color, uint32_t soft) {
@@ -285,8 +301,83 @@ static void note(const Corner *p, int n, uint16_t color, uint32_t soft) {
   }
   noteSize += size;
 }
+// A photo is noted with count 0 and these numbers behind it
+struct PhotoNote { Note head; const Photo *photo; float along, across, near, uAlong, uAcross, uNear, vAlong, vAcross, vNear; };   // where its bottom left corner is, and what changes with every pixel of it, to the right (u) and up (v)
+static int gray = 0;             // 0 to 32
+void setGray(float amount) { gray = (int)(clampf(amount, 0, 1) * 32 + 0.5f); }
+static inline uint16_t grayOf(int l) { return l << 11 | (l << 1 | l >> 4) << 5 | l; }   // l: 0 to 31
+static inline uint16_t toned(uint16_t c) { return blend(c, grayOf(((c >> 11) * 77 + (c >> 6 & 31) * 150 + (c & 31) * 29 + 128) >> 8), gray); }
+
+static void notePhoto(const Photo *p, V3 c, V3 x, V3 y) {
+  if (c.z < NEAR * 2) return;
+  Corner o = toScreen(c - x - y), r = toScreen(c + x - y), t = toScreen(c - x + y);
+  // Use a smaller version when it is far away, or it would flicker
+  float size = sqrtf((t.along - o.along) * (t.along - o.along) + (t.across - o.across) * (t.across - o.across));
+  while (p->smaller && p->smaller->smaller && size < p->h * 0.7f) p = p->smaller;
+  PhotoNote n = {};
+  n.photo = p; n.along = o.along; n.across = o.across; n.near = o.near;
+  n.uAlong = (r.along - o.along) / p->w; n.uAcross = (r.across - o.across) / p->w; n.vAlong = (t.along - o.along) / p->h; n.vAcross = (t.across - o.across) / p->h; n.uNear = (r.near - o.near) / p->w; n.vNear = (t.near - o.near) / p->h;
+  // Upright and nearly at its own size: exactly at its own size, on whole pixels, is sharper
+  if (fabsf(n.uAlong) < 0.002f && fabsf(n.vAcross) < 0.002f && fabsf(n.vAlong - 1) < 0.03f) { n.uAlong = n.vAcross = 0; n.along = roundf(n.along); n.vAlong = 1; n.uAcross = quickly ? 0.5f : 1; n.across = quickly ? roundf(n.across * 2) / 2 : roundf(n.across); }
+  float a0 = n.across + std::min(0.0f, n.uAcross * p->w) + std::min(0.0f, n.vAcross * p->h), a1 = n.across + std::max(0.0f, n.uAcross * p->w) + std::max(0.0f, n.vAcross * p->h);
+  if (a1 < 0 || a0 > across3) return;
+  int from = (int)clampf(floorf(a0 / LINES), 0, across3 / LINES - 1), to = (int)clampf(floorf(a1 / LINES), from, across3 / LINES - 1); size_t room = sizeof(PhotoNote) / 4;
+  if (noteSize + room > noteRoom || refCount + to - from >= MAX_REFS) { stats.missed++; return; }
+  n.head.solid = solid; memcpy(notes + noteSize, &n, sizeof n);
+  for (int k = from; k <= to; k++) {
+    tight.refs[refCount] = { (uint16_t)noteSize, LAST };
+    if (firstRef[k] == LAST) firstRef[k] = refCount; else tight.refs[lastRef[k]].next = refCount;
+    lastRef[k] = refCount++;
+  }
+  noteSize += room; stats.faces++;
+}
+static void drawPhoto(const PhotoNote &n) {
+  const Photo &p = *n.photo; const int solidness = n.head.solid;
+  float det = n.uAlong * n.vAcross - n.uAcross * n.vAlong;
+  if (fabsf(det) < 1e-6f) return;
+  const float du = n.vAcross / det, dv = -n.uAcross / det;   // how the place in the photo changes with every pixel along a line
+  for (int l = 0; l < LINES; l++) {
+    float dy = first3 + l + 0.5f - n.across, u0 = ((0.5f - n.along) * n.vAcross - dy * n.vAlong) / det, v0 = (dy * n.uAlong - (0.5f - n.along) * n.uAcross) / det, from = 0, to = LINE;
+    auto inside = [&](float s, float d, float size) {   // the part of the line where 0 <= s + d * x < size
+      if (fabsf(d) < 1e-6f) { if (s < 0 || s >= size) to = 0; return; }
+      float a = -s / d, b = (size - s) / d; from = std::max(from, std::min(a, b)); to = std::min(to, std::max(a, b));
+    };
+    inside(u0, du, p.w); inside(v0, dv, p.h);
+    int x = (int)ceilf(from), end = (int)ceilf(to);
+    if (x >= end) continue;
+    int32_t u = (int32_t)((u0 + du * x) * 65536), v = (int32_t)((v0 + dv * x) * 65536); const int32_t stepU = (int32_t)(du * 65536), stepV = (int32_t)(dv * 65536);
+    uint16_t *d = depth + l * LINE, *q = picture + l * LINE;
+    int32_t z = (int32_t)((n.near + n.uNear * (u0 + du * x) + n.vNear * (v0 + dv * x)) * 65535 * 256); const int32_t stepZ = (int32_t)((n.uNear * du + n.vNear * dv) * 65535 * 256);
+    if (!stepU && stepV == 65536 && !stepZ && p.solid && solidness == 32) {   // upright and at its own size: four pixels at a time, most are completely solid or empty
+      const uint16_t near = z >> 8; const uint32_t nears = near | near << 16; const size_t place = (size_t)(u >> 16) * p.h + (v >> 16);
+      const uint16_t *c = p.color + place; const uint8_t *s = p.solid + place;
+      for (; x + 4 <= end; x += 4, c += 4, s += 4) {
+        if (!(x & 12)) fetchSoon(c + 24);
+        uint32_t four; memcpy(&four, s, 4);
+        if (!four) continue;
+        uint32_t a, b; memcpy(&a, d + x, 4); memcpy(&b, d + x + 2, 4);
+        if (four == 0xFFFFFFFF && bothReach(nears, a) && bothReach(nears, b)) {
+          memcpy(d + x, &nears, 4); memcpy(d + x + 2, &nears, 4);
+          if (gray) for (int k = 0; k < 4; k++) q[x + k] = toned(c[k]); else { memcpy(&a, c, 4); memcpy(&b, c + 2, 4); memcpy(q + x, &a, 4); memcpy(q + x + 2, &b, 4); }
+          continue;
+        }
+        for (int k = 0; k < 4; k++) if (s[k] > 4 && near >= d[x + k]) { uint16_t o = gray ? toned(c[k]) : c[k]; q[x + k] = s[k] > 250 ? o : blend(q[x + k], o, (s[k] + 4) >> 3); if (s[k] > 127) d[x + k] = near; }
+      }
+      u = (int32_t)(u0 * 65536); v = (int32_t)((v0 + dv * x) * 65536);
+    }
+    for (; x < end; x++, u += stepU, v += stepV, z += stepZ) {
+      unsigned i = u >> 16, j = v >> 16; const uint16_t near = z >> 8;
+      if (i >= (unsigned)p.w || j >= (unsigned)p.h || near < d[x]) continue;
+      size_t place = i * p.h + j; int a = p.solid ? (p.solid[place] * solidness + 127) >> 8 : solidness;
+      if (a <= 0) continue;
+      uint16_t c = p.color[place]; if (gray) c = toned(c);
+      if (a >= 31) q[x] = c; else q[x] = blend(q[x], c, a);
+      if (a > 16) d[x] = near;
+    }
+  }
+}
 static void drawNotes(int k) {
-  for (uint16_t r = firstRef[k]; r != LAST; r = tight.refs[r].next) { hw::carryOn(); const Note &t = *(const Note *)(notes + tight.refs[r].note); solid = t.solid; fillSoft(t.corners, t.count, t.color, t.soft, t.scenery); }
+  for (uint16_t r = firstRef[k]; r != LAST; r = tight.refs[r].next) { hw::carryOn(); const Note &t = *(const Note *)(notes + tight.refs[r].note); if (!t.count) { drawPhoto(*(const PhotoNote *)&t); continue; } solid = t.solid; fillSoft(t.corners, t.count, t.color, t.soft, t.scenery); }
 }
 static inline void show(const Corner *p, int n, uint16_t color, uint32_t soft) { if (smooth) note(p, n, color, soft); else fill(p, n, color); stats.faces++; }
 
@@ -304,10 +395,11 @@ static void face(const V3 *v, int n, uint16_t color, uint32_t soft) {
 
 static V3 sun, ambient, bright;
 static inline uint16_t shade(Rgb c, float toSun, bool glows) {
-  if (glows) return (c.r >> 3) << 11 | (c.g >> 2) << 5 | c.b >> 3;
+  if (glows) { uint16_t o = (c.r >> 3) << 11 | (c.g >> 2) << 5 | c.b >> 3; return gray && smooth ? toned(o) : o; }
   float s = std::max(0.0f, toSun);
   int r = std::min(255.0f, c.r * (ambient.x + bright.x * s)), g = std::min(255.0f, c.g * (ambient.y + bright.y * s)), b = std::min(255.0f, c.b * (ambient.z + bright.z * s));
-  return (r >> 3) << 11 | (g >> 2) << 5 | b >> 3;
+  uint16_t o = (r >> 3) << 11 | (g >> 2) << 5 | b >> 3;
+  return gray && smooth ? toned(o) : o;
 }
 
 static void drawBox(const Body &b, V3 c, V3 x, V3 y, V3 z) {   // centre and half edges in camera space
@@ -366,6 +458,7 @@ static void clear(const Light &light, bool again = false) {   // again: with the
   if (!again) for (int k = 0; k < kinds; k++) for (int i = 0; i < LINE; i++) {
     float t = (float)i / LINE, e = smooth ? MIX[k][i & 3] : 0;   // from the bottom up
     float r = light.skyBottom.r + (light.skyTop.r - light.skyBottom.r) * t, g = light.skyBottom.g + (light.skyTop.g - light.skyBottom.g) * t, b = light.skyBottom.b + (light.skyTop.b - light.skyBottom.b) * t;
+    if (gray && smooth) { float m = r * 0.3f + g * 0.59f + b * 0.11f, w = gray / 32.0f; r += (m - r) * w; g += (m - g) * w; b += (m - b) * w; if (gray == 32) { line[k][i] = grayOf(std::min(31, (int)(m / 8 + e))); continue; } }
     line[k][i] = std::min(31, (int)(r / 8 + e)) << 11 | std::min(63, (int)(g / 4 + e)) << 5 | std::min(31, (int)(b / 8 + e));
   }
   for (int l = 0; l < LINES; l++) copyLine(picture + l * LINE, line[l & (kinds - 1)], LINE);
@@ -375,7 +468,6 @@ static void clear(const Light &light, bool again = false) {   // again: with the
 static float focusOf(const View &v, float height) { return height * 0.5f / tanf(v.fov * (float)M_PI / 360); }
 
 static V3 right, up, ahead;
-static bool quickly = false;     // only every second column
 static int count = 0;
 // Finds out what can be seen, and sorts it
 static void prepare(Scene &scene) {
@@ -417,7 +509,8 @@ static void drawItems(Scene &scene) {
     solid = 32 - (b.transparency * 32 + 127) / 255; scenery = b.mesh && solid == 32;
     auto see = [&](V3 v) { return V3{ dot(v, right), dot(v, up), dot(v, ahead) }; };
     V3 c = see(d), x = see(b.drawn.right()) * b.half.x, y = see(b.drawn.up()) * b.half.y, z = see(b.drawn.back()) * b.half.z;
-    if (b.shape == BOX && !b.mesh) drawBox(b, c, x, y, z); else drawMesh(b, c, x, y, z);
+    if (b.photo) { if (smooth) notePhoto(b.photo, c, x, y); }
+    else if (b.shape == BOX && !b.mesh) drawBox(b, c, x, y, z); else drawMesh(b, c, x, y, z);
   }
 }
 
@@ -441,6 +534,11 @@ static void prepareNotes(Scene &scene) {
 }
 
 static Scene *toDraw = nullptr;
+static const uint16_t *backdrop = nullptr; static uint16_t *backdropOut = nullptr;   // the one in use; and where to draw a new one
+// Quick pictures use a copy with half as many pixels each way. It lies behind the notes, in the same memory bank, because
+// the slow memory cannot deliver the large one fast enough while the finished strips are written to it.
+static const size_t HALF_AT = 64000; static uint16_t *const halfBackdrop = (uint16_t *)hw::spareBank() + HALF_AT / 2;
+void useBackdrop(const uint16_t *pixels) { backdrop = pixels; noteRoom = (pixels ? HALF_AT : hw::SPARE_SIZE) / 4; }
 void drawSharp(Scene &scene, bool quick) { toDraw = &scene; quickly = quick; hw::runTight([] {
   Scene &scene = *toDraw;
   uint32_t t0 = hw::micros();
@@ -451,20 +549,40 @@ void drawSharp(Scene &scene, bool quick) { toDraw = &scene; quickly = quick; hw:
   for (int k = 0; k < strips3; k++) {
     picture = strips + (k & 1) * hw::STRIP * hw::H; first3 = k * hw::STRIP;
     uint32_t a = hw::micros();
-    clear(scene.light, k > 0);
+    if (backdrop && !backdropOut) {   // a finished picture instead of the sky
+      if (quickly) {
+        const uint16_t *from = halfBackdrop + first3 * (LINE / 2); uint32_t *to = (uint32_t *)picture;
+        for (int i = LINES * LINE / 2; i > 0; i--) { uint32_t c = *from++; *to++ = c | c << 16; }
+      } else for (int l = 0; l < LINES; l++) copyFar(picture + l * LINE, backdrop + (first3 + l) * LINE, LINE);
+      zero(depth, LINE * LINES);
+    } else clear(scene.light, k > 0);
     uint32_t b = hw::micros();
     drawNotes(k);
     uint32_t c = hw::micros();
-    if (quickly) hw::sendWideStrip(k, picture); else hw::sendStrip(k, picture);   // waits for the one before
+    if (backdropOut) copyLine(backdropOut + first3 * LINE, picture, LINE * LINES);
+    else if (quickly) hw::sendWideStrip(k, picture); else hw::sendStrip(k, picture);   // waits for the one before
     stats.clearUs += b - a; stats.copyUs += hw::micros() - c;
   }
   uint32_t c = hw::micros();
-  hw::finishStrips();
+  if (!backdropOut) hw::finishStrips();
   waited = hw::waited() - waited;
   stats.copyUs += hw::micros() - c - waited;
   stats.sortUs = t1 - t0; stats.drawUs = hw::micros() - t1 - waited;
   quickly = false;
 }); }
+
+void drawBackdrop(Scene &scene, uint16_t *out) {
+  noteRoom = hw::SPARE_SIZE / 4;
+  backdropOut = out; drawSharp(scene); backdropOut = nullptr;
+  uint16_t *to = halfBackdrop;
+  for (int x = 0; x < hw::W; x += 2) {
+    const uint16_t *a = out + x * hw::H, *b = a + hw::H;
+    for (int y = 0; y < hw::H; y += 2, a += 2, b += 2) {   // the average of four pixels
+      uint32_t s = 0, g = 0; for (uint16_t c : { a[0], a[1], b[0], b[1] }) { s += (uint32_t)(c >> 11) << 16 | (c & 31); g += c >> 5 & 63; }
+      *to++ = (s >> 18) << 11 | (g >> 2) << 5 | (s & 0xFFFF) >> 2;
+    }
+  }
+}
 
 void drawSmall(Scene &scene, uint16_t *out, int size) {
   prepareShapes();

@@ -469,9 +469,33 @@ local function drawPlanet()
 	stage.draw(app.dragging == "planet" or math.abs(speed) > 0.03 or arriving > 0 or leaving ~= nil or page ~= (if pageOpen then 1 else 0))
 end
 
+-- Messages of apps, such as "I'm hungry", float above their buildings
+local noticesAt = -1
+local function readNotices()
+	if time < noticesAt then return end
+	noticesAt = time + 5
+	for i, info in system.apps() do
+		if apps[i] and apps[i].id == info.id then apps[i].notice = info.notice end
+	end
+end
+local function drawNotice(b, solid)
+	local x, y = stage.find(b.group, vec(0, 7.8, 0))
+	if not x then return end
+	local wide = #b.info.notice * 12 + 26
+	x, y = math.clamp(x, wide / 2 + 8, 712 - wide / 2), math.max(y, 56) + math.sin(time * 3) * 3
+	screen.alpha(0.95 * solid)
+	screen.rect(x - wide / 2, y - 40, wide, 34, PAPER, 15)
+	screen.circle(x, y - 3, 4.5, PAPER)
+	screen.circle(x, y + 7, 2.5, PAPER)
+	screen.alpha(solid)
+	screen.text(b.info.notice, x, y - 37, INK, "small", "center")
+	screen.alpha(1)
+end
+
 local function drawNames(solid)
 	for _, b in buildings do
 		if b.shown then
+			if b.info.notice then drawNotice(b, solid * math.clamp(1.9 - math.abs(b.away) * 1.2, 0, 1)) end
 			local x, y = stage.find(b.group, vec(0, -0.4, 4.9))
 			local middle = math.clamp(1.6 - math.abs(b.away) * 2.4, 0, 1)
 			if x then
@@ -494,6 +518,7 @@ local function drawPage(solid)
 			end
 			screen.alpha(see)
 			screen.icon(info.id, x, y + low, TILE)
+			if info.notice then screen.circle(x + TILE - 6, y + low + 6, 11, Color3.fromHex("#FF5A4D")) end
 			screen.alpha(1)
 			local name = if #info.name > 12 then string.sub(info.name, 1, 11) .. "…" else info.name
 			text(name, x + TILE / 2, y + low + TILE + 6, "small", "center", see)
@@ -526,6 +551,7 @@ end
 
 local shownHour = nil
 function app.draw()
+	readNotices()
 	local now = system.clock()
 	local hour = if now then now / 3600 % 24 else 14
 	if hour ~= shownHour then

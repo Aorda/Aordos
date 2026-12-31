@@ -18,6 +18,11 @@ void beginSharp();            // before the first drawSharp()
 void endSharp();              // once for every beginSharp()
 // quick: only every second column, doubled, in little more than half the time. For fast movement, where nobody sees it.
 void drawSharp(Scene &scene, bool quick = false);
+// Draws the scene into memory instead, as 800x480 pixels in the screen's order. Later pictures can begin with it instead
+// of the sky, so everything in it costs almost nothing. It must lie behind all that is drawn afterwards.
+void drawBackdrop(Scene &scene, uint16_t *out);
+void useBackdrop(const uint16_t *pixels);   // nullptr: the sky again
+void setGray(float amount);   // for sharp pictures: 0 = in colour, 1 = black and white
 // The same into a square picture of its own, without beginSharp(), in the screen's order: pixel (x, y) is out[x * size + size - 1 - y]
 const int LARGEST = 200;
 void drawSmall(Scene &scene, uint16_t *out, int size);

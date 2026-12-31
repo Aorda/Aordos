@@ -10,6 +10,7 @@
 #include "events.h"
 #include "gfx.h"
 #include "host.h"
+#include "storage.h"
 #include "icons.h"
 
 namespace shell {
@@ -225,6 +226,7 @@ void runSafely() {
 void run() {
   if (!hw::touchWorks()) log("The touch chip does not answer");
   if (hw::secondCoreStarts()) log("Warning: the second processor runs by itself. Use the command 'm4 off' once");
+  storage::begin();
   apps::begin();
   host::begin();
   home();

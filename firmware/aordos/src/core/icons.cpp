@@ -2,6 +2,7 @@
 #include <math.h>
 #include "../engine/render/render.h"
 #include "../hw/hw.h"
+#include "pictures.h"
 
 namespace icons {
 using namespace engine;
@@ -17,11 +18,13 @@ static void paint(const App &app, uint16_t *out, int size) {
   V3 right = look.right(), up = look.up(), low = { 1e9f, 1e9f, 1e9f }, high = { -1e9f, -1e9f, -1e9f }; float x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f;
   const float D = (float)M_PI / 180;
   for (int i = 0; i < app.partCount; i++) {
-    const ModelPart &p = app.parts[i]; int id = scene.add();
+    ModelPart p = app.parts[i]; const Photo *photo = nullptr;
+    if (p.photo[0]) { if (!(photo = pictures::get(p.photo))) continue; p.size = { p.size.y * photo->w / photo->h, p.size.y, 0.01f }; }
+    int id = scene.add();
     if (id < 0) break;
     CF c = angles(0, 0, p.turn.z * D) * angles(p.turn.x * D, 0, 0) * angles(0, p.turn.y * D, 0); c.p = p.position;
     scene.place(id, c); scene.resize(id, p.size);
-    Body &b = scene[id]; b.shape = p.shape; b.color = p.color; b.glows = p.glows; b.transparency = (uint8_t)(255 - clampf(p.solid, 0, 1) * 255);
+    Body &b = scene[id]; b.shape = p.shape; b.photo = photo; b.color = p.color; b.glows = p.glows; b.transparency = (uint8_t)(255 - clampf(p.solid, 0, 1) * 255);
     for (int k = 0; k < 8; k++) {   // how much room the model needs
       V3 h = p.size * 0.5f, q = toWorld(c, { k & 1 ? h.x : -h.x, k & 2 ? h.y : -h.y, k & 4 ? h.z : -h.z }); float x = dot(q, right), y = dot(q, up);
       x0 = fminf(x0, x); x1 = fmaxf(x1, x); y0 = fminf(y0, y); y1 = fmaxf(y1, y);

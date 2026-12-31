@@ -305,6 +305,44 @@ size_t mainStackPeak() {
   return MAIN_STACK - i;
 }
 
+// ---- Storage that needs no power ----
+static uint32_t storeAt(int block) { return 0x081C0000 + block * STORE_SIZE; }   // the last two sectors of the chip
+bool storeRead(int block, size_t at, void *to, size_t size) {
+  // If the power failed in the middle of writing, the chip notices that the data is wrong, and reading it would crash.
+  // So such faults are switched off while reading, and asked for afterwards.
+  uint32_t before = __get_FAULTMASK(), errors = FLASH_FLAG_DBECCERR_BANK2;
+  __set_FAULTMASK(1); SCB->CCR |= SCB_CCR_BFHFNMIGN_Msk; __DSB(); __ISB();
+  __HAL_FLASH_CLEAR_FLAG_BANK2(errors);
+  memcpy(to, (const void *)(storeAt(block) + at), size); __DSB();
+  bool damaged = __HAL_FLASH_GET_FLAG_BANK2(errors);
+  __HAL_FLASH_CLEAR_FLAG_BANK2(errors); SCB->CFSR = SCB->CFSR;
+  SCB->CCR &= ~SCB_CCR_BFHFNMIGN_Msk; __DSB(); __ISB(); __set_FAULTMASK(before);
+  return !damaged;
+}
+bool storeWrite(int block, size_t at, const void *from, size_t size) {
+  if (at % 32 || at + size > STORE_SIZE || HAL_FLASH_Unlock() != HAL_OK) return false;
+  mbed_mpu_manager_lock_rom_write();   // Mbed protects the program memory; this lifts it until the unlock below
+  bool ok = true;
+  for (size_t i = 0; i < size && ok; i += 32) {
+    alignas(4) uint8_t word[32]; memset(word, 0, sizeof word); memcpy(word, (const uint8_t *)from + i, min(size - i, (size_t)32));
+    ok = HAL_FLASH_Program(FLASH_TYPEPROGRAM_FLASHWORD, storeAt(block) + at + i, (uint32_t)word) == HAL_OK;
+  }
+  mbed_mpu_manager_unlock_rom_write();
+  HAL_FLASH_Lock();
+  SCB_CleanInvalidateDCache();   // the cache may still hold what was there before
+  return ok && !memcmp((const void *)(storeAt(block) + at), from, size);
+}
+bool storeErase(int block) {
+  if (HAL_FLASH_Unlock() != HAL_OK) return false;
+  FLASH_EraseInitTypeDef e = {}; uint32_t bad = 0;
+  e.TypeErase = FLASH_TYPEERASE_SECTORS; e.Banks = FLASH_BANK_2; e.Sector = 6 + block; e.NbSectors = 1; e.VoltageRange = FLASH_VOLTAGE_RANGE_3;
+  alive();
+  bool ok = HAL_FLASHEx_Erase(&e, &bad) == HAL_OK;
+  HAL_FLASH_Lock(); alive();
+  SCB_CleanInvalidateDCache();
+  return ok;
+}
+
 // ---- Profile ----
 static uint16_t *profileCounts = nullptr;
 static mbed::Ticker profileTicker;

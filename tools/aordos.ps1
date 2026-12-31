@@ -31,6 +31,11 @@ function Invoke-Build {
   [void]$s.Append("static const struct { const char *id, *source; size_t size; } BUILT_IN[] = {`n")
   foreach ($f in $names) { $v = 'APP_' + ($f.BaseName -replace '-', '_'); [void]$s.Append("  { `"$($f.BaseName)`", $v, sizeof $v - 1 },`n") }
   [void]$s.Append("};`n"); [IO.File]::WriteAllText("$sketch\src\core\apps_data.h", $s.ToString(), (New-Object Text.UTF8Encoding $false))
+  $s = New-Object Text.StringBuilder; [void]$s.Append("// Made by tools/aordos.ps1 from firmware/aordos/pictures. Do not edit.`n")
+  $files = @(Get-ChildItem "$sketch\pictures\*.jpg" | Sort-Object Name)
+  foreach ($f in $files) { [void]$s.Append("static const uint8_t PICTURE_$($f.BaseName -replace '-', '_')[] = { $(([IO.File]::ReadAllBytes($f.FullName)) -join ',') };`n") }
+  [void]$s.Append("static const struct PictureFile { const char *name; const uint8_t *data; size_t size; } BUILT_IN[] = {`n"); foreach ($f in $files) { $v = 'PICTURE_' + ($f.BaseName -replace '-', '_'); [void]$s.Append("  { `"$($f.BaseName)`", $v, sizeof $v },`n") }
+  $new = $s.Append("};`n").ToString(); $h = "$sketch\src\core\pictures_data.h"; if (-not (Test-Path $h) -or [IO.File]::ReadAllText($h) -ne $new) { [IO.File]::WriteAllText($h, $new, (New-Object Text.UTF8Encoding $false)) }
   New-Item -ItemType Directory -Force $build | Out-Null
   $ErrorActionPreference = 'Continue'
   $log = & $cli compile --no-color --warnings default --fqbn $fqbn --libraries "$root\libraries" --build-path $build $sketch 2>&1 | ForEach-Object { "$_" }
@@ -40,7 +45,7 @@ function Invoke-Build {
   $size = 0; $ram = 0
   if (($log -join "`n") -match '(\d+) byte[^\d]+\((\d+)%\)[\s\S]*?(\d+) byte[^\d]+\((\d+)%\)') { $size = [int]$Matches[1]; $ram = [int]$Matches[3] }
   $luau = 0; foreach ($m in [regex]::Matches([IO.File]::ReadAllText("$build\aordos.ino.map"), '0x0*(80[4-9a-f][0-9a-f]{4}|81[0-9a-f]{5})\s+0x([0-9a-f]+)\s+\S*libluau(compiler)?\.a')) { $luau += [Convert]::ToInt32($m.Groups[2].Value, 16) }
-  'Storage {0:N0} bytes = {1:N0} KB of 1,792 KB usable (limit {2} KB). Luau and its compiler: {3:N0} KB (limit {4} KB)' -f $size, ($size / 1KB), ($LIMIT_ALL / 1KB), ($luau / 1KB), ($LIMIT_LUAU / 1KB)
+  'Storage {0:N0} bytes = {1:N0} KB of 1,536 KB usable (limit {2} KB). Luau and its compiler: {3:N0} KB (limit {4} KB)' -f $size, ($size / 1KB), ($LIMIT_ALL / 1KB), ($luau / 1KB), ($LIMIT_LUAU / 1KB)
   'Fast memory in use from the start: {0:N0} bytes = {1:N0} KB of 511 KB' -f $ram, ($ram / 1KB)
   if (-not $size -or -not $luau) { throw 'Could not read the sizes.' }
   if ($size -gt $LIMIT_ALL -or $luau -gt $LIMIT_LUAU) { throw 'Aordos is over its storage limit.' }
@@ -145,7 +150,7 @@ function Invoke-Test([string]$which) {
     $all += @(Get-Log)
     if ($all -match 'left \d+ bytes behind') { $bad++; '      lost memory' }
   }
-  foreach ($app in $(if ($which -in '', 'cycles') { 'pong', 'system', 'worlds sky-steps' })) { [void](Get-Log); Send-Line "cycle $app 50"; $done = $null; for ($i = 0; $i -lt 120 -and -not $done; $i++) { Start-Sleep -Milliseconds 250; $done = Get-Log | Where-Object { $_ -match 'done|stopped|behind' } }
+  foreach ($app in $(if ($which -in '', 'cycles') { 'pong', 'system', 'feed-okan', 'worlds sky-steps' })) { [void](Get-Log); Send-Line "cycle $app 50"; $done = $null; for ($i = 0; $i -lt 120 -and -not $done; $i++) { Start-Sleep -Milliseconds 250; $done = Get-Log | Where-Object { $_ -match 'done|stopped|behind' } }
     # The home screen itself may use a few bytes more or less, but losing only 16 bytes per round would already be 800
     $ok = "$done" -match 'slow memory ([+-]\d+) bytes' -and [Math]::Abs([int]$Matches[1]) -lt 400; if (-not $ok) { $bad++ }; '{0}  {1}' -f $(if ($ok) { 'ok  ' } else { 'FAIL' }), "$done" }
   $m = Get-Answer 'memtest'; if ($m -notmatch ' 0 mistakes, everything back') { $bad++; 'FAIL' }; $m

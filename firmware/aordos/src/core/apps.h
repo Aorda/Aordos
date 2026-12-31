@@ -5,7 +5,7 @@
 #include "../engine/scene/scene.h"
 #include "gfx.h"
 
-struct ModelPart { engine::Shape shape; bool glows; float solid; engine::V3 position, size, turn; engine::Rgb color; };
+struct ModelPart { engine::Shape shape; bool glows; float solid; engine::V3 position, size, turn; engine::Rgb color; char photo[16]; };   // photo: the name of a picture that is shown instead of a shape. Then only size.y counts
 struct Icon { uint16_t size; uint16_t *pixels; };
 
 struct App {
