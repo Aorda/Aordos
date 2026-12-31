@@ -103,6 +103,38 @@ void rect(float x, float y, float w, float h, Color c, float r) {
   }
 }
 
+void around(float x, float y, float r, Color c) {
+  uint16_t *fb = target();
+  x = (x + ax) * scale; y = (y + ay) * scale; r *= scale;
+  for (int ix = cx0; ix < cx1; ix++) {
+    float dx = ix + 0.5f - x, inside = r * r - dx * dx;
+    if (r <= 0 || inside <= 0) { solid(fb, ix, cy0, cy1, c); continue; }
+    float h = sqrtf(inside);   // the edge moves fast, so softening it up and down is enough
+    column(fb, ix, cy0, y - h, c, 1); column(fb, ix, y + h, cy1, c, 1);
+  }
+}
+
+void picture(const uint16_t *pixels, int size, float fx, float fy, float r, float solidness) {
+  if (scale != 1) return;
+  uint16_t *fb = hw::frame();
+  int x = (int)lroundf(fx + ax), y = (int)lroundf(fy + ay), most = (int)(clamp01(solidness) * strength + 0.5f);
+  if (most <= 0 || x >= cx1 || x + size <= cx0 || y >= cy1 || y + size <= cy0) return;
+  for (int i = imax(0, cx0 - x), e = imin(size, cx1 - x); i < e; i++) {
+    float dx = fmaxf(r - i - 0.5f, i + 0.5f - (size - r));
+    const uint16_t *from = pixels + i * size;
+    for (int row = imax(0, cy0 - y), last = imin(size, cy1 - y); row < last; row++) {
+      int a = most;
+      if (dx > 0) {
+        float dy = fmaxf(r - row - 0.5f, row + 0.5f - (size - r));
+        if (dy > 0) a = (int)(clamp01(r + 0.5f - sqrtf(dx * dx + dy * dy)) * most + 0.5f);
+      }
+      if (a <= 0) continue;
+      uint16_t c = from[size - 1 - row], *p = at(fb, x + i, y + row);
+      *p = a >= 32 ? c : mix(*p, c, a);
+    }
+  }
+}
+
 void circle(float x, float y, float r, Color c) { rect(x - r, y - r, r * 2, r * 2, c, r); }
 
 void line(float x1, float y1, float x2, float y2, float thickness, Color c) {
@@ -159,7 +191,7 @@ void text(const char *s, size_t n, float fx, float fy, Color c, Size size) {
   const Font &f = *FONTS[size];
   uint16_t *fb = hw::frame();
   int x = (int)lroundf(fx + ax), y = (int)lroundf(fy + ay);
-  if (scale != 1 || y >= cy1 || y + f.height <= cy0) return;
+  if (scale != 1 || !strength || y >= cy1 || y + f.height <= cy0) return;
   for (const char *end = s + n; s < end && x < cx1; x += f.advance) {
     uint32_t code = next(s, end);
     if (x + 2 * f.advance < cx0) continue;
@@ -171,24 +203,20 @@ void text(const char *s, size_t n, float fx, float fy, Color c, Size size) {
     for (int i = 0; i < g->w; i++) {
       int sx = x + g->x + i;
       if (sx < cx0 || sx >= cx1) { k += g->h; continue; }
-      uint16_t *p = at(fb, sx, bottom);
-      for (int j = 0; j < g->h; j++, k++, p++) {
-        int v = k & 1 ? bits[k >> 1] >> 4 : bits[k >> 1] & 15, sy = bottom - j;
-        if (v && sy >= cy0 && sy < cy1) *p = v == 15 ? c : mix(*p, c, v * 2 + 1);
+      const int after = k + g->h, from = k + imax(0, bottom - cy1 + 1), to = after - imax(0, cy0 - (bottom - g->h + 1));   // the part of the column that can be seen
+      uint16_t *p = at(fb, sx, bottom) + (from - k);
+      for (k = from; k < to;) {
+        int two = bits[k >> 1];
+        if (!two) { int n = 2 - (k & 1); k += n; p += n; continue; }   // two empty dots
+        int v = k & 1 ? two >> 4 : two & 15;
+        if (v) *p = v == 15 && strength == 32 ? c : mix(*p, c, (v * 2 + 2) * strength >> 5);
+        k++; p++;
       }
+      k = after;
     }
   }
 }
 void text(const char *s, float x, float y, Color c, Size size) { text(s, strlen(s), x, y, c, size); }
 
-void icon(const uint16_t rows[ICON], float fx, float fy, int scale, Color c) {
-  uint16_t *fb = hw::frame();
-  int x = (int)lroundf(fx + ax), y = (int)lroundf(fy + ay);
-  if (scale != 1) return;
-  for (int col = 0; col < ICON; col++)
-    for (int row = 0; row < ICON; row++)
-      if (rows[row] >> (ICON - 1 - col) & 1)
-        for (int i = imax(x + col * scale, cx0), e = imin(x + (col + 1) * scale, cx1); i < e; i++) solid(fb, i, y + row * scale, y + (row + 1) * scale, c);
-}
 
 }

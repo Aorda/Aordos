@@ -1,4 +1,6 @@
-#pragma GCC optimize("O3")
+// Without the second option GCC would turn simple loops back into calls of memset and memcpy, which are slow here:
+// Arduino's versions go byte by byte.
+#pragma GCC optimize("O3", "no-tree-loop-distribute-patterns", "no-strict-aliasing", "no-math-errno", "no-trapping-math")
 #include "render.h"
 #include <algorithm>
 #include <string.h>
@@ -10,26 +12,45 @@ namespace render {
 
 // The picture is stored in the screen's order: one line in memory is one column of the picture, from
 // bottom to top. So "along" a line means up on the screen, and "across" lines means to the right.
-static const int LINE = hw::H3, LINES = hw::W3;
+static int LINE = hw::H3, LINES = hw::W3;     // size of the part that is being drawn
+static int first3 = 0, across3 = hw::W3;       // it may be a strip of a wider picture: where it begins, and how wide the whole is
 static const float NEAR = 0.5f;
+struct Corner { float along, across, near; };   // near: NEAR / distance, 1 at the front
+static const int DEPTH_SIZE = hw::H3 * hw::W3;
 
 static uint16_t *depth = nullptr, *picture = nullptr;
+static uint16_t *gameDepth = nullptr;          // for the 400x240 picture
+
+// Sharp pictures are drawn in two steps. First all faces are worked out once and noted down, in the order they have
+// to be drawn. Then each strip draws the ones that touch it. What is needed all the time lies in the tight memory,
+// because the slow memory is busy with copying strips to the screen by then.
+struct Note { uint16_t color; uint8_t count, solid; uint16_t soft, scenery; Corner corners[1]; };   // as many corners as count says
+struct Ref { uint16_t note, next; };           // note: where it begins, in steps of 4 bytes
+static const int MAX_REFS = 4900; static const uint16_t LAST = 0xFFFF;
+struct Tight { V3 points[MAX_CORNERS]; Ref refs[MAX_REFS]; uint16_t depth[hw::STRIP * hw::H]; };
+static_assert(sizeof(Tight) <= hw::TIGHT_SIZE, "does not fit into the tight memory");
+static Tight &tight = *(Tight *)hw::tight();
+static uint32_t *const notes = (uint32_t *)hw::spareBank(); static const size_t noteRoom = hw::SPARE_SIZE / 4; static size_t noteSize = 0;   // in steps of 4 bytes
+static uint16_t *const strips = (uint16_t *)hw::pictureMemory(); static int sharpUsers = 0;   // two of them
+static int refCount = 0; static uint16_t firstRef[hw::STRIPS], lastRef[hw::STRIPS];
 Stats stats;
+static const int MAX_FACES = 700;
 struct Item { float key; int id; };
 static Item *items = nullptr; static int itemRoom = 0;
 
-bool begin() {
-  if (depth) return true;
-  prepareShapes();
-  depth = (uint16_t *)hw::fastAlloc(LINE * LINES * 2);
-  return depth != nullptr;
-}
-void end() {
-  hw::fastFree(depth); depth = nullptr;
-  giveBack(items, itemRoom * sizeof(Item)); items = nullptr; itemRoom = 0;
-}
+void begin() { prepareShapes(); gameDepth = (uint16_t *)hw::pictureMemory(); }
+static void forgetItems() { if (gameDepth || sharpUsers) return; giveBack(items, itemRoom * sizeof(Item)); items = nullptr; itemRoom = 0; }
+void end() { gameDepth = nullptr; forgetItems(); }
 
-struct Corner { float along, across, near; };   // near: NEAR / distance, 1 at the front
+void beginSharp() {
+  prepareShapes();
+  if (sharpUsers++ == 0) hw::pictureMode(true);
+}
+void endSharp() {
+  if (--sharpUsers) return;
+  hw::pictureMode(false);
+  forgetItems();
+}
 
 // Fills a flat face with corners in order. Depth is 1 / distance, which is exact along straight lines.
 static void fill(const Corner *p, int n, uint16_t color) {
@@ -63,23 +84,226 @@ static void fill(const Corner *p, int n, uint16_t color) {
   }
 }
 
-static float focus;   // how many pixels one stud is at distance 1
-static inline Corner toScreen(V3 v) { float near = 1 / v.z; return { LINE * 0.5f + v.y * focus * near, LINES * 0.5f + v.x * focus * near, near * NEAR }; }
+static inline uint16_t blend(uint16_t back, uint16_t front, int a) {   // a: 0 to 32
+  uint32_t b = (back | back << 16) & 0x07E0F81F, f = (front | front << 16) & 0x07E0F81F, m = (b + (((f - b) * a) >> 5)) & 0x07E0F81F;
+  return m | m >> 16;
+}
+static const uint32_t ALL_EDGES = 0xFFFF;
+static bool smooth = false;      // soft edges, for sharp pictures. Needs everything to be drawn from far to near
+static int solid = 32;           // how solid the part is, 0 to 32
+static bool scenery = false;     // it is drawn before all others
+static void copyLine(uint16_t *to, const uint16_t *from, int n) {
+  if (n & 3) { for (int i = 0; i < n; i++) to[i] = from[i]; return; }   // only small pictures; 8 bytes at once need an even place
+  uint64_t *a = (uint64_t *)to; const uint64_t *b = (const uint64_t *)from; for (int i = n / 4; i > 0; i--) *a++ = *b++;
+}
+static void zero(uint16_t *p, int n) { uint64_t *a = (uint64_t *)p; for (int i = (n + 3) / 4; i > 0; i--) *a++ = 0; }
+
+// True when both halves of a are at least as large as those of b
+static inline bool bothReach(uint32_t a, uint32_t b) {
+#ifdef __ARM_FEATURE_SIMD32
+  uint32_t r; asm("usub16 %0, %1, %2\n\tsel %0, %3, %4" : "=&r"(r) : "r"(a), "r"(b), "r"(0), "r"(1) : "cc"); return r == 0;
+#else
+  return (a & 0xFFFF) >= (b & 0xFFFF) && a >> 16 >= b >> 16;
+#endif
+}
+// Every write to the strip takes about the same time, whether for one pixel or for four. So: one to reach an even place,
+// two to reach a place that can be divided by eight, then four at a time, and the rest.
+static inline void one(uint16_t *d, uint16_t *q, uint32_t z, uint16_t color) { if ((z >> 16) >= *d) { *d = z >> 16; *q = color; } }
+static inline void pair(uint16_t *d, uint16_t *q, uint32_t a, uint32_t two) {
+  uint32_t old = *(uint32_t *)d;
+  if (bothReach(a, old)) { *(uint32_t *)d = a; *(uint32_t *)q = two; return; }   // nearly always
+  if ((a & 0xFFFF) >= (old & 0xFFFF)) { d[0] = a; q[0] = two; }
+  if (a >> 16 >= old >> 16) { d[1] = a >> 16; q[1] = two; }
+}
+#define TWO_DEPTHS(name) uint32_t name = z >> 16; z += step; name |= z & 0xFFFF0000; z += step
+static void run(uint16_t *d, uint16_t *q, int n, uint32_t z, int32_t step, uint16_t color) {
+  const uint32_t two = color | color << 16;
+  if ((uintptr_t)q & 2) { one(d++, q++, z, color); z += step; n--; }
+  if (n >= 2 && (uintptr_t)q & 4) { TWO_DEPTHS(a); pair(d, q, a, two); d += 2; q += 2; n -= 2; }
+  const uint64_t four = two | (uint64_t)two << 32;
+  for (; n >= 4; n -= 4, d += 4, q += 4) {
+    TWO_DEPTHS(a); TWO_DEPTHS(b);
+    uint32_t *deep = (uint32_t *)d;
+    if (bothReach(a, deep[0]) && bothReach(b, deep[1])) { deep[0] = a; deep[1] = b; *(uint64_t *)q = four; }
+    else { pair(d, q, a, two); pair(d + 2, q + 2, b, two); }
+  }
+  if (n & 2) { TWO_DEPTHS(a); pair(d, q, a, two); d += 2; q += 2; }
+  if (n & 1) one(d, q, z, color);
+}
+// For scenery, which is drawn first: nothing can be in front of it yet
+static void runFirst(uint16_t *d, uint16_t *q, int n, uint32_t z, int32_t step, uint16_t color) {
+  const uint32_t two = color | color << 16;
+  if ((uintptr_t)q & 2) { *d++ = z >> 16; *q++ = color; z += step; n--; }
+  if (n >= 2 && (uintptr_t)q & 4) { TWO_DEPTHS(a); *(uint32_t *)d = a; *(uint32_t *)q = two; d += 2; q += 2; n -= 2; }
+  const uint64_t four = two | (uint64_t)two << 32;
+  for (; n >= 4; n -= 4, d += 4, q += 4) { TWO_DEPTHS(a); TWO_DEPTHS(b); ((uint32_t *)d)[0] = a; ((uint32_t *)d)[1] = b; *(uint64_t *)q = four; }
+  if (n & 2) { TWO_DEPTHS(a); *(uint32_t *)d = a; *(uint32_t *)q = two; d += 2; q += 2; }
+  if (n & 1) { *d = z >> 16; *q = color; }
+}
+
+
+// The same with soft edges. A pixel is covered as much as its middle is inside: from half a pixel outside an edge (0)
+// to half a pixel inside (1). Only the outline of a part is soft (one bit per edge in 'soft'): where two faces of a
+// part meet, softness would let the background shine through.
+// Positions along a line are whole numbers in steps of 1/4096 pixel, which is much faster here than decimals.
+struct Edge { int32_t x, slope, reach, cover; int until; };   // x: where it crosses the first line, reach: how far its soft zone goes, cover: what one pixel adds, 65536 = all, until: the line where the next edge takes over
+static inline void addEdge(Edge *list, int &count, const Edge &e) { int i = count++; for (; i > 0 && list[i - 1].until > e.until; i--) list[i] = list[i - 1]; list[i] = e; }
+static inline void softPixel(uint16_t *q, uint16_t *d, uint32_t z, int v, int solid, uint16_t color, uint16_t deepest, uint16_t nearest) {
+  int s = (v * solid + 32768) >> 16;
+  if (s <= 0) return;
+  uint16_t near = z >> 16; if (near < deepest) near = deepest; if (near > nearest) near = nearest;   // it lies a little outside of the face
+  if (near < *d) return;
+  *q = blend(*q, color, s);
+  if (s > 20) *d = near;
+}
+static void fillSoft(const Corner *p, int n, uint16_t color, uint32_t soft, bool scenery) {
+  float a0 = p[0].across, a1 = a0, l0 = p[0].along, l1 = l0, n0 = p[0].near, n1 = n0, area = 0, bx = 0, by = 0, best = 0;
+  for (int i = 1; i < n; i++) {
+    const Corner &q = p[i];
+    if (q.across < a0) a0 = q.across; if (q.across > a1) a1 = q.across;
+    if (q.along < l0) l0 = q.along; if (q.along > l1) l1 = q.along;
+    if (q.near < n0) n0 = q.near; if (q.near > n1) n1 = q.near;
+    if (i + 1 == n) break;
+    const Corner &r = p[i + 1];
+    float ux = q.along - p[0].along, uy = q.across - p[0].across, uz = q.near - p[0].near;
+    float vx = r.along - p[0].along, vy = r.across - p[0].across, vz = r.near - p[0].near, d = ux * vy - vx * uy;
+    area += d;
+    if (fabsf(d) > fabsf(best)) { best = d; bx = uz * vy - vz * uy; by = vz * ux - uz * vx; }
+  }
+  if (fabsf(best) < 1e-3f) return;
+  best = 1 / best; bx *= best; by *= best;
+  const int from = std::max(first3, (int)floorf(a0)), to = std::min(first3 + LINES, (int)ceilf(a1));
+  if (from >= to) return;
+  Edge low[10], high[10], spare[2]; int lows = 0, highs = 0; bool hasSpare[2] = {};
+  struct { float b, c; bool soft; } flat[4]; int flats = 0;   // edges that run along the lines
+  int wholeFrom = from, wholeTo = to;                          // between these lines the flat edges do not matter
+  float turn = area > 0 ? 1 : -1;
+  for (int i = 0; i < n; i++) {
+    const Corner &q = p[i], &r = p[i + 1 == n ? 0 : i + 1];
+    float ux = r.along - q.along, uy = r.across - q.across, len2 = ux * ux + uy * uy;
+    if (len2 < 1e-6f) continue;
+    bool s = soft >> i & 1, below = uy * turn < 0; float rise = 1;
+    int starts = (int)ceilf(std::min(q.across, r.across) - 0.5f), until = (int)ceilf(std::max(q.across, r.across) - 0.5f);
+    bool tiny = starts == until;   // it lies between the middles of two lines
+    if (s || tiny) {
+      float k = turn / sqrtf(len2); rise = fabsf(uy * k);
+      if (tiny ? fabsf(ux) > 4 * fabsf(uy) : rise < 1e-3f) {   // (nearly) along the lines: it covers whole lines more or less
+        if (flats == 4) continue;
+        float b = ux * k, e = -b * (q.across + r.across) * 0.5f, at = ((s ? 0.5f : 0) - e) / b;   // completely covered on one side of 'at'
+        flat[flats++] = { b, e, s };
+        if (b > 0) wholeFrom = std::max(wholeFrom, (int)ceilf(at - 0.5f)); else wholeTo = std::min(wholeTo, (int)floorf(at - 0.5f) + 1);
+        continue;
+      }
+    }
+    // Two faces that share an edge must get exactly the same numbers for it, or single pixels between them stay empty.
+    // So always start from the same end, and at the first line of the strip instead of the first line of the face.
+    const Corner &s0 = q.across < r.across ? q : r, &s1 = q.across < r.across ? r : q;
+    float slope = (s1.along - s0.along) / (s1.across - s0.across);
+    Edge e;
+    e.slope = (int32_t)(slope * 4096); e.until = until;
+    e.x = (int32_t)(clampf(s0.along + (first3 + 0.5f - s0.across) * slope - 0.5f, -2e5f, 2e5f) * 4096) + e.slope * (from - first3);
+    e.reach = s ? (int32_t)(2048 / rise) : 0; e.cover = s ? (int32_t)(rise * 65536) : 0;
+    if (tiny) { spare[below] = e; hasSpare[below] = true; }   // counts only when there is no other
+    else if (below) addEdge(low, lows, e); else addEdge(high, highs, e);
+  }
+  if (!lows && hasSpare[1]) low[lows++] = spare[1];
+  if (!highs && hasSpare[0]) high[highs++] = spare[0];
+  if (!lows || !highs) return;
+  const float SCALE = 65535.0f * 65536.0f;
+  const int32_t step = (int32_t)clampf(bx * SCALE, -2.1e9f, 2.1e9f), stepLine = (int32_t)clampf(by * SCALE, -2.1e9f, 2.1e9f);
+  // Depth at the left end of the line. It may run over, but at the pixels of the face it is right again
+  uint32_t zLine = (uint32_t)clampf(n0 * SCALE, 0, 4.29e9f);
+  { const Corner *b = p; for (int i = 1; i < n; i++) if (p[i].near < b->near) b = p + i;
+    zLine += (uint32_t)(int64_t)((by * (from + 0.5f - b->across) + bx * (0.5f - b->along)) * SCALE); }
+  const uint16_t deepest = (uint16_t)(n0 * 65535), nearest = (uint16_t)(n1 * 65535);
+  const int32_t lowest = (int32_t)((l0 - 1) * 4096), highest = (int32_t)(l1 * 4096);
+  const int LENGTH = LINE, solidness = solid; uint32_t pixels = 0;
+  uint16_t *d = depth + (from - first3) * LENGTH, *q = picture + (from - first3) * LENGTH;
+  stats.lines += to - from;
+  for (int l = from, i = 0, j = 0; l < to;) {
+    // Until one of them ends, the same two edges are the borders
+    while (i + 1 < lows && l >= low[i].until) i++;
+    while (j + 1 < highs && l >= high[j].until) j++;
+    int end = to;
+    if (i + 1 < lows && low[i].until < end) end = low[i].until;
+    if (j + 1 < highs && high[j].until < end) end = high[j].until;
+    const Edge &a = low[i], &b = high[j];
+    const int32_t aSlope = a.slope, bSlope = b.slope, aReach = a.reach, bReach = b.reach, aCover = a.cover >> 4, bCover = b.cover >> 4;
+    int32_t ax = a.x + aSlope * (l - from), bx = b.x + bSlope * (l - from);
+    for (; l < end; l++, d += LENGTH, q += LENGTH, zLine += stepLine, ax += aSlope, bx += bSlope) {
+      int32_t out = ax - aReach, out2 = bx + bReach;
+      if (out < lowest) out = lowest; if (out2 > highest) out2 = highest;
+      int x0 = (out + 4095) >> 12, x1 = (out2 + 4095) >> 12;
+      if (x0 < 0) x0 = 0; if (x1 > LENGTH) x1 = LENGTH;
+      if (x0 >= x1) continue;
+      int f0 = (ax + aReach + 4095) >> 12, f1 = (bx - bReach + 4095) >> 12;   // f0 to f1 is covered completely
+      if (f0 < x0) f0 = x0; if (f1 > x1) f1 = x1;
+      // How much of a pixel is covered, seen from each border
+      auto fromLow = [&](int x) { return aReach ? 32768 + ((((x << 12) - ax) >> 4) * aCover >> 4) : 65536; };
+      auto fromHigh = [&](int x) { return bReach ? 32768 + (((bx - (x << 12)) >> 4) * bCover >> 4) : 65536; };
+      if (l < wholeFrom || l >= wholeTo || f0 >= f1) {   // everything is soft: the first and last line, and thin faces
+        float v = 1, c = l + 0.5f;
+        for (int k = 0; k < flats; k++) { float w = flat[k].b * c + flat[k].c; w = flat[k].soft ? w + 0.5f : w > 0 ? 1.0f : 0.0f; if (w < v) v = w; }
+        int whole = (int)(v * 65536);
+        if (whole < 1300) continue;
+        pixels += x1 - x0;
+        uint32_t z = zLine + (uint32_t)step * x0;
+        for (int x = x0; x < x1; x++, z += step) {
+          int v = fromLow(x), w = fromHigh(x); if (w < v) v = w; if (v > whole) v = whole;
+          if (v > 0) softPixel(q + x, d + x, z, v, solidness, color, deepest, nearest);
+        }
+        continue;
+      }
+      pixels += x1 - x0;
+      if (x0 < f0) { uint32_t z = zLine + (uint32_t)step * x0; int v = fromLow(x0); for (int x = x0; x < f0; x++, z += step, v += a.cover) if (v > 0) softPixel(q + x, d + x, z, v, solidness, color, deepest, nearest); }
+      uint32_t z = zLine + (uint32_t)step * f0;
+      if (scenery) runFirst(d + f0, q + f0, f1 - f0, z, step, color);
+      else if (solidness == 32) run(d + f0, q + f0, f1 - f0, z, step, color);
+      else for (int x = f0; x < f1; x++, z += step) if ((z >> 16) >= d[x]) q[x] = blend(q[x], color, solidness);
+      if (f1 < x1) { uint32_t z = zLine + (uint32_t)step * f1; int v = fromHigh(f1); for (int x = f1; x < x1; x++, z += step, v -= b.cover) if (v > 0) softPixel(q + x, d + x, z, v, solidness, color, deepest, nearest); }
+    }
+  }
+  stats.pixels += pixels;
+}
+
+static float focus, focusX;   // how many pixels one stud is at distance 1. focusX: from left to right, half as many in quick pictures
+static inline Corner toScreen(V3 v) { float near = 1 / v.z; return { LINE * 0.5f + v.y * focus * near, across3 * 0.5f + v.x * focusX * near, near * NEAR }; }
+static void note(const Corner *p, int n, uint16_t color, uint32_t soft) {
+  float a0 = 1e9f, a1 = -1e9f, l0 = 1e9f, l1 = -1e9f;
+  for (int i = 0; i < n; i++) { a0 = std::min(a0, p[i].across); a1 = std::max(a1, p[i].across); l0 = std::min(l0, p[i].along); l1 = std::max(l1, p[i].along); }
+  if (a1 < -0.5f || a0 > across3 + 0.5f || l1 < -0.5f || l0 > LINE + 0.5f) return;
+  int from = (int)clampf(floorf((a0 - 0.5f) / LINES), 0, across3 / LINES - 1), to = (int)clampf(floorf((a1 + 0.5f) / LINES), from, across3 / LINES - 1);
+  size_t size = (sizeof(Note) + (n - 1) * sizeof(Corner)) / 4;
+  if (noteSize + size > noteRoom || refCount + to - from >= MAX_REFS) { stats.missed++; return; }
+  Note &t = *(Note *)(notes + noteSize);
+  t.color = color; t.count = n; t.solid = solid; t.soft = soft; t.scenery = scenery; memcpy(t.corners, p, n * sizeof(Corner));
+  for (int k = from; k <= to; k++) {
+    tight.refs[refCount] = { (uint16_t)noteSize, LAST };
+    if (firstRef[k] == LAST) firstRef[k] = refCount; else tight.refs[lastRef[k]].next = refCount;
+    lastRef[k] = refCount++;
+  }
+  noteSize += size;
+}
+static void drawNotes(int k) {
+  for (uint16_t r = firstRef[k]; r != LAST; r = tight.refs[r].next) { hw::carryOn(); const Note &t = *(const Note *)(notes + tight.refs[r].note); solid = t.solid; fillSoft(t.corners, t.count, t.color, t.soft, t.scenery); }
+}
+static inline void show(const Corner *p, int n, uint16_t color, uint32_t soft) { if (smooth) note(p, n, color, soft); else fill(p, n, color); stats.faces++; }
 
 // A face that may reach behind the camera. Points are in camera space, with z pointing away from the viewer.
-static void face(const V3 *v, int n, uint16_t color) {
+static void face(const V3 *v, int n, uint16_t color, uint32_t soft) {
   Corner out[10]; int k = 0;
   for (int i = 0; i < n; i++) {
     const V3 &a = v[i], &b = v[i + 1 == n ? 0 : i + 1];
     bool in = a.z >= NEAR;
-    if (in) out[k++] = toScreen(a);
+    if (in) out[k++] = toScreen(a); else soft = 0;   // a cut face has other edges
     if (in != (b.z >= NEAR)) out[k++] = toScreen(lerp(a, b, (NEAR - a.z) / (b.z - a.z)));
   }
-  if (k >= 3) { fill(out, k, color); stats.faces++; }
+  if (k >= 3) show(out, k, color, soft);
 }
 
 static V3 sun, ambient, bright;
-static inline uint16_t shade(Rgb c, float toSun) {
+static inline uint16_t shade(Rgb c, float toSun, bool glows) {
+  if (glows) return (c.r >> 3) << 11 | (c.g >> 2) << 5 | c.b >> 3;
   float s = std::max(0.0f, toSun);
   int r = std::min(255.0f, c.r * (ambient.x + bright.x * s)), g = std::min(255.0f, c.g * (ambient.y + bright.y * s)), b = std::min(255.0f, c.b * (ambient.z + bright.z * s));
   return (r >> 3) << 11 | (g >> 2) << 5 | b >> 3;
@@ -94,50 +318,68 @@ static void drawBox(const Body &b, V3 c, V3 x, V3 y, V3 z) {   // centre and hal
   if (whole) for (int i = 0; i < 8; i++) s[i] = toScreen(p[i]);
   const V3 *axes[3] = { &x, &y, &z };
   V3 world[3] = { b.drawn.right(), b.drawn.up(), b.drawn.back() };
+  int seen[3]; uint8_t near[8] = {};   // near: for every corner, which of the seen sides touch it
   for (int i = 0; i < 3; i++) {
-    float toward = dot(*axes[i], c), own = dot(*axes[i], *axes[i]), light = dot(world[i], sun);
-    int side = toward + own < 0 ? 0 : own - toward < 0 ? 1 : -1;   // at most one of two opposite sides can be seen
-    if (side < 0) continue;
-    const uint8_t *q = SIDE[i * 2 + side];
-    uint16_t color = shade(b.color, side ? -light : light);
-    if (whole) { Corner f[4] = { s[q[0]], s[q[1]], s[q[2]], s[q[3]] }; fill(f, 4, color); stats.faces++; }
-    else { V3 f[4] = { p[q[0]], p[q[1]], p[q[2]], p[q[3]] }; face(f, 4, color); }
+    float toward = dot(*axes[i], c), own = dot(*axes[i], *axes[i]);
+    seen[i] = toward + own < 0 ? 0 : own - toward < 0 ? 1 : -1;   // at most one of two opposite sides can be seen
+    if (seen[i] >= 0) for (int k = 0; k < 4; k++) near[SIDE[i * 2 + seen[i]][k]] |= 1 << i;
+  }
+  for (int i = 0; i < 3; i++) {
+    if (seen[i] < 0) continue;
+    float light = dot(world[i], sun);
+    const uint8_t *q = SIDE[i * 2 + seen[i]];
+    uint16_t color = shade(b.color, seen[i] ? -light : light, b.glows);
+    uint32_t soft = 0;   // an edge belongs to the outline if no other side that is seen shares it
+    for (int k = 0; k < 4; k++) if (!(near[q[k]] & near[q[(k + 1) & 3]] & ~(1 << i))) soft |= 1 << k;
+    if (whole) { Corner f[4] = { s[q[0]], s[q[1]], s[q[2]], s[q[3]] }; show(f, 4, color, soft); }
+    else { V3 f[4] = { p[q[0]], p[q[1]], p[q[2]], p[q[3]] }; face(f, 4, color, soft); }
   }
 }
 
 static void drawMesh(const Body &b, V3 c, V3 x, V3 y, V3 z) {
-  const Mesh &m = meshOf(b.shape);
-  V3 p[80];
+  const Mesh &m = b.mesh ? *b.mesh : smooth && b.shape == BALL && b.radius * 0.58f * focus < 40 * c.z ? smallBall() : meshOf(b.shape);
+  V3 *p = tight.points;
   for (int i = 0; i < m.cornerCount; i++) p[i] = c + x * m.corners[i].x + y * m.corners[i].y + z * m.corners[i].z;
   V3 per = { 1 / b.half.x, 1 / b.half.y, 1 / b.half.z };   // stretching a shape turns its faces the other way
+  static uint8_t seen[MAX_FACES];
+  for (int i = 0; i < m.faceCount; i++) {   // z is mirrored here, so a face seen from behind has a negative product
+    const Face &f = m.faces[i]; V3 a = p[f.corner[0]];
+    seen[i] = dot(cross(p[f.corner[1]] - a, p[f.corner[2]] - a), a) > 0;
+  }
   for (int i = 0; i < m.faceCount; i++) {
+    if (!seen[i]) continue;
     const Face &f = m.faces[i];
-    V3 v[8]; for (int k = 0; k < f.count; k++) v[k] = p[f.corner[k]];
-    if (dot(cross(v[1] - v[0], v[2] - v[0]), v[0]) <= 0) continue;   // seen from behind (z is mirrored here)
+    V3 v[8]; uint32_t soft = 0;
+    for (int k = 0; k < f.count; k++) { v[k] = p[f.corner[k]]; uint16_t o = m.beside[i * 8 + k]; if (o == NO_FACE || !seen[o]) soft |= 1 << k; }
     V3 n = unit({ f.normal.x * per.x, f.normal.y * per.y, f.normal.z * per.z });
-    face(v, f.count, shade(b.color, dot(rotate(b.drawn, n), sun)));
+    face(v, f.count, shade(m.colors ? m.colors[i] : b.color, dot(rotate(b.drawn, n), sun), b.glows), soft);
   }
 }
 
-static void clear(const Light &light) {
-  alignas(4) uint16_t line[LINE];
-  for (int i = 0; i < LINE; i++) {
-    float t = (float)i / LINE;   // from the bottom up
-    int r = light.skyBottom.r + (light.skyTop.r - light.skyBottom.r) * t, g = light.skyBottom.g + (light.skyTop.g - light.skyBottom.g) * t, b = light.skyBottom.b + (light.skyTop.b - light.skyBottom.b) * t;
-    line[i] = (r >> 3) << 11 | (g >> 2) << 5 | b >> 3;
+static void clear(const Light &light, bool again = false) {   // again: with the same light and size as the last time
+  // The screen has only 32 steps of red and blue, which shows as stripes in a soft sky. So for sharp pictures four
+  // slightly different columns take turns, which the eye mixes.
+  alignas(8) static uint16_t line[4][hw::H];
+  static const float MIX[4][4] = { { 0.06f, 0.56f, 0.19f, 0.69f }, { 0.81f, 0.31f, 0.94f, 0.44f }, { 0.25f, 0.75f, 0.13f, 0.63f }, { 1, 0.5f, 0.88f, 0.38f } };
+  int kinds = smooth ? 4 : 1;
+  if (!again) for (int k = 0; k < kinds; k++) for (int i = 0; i < LINE; i++) {
+    float t = (float)i / LINE, e = smooth ? MIX[k][i & 3] : 0;   // from the bottom up
+    float r = light.skyBottom.r + (light.skyTop.r - light.skyBottom.r) * t, g = light.skyBottom.g + (light.skyTop.g - light.skyBottom.g) * t, b = light.skyBottom.b + (light.skyTop.b - light.skyBottom.b) * t;
+    line[k][i] = std::min(31, (int)(r / 8 + e)) << 11 | std::min(63, (int)(g / 4 + e)) << 5 | std::min(31, (int)(b / 8 + e));
   }
-  for (int l = 0; l < LINES; l++) memcpy(picture + l * LINE, line, sizeof line);
-  memset(depth, 0, LINE * LINES * 2);
+  for (int l = 0; l < LINES; l++) copyLine(picture + l * LINE, line[l & (kinds - 1)], LINE);
+  zero(depth, LINE * LINES);
 }
 
-static float focusOf(const View &v) { return LINE * 0.5f / tanf(v.fov * (float)M_PI / 360); }
+static float focusOf(const View &v, float height) { return height * 0.5f / tanf(v.fov * (float)M_PI / 360); }
 
-void draw(Scene &scene) {
-  uint32_t t0 = hw::micros();
-  picture = hw::picture3d();
-  stats = {};
-  clear(scene.light);
-  focus = focusOf(scene.view);
+static V3 right, up, ahead;
+static bool quickly = false;     // only every second column
+static int count = 0;
+// Finds out what can be seen, and sorts it
+static void prepare(Scene &scene) {
+  stats = {}; count = 0;
+  focus = focusOf(scene.view, LINE); focusX = quickly ? focus / 2 : focus;
   sun = unit(scene.light.sun); ambient = scene.light.ambient; bright = scene.light.bright;
 
   if (itemRoom < scene.count()) {
@@ -147,8 +389,8 @@ void draw(Scene &scene) {
     if (!items) { itemRoom = 0; return; }
   }
   const CF &cam = scene.view.cf;
-  V3 right = cam.right(), up = cam.up(), ahead = -cam.back();
-  float sideX = LINES * 0.5f / focus, sideY = LINE * 0.5f / focus;   // slopes of the edges of the view
+  right = cam.right(); up = cam.up(); ahead = -cam.back();
+  float sideX = across3 * 0.5f / focusX, sideY = LINE * 0.5f / focus;   // slopes of the edges of the view
   float wideX = sqrtf(1 + sideX * sideX), wideY = sqrtf(1 + sideY * sideY);
   int n = 0;
   for (int id = 0, top = scene.top(); id < top; id++) {
@@ -158,30 +400,97 @@ void draw(Scene &scene) {
     float z = dot(d, ahead), r = b.radius;
     if (z < -r || fabsf(dot(d, right)) > z * sideX + r * wideX || fabsf(dot(d, up)) > z * sideY + r * wideY) continue;
     if (z > r && r * focus < z * 0.3f) continue;   // smaller than a pixel
-    items[n++] = { r > 40 ? 1e6f + z : z, id };    // near things first; floors last, because most of them is hidden
+    items[n++] = { r > 40 || b.mesh ? 1e6f + z : z, id };    // near things first; floors last, because most of them is hidden
   }
-  std::sort(items, items + n, [](const Item &a, const Item &b) { return a.key < b.key; });
-  uint32_t t1 = hw::micros();
-  for (int i = 0; i < n; i++) {
+  if (smooth) std::sort(items, items + n, [](const Item &a, const Item &b) { return a.key > b.key; });
+  else std::sort(items, items + n, [](const Item &a, const Item &b) { return a.key < b.key; });
+  count = stats.drawn = n;
+}
+static void drawItems(Scene &scene) {
+  const V3 eye = scene.view.cf.p;
+  for (int i = 0; i < count; i++) {
     const Body &b = scene[items[i].id];
-    V3 d = b.drawn.p - cam.p;
+    V3 d = b.drawn.p - eye;
+    solid = 32 - (b.transparency * 32 + 127) / 255; scenery = b.mesh && solid == 32;
     auto see = [&](V3 v) { return V3{ dot(v, right), dot(v, up), dot(v, ahead) }; };
     V3 c = see(d), x = see(b.drawn.right()) * b.half.x, y = see(b.drawn.up()) * b.half.y, z = see(b.drawn.back()) * b.half.z;
-    if (b.shape == BOX) drawBox(b, c, x, y, z); else drawMesh(b, c, x, y, z);
+    if (b.shape == BOX && !b.mesh) drawBox(b, c, x, y, z); else drawMesh(b, c, x, y, z);
   }
-  stats.drawn = n; stats.sortUs = t1 - t0; stats.drawUs = hw::micros() - t1;
+}
+
+void draw(Scene &scene) {
+  uint32_t t0 = hw::micros();
+  LINE = hw::H3; LINES = across3 = hw::W3; first3 = 0; smooth = false;
+  picture = hw::picture3d(); depth = gameDepth;
+  prepare(scene);
+  clear(scene.light);
+  uint32_t t1 = hw::micros();
+  drawItems(scene);
+  stats.sortUs = t1 - t0; stats.drawUs = hw::micros() - t1;
+}
+
+static void prepareNotes(Scene &scene) {
+  smooth = true; depth = tight.depth;
+  noteSize = 0; refCount = 0;
+  for (int k = 0; k < hw::STRIPS; k++) firstRef[k] = LAST;
+  prepare(scene);
+  drawItems(scene);
+}
+
+static Scene *toDraw = nullptr;
+void drawSharp(Scene &scene, bool quick) { toDraw = &scene; quickly = quick; hw::runTight([] {
+  Scene &scene = *toDraw;
+  uint32_t t0 = hw::micros();
+  const int strips3 = quickly ? hw::STRIPS / 2 : hw::STRIPS;
+  LINE = hw::H; LINES = hw::STRIP; across3 = strips3 * hw::STRIP;
+  prepareNotes(scene);
+  uint32_t t1 = hw::micros(), waited = hw::waited();
+  for (int k = 0; k < strips3; k++) {
+    picture = strips + (k & 1) * hw::STRIP * hw::H; first3 = k * hw::STRIP;
+    uint32_t a = hw::micros();
+    clear(scene.light, k > 0);
+    uint32_t b = hw::micros();
+    drawNotes(k);
+    uint32_t c = hw::micros();
+    if (quickly) hw::sendWideStrip(k, picture); else hw::sendStrip(k, picture);   // waits for the one before
+    stats.clearUs += b - a; stats.copyUs += hw::micros() - c;
+  }
+  uint32_t c = hw::micros();
+  hw::finishStrips();
+  waited = hw::waited() - waited;
+  stats.copyUs += hw::micros() - c - waited;
+  stats.sortUs = t1 - t0; stats.drawUs = hw::micros() - t1 - waited;
+  quickly = false;
+}); }
+
+void drawSmall(Scene &scene, uint16_t *out, int size) {
+  prepareShapes();
+  int times = 1;   // drawn larger, then shrunk
+  while ((times + 1) * size <= LARGEST) times++;
+  LINE = LINES = across3 = size * times; first3 = 0;
+  picture = strips;
+  prepareNotes(scene);
+  clear(scene.light);
+  drawNotes(0);
+  for (int l = 0; l < size; l++) for (int i = 0; i < size; i++) {
+    int r = 0, g = 0, b = 0;
+    for (int m = 0; m < times; m++) for (int k = 0; k < times; k++) { uint16_t c = picture[(l * times + m) * LINE + i * times + k]; r += c >> 11; g += c >> 5 & 63; b += c & 31; }
+    int n = times * times, h = n / 2;
+    *out++ = (r + h) / n << 11 | (g + h) / n << 5 | (b + h) / n;
+  }
+  forgetItems();
 }
 
 bool project(const View &view, V3 point, float &x, float &y, float &dist) {
   V3 d = point - view.cf.p;
-  float f = focusOf(view) * 2, z = -dot(d, view.cf.back());
+  float f = focusOf(view, hw::H), z = -dot(d, view.cf.back());
   dist = z;
   if (z < 0.01f) return false;
   x = hw::W * 0.5f + dot(d, view.cf.right()) * f / z; y = hw::H * 0.5f - dot(d, view.cf.up()) * f / z;
   return true;
 }
 V3 ray(const View &view, float x, float y) {
-  float f = focusOf(view) * 2;
+  float f = focusOf(view, hw::H);
   return unit(view.cf.right() * ((x - hw::W * 0.5f) / f) + view.cf.up() * ((hw::H * 0.5f - y) / f) - view.cf.back());
 }
 

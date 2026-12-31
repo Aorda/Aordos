@@ -2,13 +2,18 @@
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
+#include "../engine/scene/scene.h"
 #include "gfx.h"
+
+struct ModelPart { engine::Shape shape; bool glows; float solid; engine::V3 position, size, turn; engine::Rgb color; };
+struct Icon { uint16_t size; uint16_t *pixels; };
 
 struct App {
   char id[16];
   char name[24];
   gfx::Color color;
-  uint16_t icon[gfx::ICON];
+  ModelPart *parts; int partCount;   // its model: a building on the home screen, and the picture on its icon
+  Icon icons[4];                     // drawn when they are needed, one for every size, see icons.h
   bool hidden, fullscreen, game;   // game: runs in the 3D engine, not by itself
   const char *source;
   size_t size;

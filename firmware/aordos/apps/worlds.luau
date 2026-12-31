@@ -1,18 +1,21 @@
 --@name Worlds
 --@color #7A3FB5
 --@fullscreen
---@|............
---@|.....##.....
---@|...######...
---@|.##########.
---@|.#.######.#.
---@|.#...##...#.
---@|.#....#...#.
---@|.#....#...#.
---@|.##...#..##.
---@|...##.###...
---@|.....##.....
---@|............
+--@part Block 0,0.25,0.4 7.4,0.5,3.6 #5B4A8A
+--@part Block 0,0.7,0.2 6.4,0.5,2.6 #6C59A3
+--@part Block -2.4,3.3,0 1.3,5,1.5 #8672C4
+--@part Block 2.4,3.3,0 1.3,5,1.5 #8672C4
+--@part Block 0,6.2,0 6.8,1.2,1.7 #9A86D8
+--@part Wedge -2.2,7.1,0 1.7,0.9,2.4 #8672C4 0,90,0
+--@part Wedge 2.2,7.1,0 1.7,0.9,2.4 #8672C4 0,-90,0
+--@part Block 0,7.1,0 2,1.1,1.9 #B8A6F0
+--@part Block 0,3.3,0 3.7,4.8,0.3 #5B2FB8 0,0,0 glow
+--@part Block 0,3.3,0.12 2.9,3.9,0.3 #8B4DF0 0,0,0 glow
+--@part Block 0,3.3,0.24 2,2.9,0.3 #C08BFF 0,0,0 glow
+--@part Block 0,3.3,0.36 1.1,1.8,0.3 #F3E2FF 0,0,0 glow
+--@part Block -2.4,4.4,0.8 0.5,0.5,0.2 #5CE0E6 0,0,45 glow
+--@part Block 2.4,4.4,0.8 0.5,0.5,0.2 #5CE0E6 0,0,45 glow
+--@part Block 0,7.15,1 0.6,0.6,0.2 #5CE0E6 0,0,45 glow
 -- Runs 3D games. The engine draws the world; this app draws the menus and controls around it.
 
 local app = {}
@@ -61,7 +64,7 @@ function setMode(new)
 	if mode == "menu" then
 		button(0, 0, 200, 64, system.home)
 		for i, game in games do
-			button(40 + (i - 1) % 3 * 247, 120 + (i - 1) // 3 * 170, 226, 150, function() play(game) end)
+			button(40 + (i - 1) % 4 * 186, 104 + (i - 1) // 4 * 206, 162, 200, function() play(game) end)
 		end
 	elseif mode == "play" then
 		button(12, 12, 64, 64, function() setMode("pause") end)
@@ -140,10 +143,10 @@ local function drawMenu()
 	for i, game in games do
 		local b = buttons[i + 1]
 		if not b then break end
-		local inset = if b == pressed then 5 else 0
-		screen.rect(b.x + inset, b.y + inset, b.w - 2 * inset, b.h - 2 * inset, game.color, 20)
-		screen.icon(game.id, b.x + b.w / 2 - 36, b.y + 18, 6, PAPER)
-		screen.text(game.name, b.x + b.w / 2, b.y + 106, PAPER, "small", "center")
+		screen.alpha(if b == pressed then 0.7 else 1)
+		screen.icon(game.id, b.x, b.y, b.w)
+		screen.alpha(1)
+		screen.text(game.name, b.x + b.w / 2, b.y + b.w + 6, PAPER, "small", "center")
 	end
 	if #games == 0 then screen.text("No games installed", 400, 220, SOFT, "normal", "center") end
 end

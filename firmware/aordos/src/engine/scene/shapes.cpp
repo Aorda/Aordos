@@ -17,6 +17,25 @@ static const int SIDES = 12, RINGS = 6;
 static V3 cylinderCorners[SIDES * 2]; static Face cylinderFaces[SIDES + 4];
 static V3 ballCorners[SIDES * (RINGS - 1) + 2]; static Face ballFaces[SIDES * RINGS];
 static Mesh meshes[SHAPES];
+static const int FEW_SIDES = 8, FEW_RINGS = 4;
+static V3 smallCorners[FEW_SIDES * (FEW_RINGS - 1) + 2]; static Face smallFaces[FEW_SIDES * FEW_RINGS]; static Mesh small;
+static void makeBall(Mesh &m, V3 *corners, Face *faces, const int SIDES, const int RINGS) {
+  int n = 0, f = 0;
+  corners[n++] = { 0, 1, 0 };
+  for (int r = 1; r < RINGS; r++)
+    for (int i = 0; i < SIDES; i++) { float v = r * (float)M_PI / RINGS, a = i * 2 * (float)M_PI / SIDES; corners[n++] = { sinf(v) * cosf(a), cosf(v), sinf(v) * sinf(a) }; }
+  corners[n++] = { 0, -1, 0 };
+  auto id = [&](int r, int i) { return (uint16_t)(r == 0 ? 0 : r == RINGS ? n - 1 : 1 + (r - 1) * SIDES + i % SIDES); };
+  for (int r = 0; r < RINGS; r++)
+    for (int i = 0; i < SIDES; i++) {
+      Face &c = faces[f++];
+      uint16_t a = id(r, i), b = id(r, i + 1), d = id(r + 1, i), e = id(r + 1, i + 1);
+      if (r == 0) c = { {}, 3, { a, e, d } }; else if (r == RINGS - 1) c = { {}, 3, { a, b, d } }; else c = { {}, 4, { a, b, e, d } };
+      V3 sum = {}; for (int k = 0; k < c.count; k++) sum += corners[c.corner[k]];
+      c.normal = unit(sum);
+    }
+  m = { corners, n, faces, f, nullptr, nullptr };
+}
 
 // A face is only drawn when its corners go anticlockwise seen from outside. In the wrong order the renderer takes the
 // outside for the inside, and the shape looks hollow ("inverted normals"). So every shape is checked once and put right.
@@ -25,15 +44,25 @@ static void turnOutwards(Mesh &m, Face *faces) {
     Face &f = faces[i];
     V3 a = m.corners[f.corner[0]], n = cross(m.corners[f.corner[1]] - a, m.corners[f.corner[2]] - a);
     if (dot(f.normal, a) < 0) f.normal = -f.normal;   // all shapes lie around the middle, so outwards is away from it
-    if (dot(n, f.normal) < 0) for (int j = 0, k = f.count - 1; j < k; j++, k--) { uint8_t t = f.corner[j]; f.corner[j] = f.corner[k]; f.corner[k] = t; }
+    if (dot(n, f.normal) < 0) for (int j = 0, k = f.count - 1; j < k; j++, k--) { uint16_t t = f.corner[j]; f.corner[j] = f.corner[k]; f.corner[k] = t; }
   }
   m.faces = faces;
 }
 
+void findBeside(const Mesh &m, uint16_t *beside) {
+  for (int i = 0; i < m.faceCount * 8; i++) beside[i] = NO_FACE;
+  for (int i = 0; i < m.faceCount; i++) for (int k = 0; k < m.faces[i].count; k++) {
+    if (beside[i * 8 + k] != NO_FACE) continue;
+    int a = m.faces[i].corner[k], b = m.faces[i].corner[(k + 1) % m.faces[i].count];
+    for (int j = i + 1; j < m.faceCount; j++) for (int l = 0; l < m.faces[j].count; l++)   // the neighbour runs along the edge the other way
+      if (m.faces[j].corner[l] == b && m.faces[j].corner[(l + 1) % m.faces[j].count] == a) { beside[i * 8 + k] = j; beside[j * 8 + l] = i; }
+  }
+}
+
 void prepareShapes() {
   if (meshes[WEDGE].corners) return;
-  meshes[WEDGE] = { WEDGE_CORNERS, 6, WEDGE_FACES, 5 };
-  meshes[CORNER_WEDGE] = { CORNER_CORNERS, 5, CORNER_FACES, 5 };
+  meshes[WEDGE] = { WEDGE_CORNERS, 6, WEDGE_FACES, 5, nullptr, nullptr };
+  meshes[CORNER_WEDGE] = { CORNER_CORNERS, 5, CORNER_FACES, 5, nullptr, nullptr };
 
   // Cylinder: its axis is X, as in Roblox
   int f = 0;
@@ -51,27 +80,16 @@ void prepareShapes() {
       for (int k = 0; k < 7; k++) { int i = (part * 6 + (end ? k : 6 - k)) % SIDES; c.corner[k] = o + i; }
     }
   }
-  meshes[CYLINDER] = { cylinderCorners, SIDES * 2, cylinderFaces, f };
+  meshes[CYLINDER] = { cylinderCorners, SIDES * 2, cylinderFaces, f, nullptr, nullptr };
 
-  // Ball
-  int n = 0; f = 0;
-  ballCorners[n++] = { 0, 1, 0 };
-  for (int r = 1; r < RINGS; r++)
-    for (int i = 0; i < SIDES; i++) { float v = r * (float)M_PI / RINGS, a = i * 2 * (float)M_PI / SIDES; ballCorners[n++] = { sinf(v) * cosf(a), cosf(v), sinf(v) * sinf(a) }; }
-  ballCorners[n++] = { 0, -1, 0 };
-  auto id = [&](int r, int i) { return (uint8_t)(r == 0 ? 0 : r == RINGS ? n - 1 : 1 + (r - 1) * SIDES + i % SIDES); };
-  for (int r = 0; r < RINGS; r++)
-    for (int i = 0; i < SIDES; i++) {
-      Face &c = ballFaces[f++];
-      uint8_t a = id(r, i), b = id(r, i + 1), d = id(r + 1, i), e = id(r + 1, i + 1);
-      if (r == 0) c = { {}, 3, { a, e, d } }; else if (r == RINGS - 1) c = { {}, 3, { a, b, d } }; else c = { {}, 4, { a, b, e, d } };
-      V3 sum = {}; for (int k = 0; k < c.count; k++) sum += ballCorners[c.corner[k]];
-      c.normal = unit(sum);
-    }
-  meshes[BALL] = { ballCorners, n, ballFaces, f };
+  makeBall(meshes[BALL], ballCorners, ballFaces, SIDES, RINGS); makeBall(small, smallCorners, smallFaces, FEW_SIDES, FEW_RINGS);
   turnOutwards(meshes[WEDGE], WEDGE_FACES); turnOutwards(meshes[CORNER_WEDGE], CORNER_FACES);
-  turnOutwards(meshes[CYLINDER], cylinderFaces); turnOutwards(meshes[BALL], ballFaces);
+  turnOutwards(meshes[CYLINDER], cylinderFaces); turnOutwards(meshes[BALL], ballFaces); turnOutwards(small, smallFaces);
+  static uint16_t beside[(5 + 5 + SIDES + 4 + SIDES * RINGS + FEW_SIDES * FEW_RINGS) * 8]; uint16_t *b = beside;
+  findBeside(small, b); small.beside = b; b += small.faceCount * 8;
+  for (Mesh &m : meshes) if (m.corners) { findBeside(m, b); m.beside = b; b += m.faceCount * 8; }
 }
 const Mesh &meshOf(Shape s) { return meshes[s]; }
+const Mesh &smallBall() { return small; }
 
 }

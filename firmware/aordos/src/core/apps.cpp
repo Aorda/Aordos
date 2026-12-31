@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "../hw/hw.h"
+#include "icons.h"
 #include "apps_data.h"   // made from firmware/aordos/apps and games by tools/aordos.ps1
 
 namespace apps {
@@ -13,17 +14,28 @@ static int n = 0;
 
 // An app describes itself in comments at the top of its file:
 //   --@name Pong        --@color F28C28        --@fullscreen        --@hidden
-//   --@|..####......    twelve of these lines draw the icon
+//   --@part Block 0,2,0 4,4,4 #E8622C 0,45,0 glow      one part of its model: shape, position, size, colour, and if
+//                                                       needed how it is turned, and "glow" or how solid it is (0 to 1)
+static const int MAX_PARTS = 60;
+static bool readPart(const char *line, ModelPart &p) {
+  static const char *const NAMES[] = { "Block", "Ball", "Cylinder", "Wedge", "CornerWedge" };
+  char name[16], look[8] = ""; unsigned long c; p = {}; p.solid = 1;
+  int n = sscanf(line, "%15s %f,%f,%f %f,%f,%f #%lx %f,%f,%f %7s", name, &p.position.x, &p.position.y, &p.position.z, &p.size.x, &p.size.y, &p.size.z, &c, &p.turn.x, &p.turn.y, &p.turn.z, look);
+  if (n < 8) return false;
+  p.color = { (uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c };
+  if (!strcmp(look, "glow")) p.glows = true; else if (look[0]) p.solid = strtof(look, nullptr);
+  for (int i = 0; i < 5; i++) if (!strcmp(name, NAMES[i])) { p.shape = (engine::Shape)i; return true; }
+  return false;
+}
 static void readHeader(App &a) {
   snprintf(a.name, sizeof a.name, "%s", a.id);
   a.color = gfx::rgb(120, 120, 130); a.hidden = a.fullscreen = a.game = false;
-  memset(a.icon, 0, sizeof a.icon);
-  int row = 0;
+  static ModelPart found[MAX_PARTS]; int n = 0;
   for (const char *s = a.source, *end = s + a.size; s < end && s[0] == '-' && s + 1 < end && s[1] == '-';) {
     const char *e = (const char *)memchr(s, '\n', end - s);
     if (!e) e = end;
-    char line[64]; int len = e - s;
-    if (len > 63) len = 63;
+    char line[112]; int len = e - s;
+    if (len > 111) len = 111;
     memcpy(line, s, len); line[len] = 0;
     while (len && (line[len - 1] == '\r' || line[len - 1] == ' ')) line[--len] = 0;
     if (!strncmp(line, "--@name ", 8)) snprintf(a.name, sizeof a.name, "%s", line + 8);
@@ -31,14 +43,22 @@ static void readHeader(App &a) {
     else if (!strcmp(line, "--@fullscreen")) a.fullscreen = true;
     else if (!strcmp(line, "--@hidden")) a.hidden = true;
     else if (!strcmp(line, "--@game")) a.game = true;
-    else if (!strncmp(line, "--@|", 4) && row < gfx::ICON) { for (int i = 0; i < gfx::ICON && line[4 + i]; i++) if (line[4 + i] == '#') a.icon[row] |= 1 << (gfx::ICON - 1 - i); row++; }
+    else if (!strncmp(line, "--@part ", 8) && n < MAX_PARTS && readPart(line + 8, found[n])) n++;
     s = e + 1;
   }
+  if (!n) {   // no model: a crate in the colour of the app
+    int c = a.color; engine::Rgb own = { (uint8_t)((c >> 11) * 255 / 31), (uint8_t)((c >> 5 & 63) * 255 / 63), (uint8_t)((c & 31) * 255 / 31) }, wood = { 196, 150, 96 };
+    found[n++] = { engine::BOX, false, 1, { 0, 2.4f, 0 }, { 4.6f, 4.4f, 4.6f }, {}, own };
+    for (int y = 0; y < 2; y++) for (int s = 0; s < 4; s++) found[n++] = { engine::BOX, false, 1, { s < 2 ? s * 4.6f - 2.3f : 0, y * 4.2f + 0.3f, s < 2 ? 0 : s * 4.6f - 11.5f }, { s < 2 ? 0.6f : 5.2f, 0.6f, s < 2 ? 5.2f : 0.6f }, {}, wood };
+  }
+  a.parts = (ModelPart *)hw::slowAlloc(n * sizeof(ModelPart)); a.partCount = a.parts ? n : 0;
+  if (a.parts) memcpy(a.parts, found, n * sizeof(ModelPart));
 }
 
 static App *add(const char *id, const char *source, size_t size) {
   App *a = find(id);
-  if (!a) { if (n == MAX) return nullptr; a = &list[n++]; a->source = nullptr; }
+  if (!a) { if (n == MAX) return nullptr; a = &list[n++]; memset(a, 0, sizeof *a); }
+  icons::forget(*a); hw::slowFree(a->parts); a->parts = nullptr;
   if (hw::isSlow(a->source)) hw::slowFree((void *)a->source);
   snprintf(a->id, sizeof a->id, "%s", id);
   a->source = source; a->size = size;

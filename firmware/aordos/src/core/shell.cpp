@@ -10,6 +10,7 @@
 #include "events.h"
 #include "gfx.h"
 #include "host.h"
+#include "icons.h"
 
 namespace shell {
 
@@ -26,6 +27,16 @@ static enum Owner : uint8_t { NOBODY, APP, SYSTEM } owner[hw::MAX_FINGERS];
 static int pressedButton = 0;                    // 1 = home, 2 = restart
 static int pressedFinger = -1, pulledFrom = -1;
 
+// An app that closes shrinks into a circle, and the next one grows out of it. The home screen makes the first half
+// itself when it opens an app, because there the circle begins at the building.
+static const uint32_t CLOSING = 170, OPENING = 260;   // milliseconds
+bool hurry = false;
+static uint32_t closingSince = 0, openingSince = 0;     // 0 = not now
+static gfx::Color curtain = 0;                          // the colour around the circle
+bool busy() { return next || openingSince; }
+static bool homeBroken = false;                         // the planet caused trouble: the home screen starts without 3D
+static uint32_t now() { uint32_t t = hw::millis(); return t ? t : 1; }
+
 void log(const char *format, ...) {
   char line[260];
   va_list a; va_start(a, format); vsnprintf(line, sizeof line, format, a); va_end(a);
@@ -36,17 +47,19 @@ bool open(const char *id, const char *arg) {
   if (a) { next = a; hasArgument = arg; snprintf(argument, sizeof argument, "%s", arg ? arg : ""); }
   return a != nullptr;
 }
-void home() { open("home"); }
+void home() { open("home"); }   // the home screen learns in switchApp where you come from
 const char *appId() { return next ? next->id : current ? current->id : ""; }
 bool hasFailed() { return failed && !next; }
 
-static bool isHome() { return current && !strcmp(current->id, "home"); }
+static bool isHomeApp(const App *a) { return a && !strcmp(a->id, "home"); }
+static bool isHome() { return isHomeApp(current); }
 static bool barShown() { return failed || !current->fullscreen || (int32_t)(barUntil - hw::millis()) > 0; }
 static int appTop() { return current->fullscreen ? 0 : BAR; }
 
 static char title[50], message[700];                        // what went wrong, for the error screen
 static void fail() {
   failed = true;
+  if (isHome()) homeBroken = true;
   snprintf(title, sizeof title, "%s stopped", current->name);
   snprintf(message, sizeof message, "%s", host::error());   // closing the app clears it
   log("%s stopped: %s", current->name, message);
@@ -62,7 +75,7 @@ static int buttonAt(int x, int y) {
 
 static void handle(const Event &e) {
   if (e.kind >= Event::KEY_DOWN) {
-    if (!strcmp(e.key, "escape")) { if (e.kind == Event::KEY_DOWN) home(); }
+    if (!strcmp(e.key, "escape") && (failed || !isHome())) { if (e.kind == Event::KEY_DOWN) home(); }
     else if (!failed && !host::input(e, 0)) fail();
     return;
   }
@@ -91,21 +104,31 @@ static void handle(const Event &e) {
 }
 
 static void switchApp() {
-  App *a = next;
-  next = nullptr;
+  App *a = next, *from = current;
+  next = nullptr; closingSince = 0;
   host::close();
   hw::setActivity(a->name);
+  if (isHomeApp(a) && homeBroken) { strcpy(argument, "!flat"); hasArgument = true; }
+  else if (isHomeApp(a) && !hasArgument && from && from != a) { snprintf(argument, sizeof argument, "%s", from->id); hasArgument = true; }
+  curtain = isHomeApp(a) && from ? from->color : a->color;
+  openingSince = from && from != a && !hurry ? now() : 0;
   current = a; failed = false; barUntil = 0; pressedButton = 0; pressedFinger = pulledFrom = -1;
   for (auto &o : owner) o = NOBODY;   // fingers still down belong to the old app
-  if (!host::open(a, hw::W, hw::H - appTop(), hasArgument ? argument : nullptr)) fail();
+  if (!host::open(a, hw::W, hw::H - appTop(), hasArgument ? argument : nullptr)) { fail(); openingSince = 0; }
+  if (openingSince) openingSince = now();   // starting the app does not count
 }
 
 static void drawBar() {
   gfx::area(0, 0, hw::W, BAR);
   gfx::clear(INK);
-  if (pressedButton == 1) gfx::rect(6, 6, HOME_WIDTH - 12, BAR - 12, PRESSED, 10);
-  gfx::text("\xE2\x86\x90 Home", 20, 10, PAPER, gfx::NORMAL);
-  gfx::text(current->name, (hw::W - gfx::textWidth(current->name, strlen(current->name), gfx::NORMAL)) / 2, 10, PAPER, gfx::NORMAL);
+  if (pressedButton == 1) gfx::rect(6, 5, HOME_WIDTH - 26, BAR - 10, PRESSED, 12);
+  // The way home is a little planet
+  gfx::rect(24, 9, 8, 14, rgb(255, 201, 60), 2); gfx::rect(35, 13, 7, 10, rgb(232, 98, 44), 2);
+  gfx::circle(33, 31, 13, rgb(93, 187, 99)); gfx::circle(29, 34, 5, rgb(63, 155, 220));
+  gfx::text("Home", 58, 10, PAPER, gfx::NORMAL);
+  const int icon = 34, width = gfx::textWidth(current->name, strlen(current->name), gfx::NORMAL), x = (hw::W - width - icon - 12) / 2;
+  if (!failed) icons::draw(*current, x, (BAR - icon) / 2, icon);   // the error screen must work without the 3D renderer
+  gfx::text(current->name, x + icon + 12, 10, PAPER, gfx::NORMAL);
   int64_t t = hw::clock();
   if (t) {
     char s[8]; snprintf(s, sizeof s, "%02d:%02d", (int)(t / 3600 % 24), (int)(t / 60 % 60));
@@ -143,14 +166,18 @@ static void keepPace(uint32_t workUs) {
   static int pace = 1, late = 0, early = 0;
   const float room = hw::REFRESH_US * pace, faster = hw::REFRESH_US * (pace - 1);
   if (workUs > room * 0.985f) { early = 0; if (++late >= 3 && pace < 4) { pace++; late = 0; } }
-  else if (pace > 1 && workUs < faster * 0.93f) { late = 0; if (++early >= 25) { pace--; early = 0; } }
+  else if (pace > 1 && workUs < faster * 0.95f) { late = 0; early += workUs < faster * 0.85f ? 9 : 1; if (early >= 25) { pace--; early = 0; } }   // with plenty of room at once, for example when a swipe begins
   else { early = 0; if (late > 0) late--; }
   hw::setPace(pace);
 }
 
 static void picture() {
   hw::alive();
-  if (next) { switchApp(); last = hw::micros(); }
+  if (next) {
+    bool animate = !hurry && current && current != next && !failed && host::running() && !isHome();
+    if (animate && !closingSince) closingSince = now();
+    if (!animate || hw::millis() - closingSince >= CLOSING) { switchApp(); last = hw::micros(); }
+  }
   uint32_t t0 = hw::micros();
   float dt = (t0 - last) * 1e-6f; last = t0;
   if (dt > 0.005f) {   // right after opening an app dt means nothing
@@ -160,14 +187,19 @@ static void picture() {
   }
   events::pollTouch();
   dev::poll();
-  for (Event e; !next && events::pop(e);) handle(e);
+  for (Event e; events::pop(e);) if (!next) handle(e);   // nothing can be pressed while an app closes
   uint32_t t1 = hw::micros();
-  if (next) return;
+  if (next && (!closingSince || !host::running())) return;
   if (!failed && !host::update(dt > 0.1f ? 0.1f : dt)) fail();
   uint32_t t2 = hw::micros();
   if (!failed) { gfx::area(0, appTop(), hw::W, hw::H - appTop()); if (!host::draw()) fail(); }
   if (failed) drawError();
   if (barShown()) drawBar();
+  if (closingSince || openingSince) {
+    float t = closingSince ? 1 - (hw::millis() - closingSince) / (float)CLOSING : (hw::millis() - openingSince) / (float)OPENING;
+    if (openingSince && (t >= 1 || failed)) openingSince = 0;
+    else { gfx::area(0, 0, hw::W, hw::H); gfx::around(hw::W / 2, hw::H / 2, (t < 0 ? 0 : t * t) * 470, closingSince ? current->color : curtain); }
+  }
   uint32_t t3 = hw::micros();
   uint32_t waited = hw::waited();
   keepPace(t3 - t0 - waited);
@@ -200,6 +232,7 @@ void run() {
     current = next; next = nullptr; failed = true;
     snprintf(title, sizeof title, "Aordos restarted");
     snprintf(message, sizeof message, "Something went wrong and the GIGA had to restart.\n%s", hw::lastCrash());
+    homeBroken = !strncmp(hw::lastCrash(), "Home:", 5);
     log("restarted after a crash in %s", hw::lastCrash());
   }
   for (;;) picture();

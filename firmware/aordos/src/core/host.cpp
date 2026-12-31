@@ -7,7 +7,9 @@
 #include "../hw/hw.h"
 #include "compiler.h"
 #include "engine_api.h"
+#include "icons.h"
 #include "shell.h"
+#include "stage_api.h"
 #include "types.h"
 #include "vm.h"
 
@@ -60,7 +62,7 @@ static int screenIcon(lua_State *S) {
   if (gfx::isIn3D()) luaL_error(S, "icons can only be drawn after engine.draw");
   App *a = apps::find(luaL_checkstring(S, 1));
   if (!a) luaL_error(S, "there is no app called '%s'", lua_tostring(S, 1));
-  gfx::icon(a->icon, num(S, 2), num(S, 3), luaL_checkinteger(S, 4), color(S, 5));
+  icons::draw(*a, num(S, 2), num(S, 3), luaL_checkinteger(S, 4));
   return 0;
 }
 
@@ -199,6 +201,7 @@ void close() {
   if (!vm.L) return;
   if (T && appRef != LUA_NOREF && !call({ Call::STOP })) shell::log("%s failed while stopping: %s", app->name, errorText);
   engine_api::close();
+  stage_api::close();
   T = nullptr;
   vm.close();
 }
@@ -219,6 +222,7 @@ bool open(App *a, int width, int height, const char *argument) {
   lua_pushinteger(S, height); lua_setfield(S, -2, "height");
   luaL_register(S, "system", SYSTEM);
   engine_api::add(S);
+  stage_api::add(S);
   lua_settop(S, 0);
   bool ok = prelude && luau_load(S, "=Aordos", prelude, preludeSize, 0) == 0 && lua_pcall(S, 0, 1, 0) == 0;
   if (!ok) {

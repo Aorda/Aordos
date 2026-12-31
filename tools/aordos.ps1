@@ -5,6 +5,7 @@
 #   aordos.ps1 shot picture.png      saves what is on the screen
 #   aordos.ps1 test [apps|games|cycles]   runs the apps in firmware/aordos/tests, which misbehave on purpose, and opens and closes apps many times
 #   aordos.ps1 do "open pong; wait 500; shot a.png; stat; log"
+#     profile 3 shows where the time goes, for 3 seconds
 #     also: home, tap X Y, down FINGER X Y, up FINGER, key NAME down|up, time, cycle APP TIMES, state, game (speed of the running game), bench3d PARTS, restart, ping
 param([Parameter(Mandatory)][string]$Command, [string]$Argument)
 $ErrorActionPreference = 'Stop'
@@ -62,7 +63,7 @@ $script:port = $null
 function Open-Giga {
   $p = New-Object IO.Ports.SerialPort (Find-Giga), 115200
   $p.DtrEnable = $true; $p.RtsEnable = $true; $p.ReadTimeout = 12000; $p.WriteTimeout = 3000; $p.ReadBufferSize = 1MB; $p.NewLine = "`n"; $p.Encoding = [Text.Encoding]::UTF8
-  $p.Open(); $script:port = $p; Start-Sleep -Milliseconds 80; $p.DiscardInBuffer(); $p.WriteLine('ping'); $r = $p.ReadLine()
+  $p.Open(); $script:port = $p; Start-Sleep -Milliseconds 80; $p.DiscardInBuffer(); $p.ReadTimeout = 2500; try { $p.WriteLine('ping'); $r = $p.ReadLine() } catch { $p.Close(); throw }; $p.ReadTimeout = 12000   # closed, or the next try would find the port taken
   if ($r -notlike 'AORDOS*') { $p.Close(); throw "Unexpected answer: $r" }
 }
 function Read-Bytes([int]$n) { $b = New-Object byte[] $n; $k = 0; while ($k -lt $n) { $k += $port.Read($b, $k, $n - $k) }; , $b }
@@ -92,6 +93,23 @@ function Send-App([string]$file) {
   for ($k = 0; $k -lt $bytes.Length; $k += 128) { $port.Write($bytes, $k, [Math]::Min(128, $bytes.Length - $k)); [void]$port.ReadByte() }
   [void]$port.ReadLine(); "$id`: $($port.ReadLine())"
 }
+# Asks the GIGA where its processor spends the time, and looks up the names. Needs the build that is running on the GIGA
+function Show-Profile([int]$seconds) {
+  $tools = Split-Path (Get-ChildItem "$env:LOCALAPPDATA\Arduino15\packages\arduino\tools\arm-none-eabi-gcc\*\bin\arm-none-eabi-nm.exe" | Select-Object -Last 1).FullName; $elf = "$build\aordos.ino.elf"
+  $starts = New-Object Collections.Generic.List[long]; $names = New-Object Collections.Generic.List[string]
+  foreach ($l in & "$tools\arm-none-eabi-nm.exe" -C -n $elf) { if ($l -match '^(08[0-9a-f]{6}) [tTwW] (.+)') { $starts.Add([Convert]::ToInt64($Matches[1], 16)); $names.Add($Matches[2]) } }
+  $port.ReadTimeout = $seconds * 1000 + 8000; $port.WriteLine("profile $seconds")
+  $head = $port.ReadLine(); if ($head -notmatch '^PROFILE (\d+)') { throw "Unexpected answer: $head" }; $all = [int]$Matches[1]
+  $places = @(); while (($r = $port.ReadLine()) -ne 'END') { $a, $n = $r -split ' '; $places += [pscustomobject]@{ At = [Convert]::ToInt64($a, 16); Count = [int]$n } }
+  $sums = @{}
+  foreach ($p in $places) { $i = $starts.BinarySearch($p.At + 16); if ($i -lt 0) { $i = (-bnot $i) - 1 }; $sums[$names[$i]] += $p.Count }
+  $sums.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 22 | ForEach-Object { '{0,6:P1}  {1}' -f ($_.Value / $all), $_.Key }
+  'Busiest lines:'
+  $lines = @(& "$tools\arm-none-eabi-addr2line.exe" -e $elf @($places | ForEach-Object { '0x{0:x}' -f ($_.At + 16) })); $sums = @{}
+  for ($i = 0; $i -lt $places.Count; $i++) { $sums[($lines[$i] -replace '^.*[\\/]src[\\/]' -replace ' \(disc.*$' -replace '^.*[\\/]mbed_giga[\\/]')] += $places[$i].Count }
+  $sums.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 34 | ForEach-Object { '{0,6:P1}  {1}' -f ($_.Value / $all), $_.Key }
+  $port.ReadTimeout = 12000
+}
 function Send-Line([string]$line) {
   $w = $line -split '\s+'
   switch ($w[0]) {
@@ -99,8 +117,9 @@ function Send-Line([string]$line) {
     'shot' { Save-Shot $line.Substring(5); return }
     'push' { Send-App $line.Substring(5); return }
     'tap' { Send-Line "down 0 $($w[1]) $($w[2])"; Start-Sleep -Milliseconds 120; Send-Line 'up 0'; return }
+    'profile' { Show-Profile ([int]$w[1]); return }
     'log' { $port.WriteLine('log'); while (($r = $port.ReadLine()) -ne 'END') { "  $r" }; return }
-    'time' { $line = 'time ' + [int64](New-TimeSpan ([datetime]'1970-01-01') (Get-Date)).TotalSeconds }
+    'time' { if ($w.Count -eq 1) { $line = 'time ' + [int64](New-TimeSpan ([datetime]'1970-01-01') (Get-Date)).TotalSeconds } }   # or: time SECONDS, to see another time of day
   }
   $port.WriteLine($line)
   try { if ($w[0] -in 'state', 'stat', 'game', 'ping') { $port.ReadTimeout = 2500 }; $r = $port.ReadLine() }
@@ -127,7 +146,8 @@ function Invoke-Test([string]$which) {
     if ($all -match 'left \d+ bytes behind') { $bad++; '      lost memory' }
   }
   foreach ($app in $(if ($which -in '', 'cycles') { 'pong', 'system', 'worlds sky-steps' })) { [void](Get-Log); Send-Line "cycle $app 50"; $done = $null; for ($i = 0; $i -lt 120 -and -not $done; $i++) { Start-Sleep -Milliseconds 250; $done = Get-Log | Where-Object { $_ -match 'done|stopped|behind' } }
-    $ok = "$done" -match 'slow memory \+0 bytes'; if (-not $ok) { $bad++ }; '{0}  {1}' -f $(if ($ok) { 'ok  ' } else { 'FAIL' }), "$done" }
+    # The home screen itself may use a few bytes more or less, but losing only 16 bytes per round would already be 800
+    $ok = "$done" -match 'slow memory ([+-]\d+) bytes' -and [Math]::Abs([int]$Matches[1]) -lt 400; if (-not $ok) { $bad++ }; '{0}  {1}' -f $(if ($ok) { 'ok  ' } else { 'FAIL' }), "$done" }
   $m = Get-Answer 'memtest'; if ($m -notmatch ' 0 mistakes, everything back') { $bad++; 'FAIL' }; $m
   Get-Answer 'stat'
   Send-Line 'restart'   # forgets the test apps

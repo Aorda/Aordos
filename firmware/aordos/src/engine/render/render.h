@@ -1,16 +1,26 @@
-// Draws a scene into the 400x240 picture. Knows nothing about objects or scripts.
+// Draws a scene. Knows nothing about objects or scripts.
 #pragma once
 #include "../scene/scene.h"
 
 namespace engine {
 namespace render {
 
-struct Stats { int drawn, faces; uint32_t pixels, sortUs, drawUs; };
+struct Stats { int drawn, faces, missed, lines;   // missed: faces that found no room
+  uint32_t pixels, sortUs, drawUs, clearUs, copyUs; };   // the last two: parts of drawUs, for sharp pictures. Waiting for the screen is left out
 extern Stats stats;
 
-bool begin();                 // takes the fast memory for the depth buffer; false if there is not enough
+void begin();                 // before the first draw(), for example when a game opens
 void end();
-void draw(Scene &scene);
+void draw(Scene &scene);      // into the 400x240 picture, for games
+
+// For Aordos's own screens: 800x480 with smooth edges and see-through parts, straight onto the frame.
+void beginSharp();            // before the first drawSharp()
+void endSharp();              // once for every beginSharp()
+// quick: only every second column, doubled, in little more than half the time. For fast movement, where nobody sees it.
+void drawSharp(Scene &scene, bool quick = false);
+// The same into a square picture of its own, without beginSharp(), in the screen's order: pixel (x, y) is out[x * size + size - 1 - y]
+const int LARGEST = 200;
+void drawSmall(Scene &scene, uint16_t *out, int size);
 
 // Where a point of the world appears on the 800x480 screen. False when it is behind the camera.
 bool project(const View &view, V3 point, float &x, float &y, float &depth);

@@ -9,6 +9,7 @@
 namespace engine {
 namespace game {
 
+static bool drawing = false;      // has asked the renderer for its memory
 static World *world = nullptr; static Scripts *scripts = nullptr;
 static char stopped[300];
 static float leftover = 0, yaw = 0, pitch = -0.35f, zoom = 14;   // leftover: time not yet used by a physics step
@@ -41,7 +42,7 @@ bool open(const char *name, const char *source, size_t size, char *error, int er
   stopped[0] = 0; written = 0; leftover = 0; yaw = 0; pitch = -0.35f; zoom = seen = 14; turnX = turnY = 0;
   memset(fingers, 0, sizeof fingers); memset(held, 0, sizeof held); shown = {}; count = {};
   auto fail = [&](const char *why) { snprintf(error, errorSize, "%s", why); close(); return false; };
-  if (!render::begin()) return fail("There is not enough fast memory for 3D pictures.");
+  render::begin(); drawing = true;
   world = make<World>();
   if (!world || !world->open()) return fail("There is not enough memory for this game.");
   scripts = make<Scripts>(*world);
@@ -68,7 +69,8 @@ bool open(const char *name, const char *source, size_t size, char *error, int er
 void close() {
   if (scripts) { scripts->close(); drop(scripts); scripts = nullptr; }
   if (world) { world->cleanUp(); drop(world); world = nullptr; }
-  forgetNames(); render::end();
+  forgetNames();
+  if (drawing) { render::end(); drawing = false; }
   if (memoryUsed()) shell::log("the engine left %u bytes behind", (unsigned)memoryUsed());
 }
 

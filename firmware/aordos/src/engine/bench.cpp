@@ -8,7 +8,7 @@ namespace engine {
 static float hue(float h, int n) { float k = fmodf(n + h * 6, 6); return 0.95f - 0.95f * 0.75f * fmaxf(0, fminf(fminf(k, 4 - k), 1)); }
 
 void bench(int parts, char *result, int size, bool shapes, int pace) {
-  if (!render::begin()) { snprintf(result, size, "not enough fast memory"); return; }
+  render::begin();
   uint32_t total = 0, sort = 0, drawing = 0, copying = 0, longest = 0; render::Stats s;
   const int PICTURES = 100;
   hw::setPace(pace);

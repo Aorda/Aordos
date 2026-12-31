@@ -22,6 +22,13 @@ const int W3 = 400, H3 = 240;
 uint16_t *picture3d();     // pixel (x, y) is picture3d()[x * H3 + H3 - 1 - y]. Waits until it is free
 void show3d();             // doubles it onto the whole frame; draw 2D on top afterwards
 
+// Or 3D at full size, in upright strips. While one strip is drawn, the graphics unit already copies the one before.
+const int STRIP = 100, STRIPS = W / STRIP;
+void sendStrip(int k, const uint16_t *pixels);   // starts copying it onto the frame. Pixel (x, y) is pixels[(x - k * STRIP) * H + H - 1 - y]
+void sendWideStrip(int k, const uint16_t *pixels);   // the same, but every column becomes two. Then 4 strips fill the frame
+void carryOn();            // call this often in between: a wide strip is copied in two halves, and this starts the second
+void finishStrips();       // waits for the last copy; draw 2D on top afterwards
+
 // Touch
 const int MAX_FINGERS = 5;
 struct Finger { uint8_t id; int16_t x, y; };
@@ -47,6 +54,19 @@ size_t slowTotal();
 size_t slowLargest();      // the largest piece that is still in one
 size_t fastFree();
 size_t programSize();
+// 192 KB of fast memory that belongs to the 3D renderer for good, so that a picture can never fail for lack of one
+// large free piece. What is in it only has to last for one picture, so everyone who draws in 3D shares it.
+// In plain mode, writing goes past the processor's cache, which would first fetch the old pixels, and the graphics unit
+// sees it at once.
+const size_t PICTURE_SIZE = 192000;
+void *pictureMemory();
+void pictureMode(bool plain);
+// 122 KB right beside the processor (DTCM), as fast as it gets. Nothing else uses it: it belongs to the 3D renderer.
+const size_t TIGHT_SIZE = 122 * 1024;
+inline void *tight() { return (void *)0x20000400; }   // the first bytes hold the interrupt table
+void runTight(void (*task)());         // runs a task with a stack of 4 KB in that memory, and waits for it
+inline void *spareBank() { return (void *)0x30000000; }   // the memory of picture3d(), for other use while no game is drawn
+const size_t SPARE_SIZE = 250 * 1024;
 
 // Runs a task with its own stack in slow memory and waits for it. Returns false if there is no memory.
 bool runWithStack(void (*task)(), size_t stackSize);
@@ -69,6 +89,11 @@ void alive();                           // call at least every 6 seconds, or the
 void setActivity(const char *what);     // what to blame if it crashes now
 const char *lastCrash();                // why the GIGA restarted, or nullptr after a normal start
 bool safeMode();                        // true after 3 crashes in a row right after starting
+
+// Finds out where the time goes: 10,000 times a second, notes which instruction the processor is at. counts[i] is for
+// the 32 bytes of program from 0x08040000 + i * 32 on.
+const int PROFILE_SIZE = 40000;
+void profile(uint16_t *counts);         // nullptr stops it
 
 // USB connection to a PC, only used for development
 int usbRead();             // -1 = nothing there

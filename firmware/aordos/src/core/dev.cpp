@@ -97,17 +97,38 @@ static void testMemory() {
 
 // Opens and closes an app many times, to see whether memory gets lost
 // The memory of the running app itself is left out, because that changes all the time.
-static struct { char id[16], argument[16]; int left, wait; size_t slow, fast; bool inApp; } cycle;
+static struct { char id[16], argument[16]; int left, wait; size_t slow, fast; bool inApp, warm; } cycle;
+static void measureCycle() { cycle.slow = hw::slowUsed() - host::memoryUsed(); cycle.fast = hw::fastFree(); }
 static void stepCycle() {
-  if (!cycle.left || cycle.wait-- > 0) return;
+  if (!cycle.left || shell::busy() || cycle.wait-- > 0) return;
   cycle.wait = 2;
   if (cycle.inApp) {
     shell::home(); cycle.inApp = false;
+    if (!cycle.warm) return;   // the first round does not count: Aordos keeps the icons it had to draw
     if (--cycle.left == 0) { cycle.left = -1; cycle.wait = 4; }
   } else if (cycle.left < 0) {
     char s[160]; snprintf(s, sizeof s, "cycle %s done | slow memory %+d bytes | fast memory %+d bytes", cycle.id, (int)(hw::slowUsed() - host::memoryUsed() - cycle.slow), (int)(cycle.fast - hw::fastFree()));
-    log(s); cycle.left = 0;
-  } else { shell::open(cycle.id, cycle.argument[0] ? cycle.argument : nullptr); cycle.inApp = true; }
+    log(s); cycle.left = 0; shell::hurry = false;
+  } else {
+    if (!cycle.warm) { cycle.warm = cycle.slow != 0; measureCycle(); }
+    shell::open(cycle.id, cycle.argument[0] ? cycle.argument : nullptr); cycle.inApp = true;
+  }
+}
+
+// Collects where the processor is for some seconds, then lists the busiest places. aordos.ps1 profile turns them into names
+static uint16_t *profiled = nullptr; static uint32_t profileEnd = 0;
+static void stepProfile() {
+  if (!profiled || (int32_t)(hw::millis() - profileEnd) < 0) return;
+  hw::profile(nullptr);
+  uint32_t all = 0; for (int i = 0; i < hw::PROFILE_SIZE; i++) all += profiled[i];
+  say("PROFILE %u", (unsigned)all);
+  for (int k = 0; k < 400; k++) {
+    int best = 0; for (int i = 1; i < hw::PROFILE_SIZE; i++) if (profiled[i] > profiled[best]) best = i;
+    if (profiled[best] * 2000u < all) break;
+    say("%x %u", 0x08040000 + best * 32, profiled[best]); profiled[best] = 0; hw::alive();
+  }
+  say("END");
+  hw::slowFree(profiled); profiled = nullptr;
 }
 
 static bool holdPicture = false;   // leaves a test picture on the screen long enough for a screenshot
@@ -128,12 +149,15 @@ static void run(char *line) {
   else if (sscanf(line, "push %15s %d", a, &x) == 2) receive(a, x);
   else if (sscanf(line, "cycle %15s %d", a, &x) == 2 || sscanf(line, "cycle %15s %15s %d", a, b, &x) == 3) {
     if (!apps::find(a) || x < 1) { say("ERR"); return; }
-    snprintf(cycle.id, sizeof cycle.id, "%s", a); snprintf(cycle.argument, sizeof cycle.argument, "%s", b); cycle.left = x; cycle.wait = 2; cycle.inApp = false;
-    cycle.slow = hw::slowUsed() - host::memoryUsed(); cycle.fast = hw::fastFree(); say("OK");
+    snprintf(cycle.id, sizeof cycle.id, "%s", a); snprintf(cycle.argument, sizeof cycle.argument, "%s", b); cycle.left = x; cycle.wait = 2; cycle.inApp = cycle.warm = false; cycle.slow = 0; shell::hurry = true; say("OK");
   }
   else if (sscanf(line, "bench3d %d %d %d", &x, &y, &f) >= 1) { char s[300]; engine::bench(x, s, sizeof s, y, f > 1 ? f : 1); say("%s", s); holdPicture = true; }
   else if (!strcmp(line, "m4")) say(hw::secondCoreStarts() ? "The second processor starts by itself. 'm4 off' stops that for good." : "The second processor stays off.");
   else if (!strcmp(line, "m4 off")) { say("OK"); hw::sleep(100); hw::keepSecondCoreOff(); }
+  else if (sscanf(line, "profile %d", &x) == 1) {   // answers after x seconds
+    if (profiled || !(profiled = (uint16_t *)hw::slowAlloc(hw::PROFILE_SIZE * 2))) { say("ERR"); return; }
+    memset(profiled, 0, hw::PROFILE_SIZE * 2); profileEnd = hw::millis() + x * 1000; hw::profile(profiled);
+  }
   else if (!strcmp(line, "memtest")) testMemory();
   else if (!strcmp(line, "state")) say("%s %s", shell::appId(), shell::hasFailed() ? "failed" : "running");
   else if (!strcmp(line, "crash")) { say("OK"); hw::sleep(50); ((void (*)())0xDEAD0001)(); }   // to test the restart after a crash
@@ -154,7 +178,7 @@ static void run(char *line) {
 
 void poll() {
   static char line[100]; static size_t n = 0;
-  stepCycle();
+  stepCycle(); stepProfile();
   for (int c; (c = hw::usbRead()) >= 0;) {
     if (c == '\n') {
       line[n] = 0; n = 0; run(line);

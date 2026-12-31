@@ -131,19 +131,55 @@ void show3d() {
 }
 #pragma GCC pop_options
 
+static uint32_t secondFrom = 0, secondTo = 0;   // the second half of a wide strip, still to be started
+static void startCopy(uint32_t from, uint32_t to, int skip) {
+  DMA2D->CR = 0; DMA2D->FGPFCCR = 2; DMA2D->OPFCCR = 2;
+  DMA2D->FGMAR = from; DMA2D->FGOR = 0; DMA2D->OMAR = to; DMA2D->OOR = skip; DMA2D->NLR = H << 16 | STRIP;
+  DMA2D->CR = DMA2D_CR_START;
+}
+void carryOn() {
+  if (!secondFrom || DMA2D->CR & DMA2D_CR_START) return;
+  startCopy(secondFrom, secondTo, H); secondFrom = 0;
+}
+static void waitForCopy() { while (secondFrom) carryOn(); while (DMA2D->CR & DMA2D_CR_START) {} }
+void sendWideStrip(int k, const uint16_t *pixels) {
+  uint16_t *out = frame() + k * 2 * STRIP * H;
+  if (k == 0) SCB_CleanInvalidateDCache();
+  __DSB();
+  waitForCopy();
+  startCopy((uint32_t)pixels, (uint32_t)out, H);
+  secondFrom = (uint32_t)pixels; secondTo = (uint32_t)(out + H);
+}
+void sendStrip(int k, const uint16_t *pixels) {   // they must lie in pictureMemory() in plain mode, because the cache is not cleaned for them
+  uint16_t *out = frame() + k * STRIP * H;
+  if (k == 0) SCB_CleanInvalidateDCache();
+  __DSB();
+  waitForCopy();
+  startCopy((uint32_t)pixels, (uint32_t)out, 0);
+}
+void finishStrips() { waitForCopy(); SCB_CleanInvalidateDCache(); }
+
 // ---- Touch: Goodix GT911, read directly (see prototypes/touch-test) ----
 int fingers(Finger out[MAX_FINGERS]) {
   if (!touchAddress) return -1;
   Wire1.beginTransmission(touchAddress);
   Wire1.write(0x81); Wire1.write(0x4E);
   if (Wire1.endTransmission() != 0) return -1;
-  uint8_t d[1 + 8 * MAX_FINGERS]; size_t n = 0;
-  Wire1.requestFrom(touchAddress, sizeof d);
-  while (Wire1.available() && n < sizeof d) d[n++] = Wire1.read();
-  if (n < sizeof d || !(d[0] & 0x80)) return -1;
-  int count = min(d[0] & 0x0F, MAX_FINGERS);
+  // The first byte says whether there is something new, and how many fingers. Reading everything every time took 1 ms
+  if (Wire1.requestFrom(touchAddress, (size_t)1) < 1) return -1;
+  uint8_t state = Wire1.read(), d[8 * MAX_FINGERS]; size_t n = 0;
+  if (!(state & 0x80)) return -1;
+  int count = min(state & 0x0F, MAX_FINGERS);
+  if (count) {
+    Wire1.beginTransmission(touchAddress);
+    Wire1.write(0x81); Wire1.write(0x4F);
+    if (Wire1.endTransmission() != 0) return -1;
+    Wire1.requestFrom(touchAddress, (size_t)(8 * count));
+    while (Wire1.available() && n < sizeof d) d[n++] = Wire1.read();
+    if (n < (size_t)(8 * count)) return -1;   // the chip keeps it, so it comes again next time
+  }
   for (int i = 0; i < count; i++) {
-    const uint8_t *p = d + 1 + 8 * i;
+    const uint8_t *p = d + 8 * i;
     out[i].id = p[0];
     out[i].x = constrain(p[3] | p[4] << 8, 0, W - 1);
     out[i].y = constrain(H - 1 - (p[1] | p[2] << 8), 0, H - 1);
@@ -171,6 +207,23 @@ static void tick() {
 void every100ms(void (*task)()) { tickTask = task; lastAlive = ::millis(); ticker.attach(mbed::callback(tick), std::chrono::milliseconds(100)); }
 
 // ---- Memory ----
+static void plainRegion(int number, uint32_t base, uint32_t from, uint32_t to) {   // 256 KB in 8 parts, of which some are switched on
+  uint32_t off = 0;
+  for (int i = 0; i < 8; i++) { uint32_t a = base + i * 0x8000; if (a < from || a >= to) off |= 1 << i; }
+  MPU->RNR = number; MPU->RBAR = base;
+  // "Write-through": reading uses the cache, writing goes to the memory at once and never fetches old data first.
+  // The processor has a known fault in this mode, which can rarely make it read an old value. So only pixels go here.
+  MPU->RASR = off == 255 ? 0 : 1 << MPU_RASR_XN_Pos | 3 << MPU_RASR_AP_Pos | 1 << MPU_RASR_C_Pos | off << MPU_RASR_SRD_Pos | 17 << MPU_RASR_SIZE_Pos | 1;
+}
+alignas(0x8000) static uint8_t pictures[0x30000];
+static_assert(sizeof pictures >= PICTURE_SIZE, "too small");
+void *pictureMemory() { return pictures; }
+void pictureMode(bool plain) {
+  uint32_t from = (uint32_t)pictures, to = plain ? from + sizeof pictures : from;
+  SCB_CleanInvalidateDCache(); __DMB();
+  plainRegion(6, 0x24000000, from, to); plainRegion(7, 0x24040000, from, to);   // Mbed uses the regions 0 to 3
+  __DSB(); __ISB();
+}
 void *fastAlloc(size_t size) { return malloc(size); }
 void fastFree(void *p) { free(p); }
 // Arduino's own SDRAM.malloc is not used: it cut the free memory into pieces that were too small (see heap.h).
@@ -218,6 +271,15 @@ bool runWithStack(void (*task)(), size_t stackSize) {
   slowFree(stack);
   return true;
 }
+static rtos::Semaphore tightGo(0), tightDone(0); static void (*tightTask)();
+void runTight(void (*task)()) {
+  static rtos::Thread *t = nullptr;
+  if (!t) {
+    t = new rtos::Thread(osPriorityNormal, 4096, (unsigned char *)tight() + TIGHT_SIZE, "tight");
+    t->start([] { for (;;) { tightGo.acquire(); tightTask(); tightDone.release(); } });
+  }
+  tightTask = task; tightGo.release(); tightDone.acquire();
+}
 bool inTask() { return taskThread && rtos::ThisThread::get_id() == taskThread; }
 
 // Luau may nest 200 calls through C++, for example string.gsub inside string.gsub. That needs far more
@@ -241,6 +303,17 @@ size_t mainStackPeak() {
   size_t i = 16;
   while (i < MAIN_STACK && mainStack[i] == 0xA5) i++;
   return MAIN_STACK - i;
+}
+
+// ---- Profile ----
+static uint16_t *profileCounts = nullptr;
+static mbed::Ticker profileTicker;
+void profile(uint16_t *counts) {
+  profileTicker.detach(); profileCounts = counts;
+  if (counts) profileTicker.attach(mbed::callback([] {
+    uint32_t at = (((uint32_t *)__get_PSP())[6] - 0x08040000) / 32;   // where the interrupted task will go on
+    if (at < (uint32_t)PROFILE_SIZE && profileCounts[at] < 65535) profileCounts[at]++;
+  }), std::chrono::microseconds(100));
 }
 
 // ---- USB ----
