@@ -104,7 +104,8 @@ These are cheap today and expensive to change later.
 | Use | Where | Size |
 |---|---|---|
 | 3D picture, 400x240 | second fast bank (M4 core unused) | 188 KB |
-| Depth buffer, 400x240 | main fast RAM | 188 KB |
+| Depth buffer for games, or two strips for the home screen | main fast RAM, reserved for good | 192 KB |
+| Depth and lists for the home screen | tight memory (DTCM), used by nothing else | 126 KB |
 | Two full-screen pictures, 800x480 | SDRAM | 1.5 MB |
 | Luau, for the open app and a Roblox game | SDRAM | 2 MB, enforced per app |
 | Aordos' own stack | SDRAM | 0.5 MB, taken from "spare" |

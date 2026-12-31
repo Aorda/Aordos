@@ -53,11 +53,22 @@ Same order as Roblox:
 - Depth is 16 bits per pixel, in the main fast memory. Near things are drawn first, so hidden pixels cost little.
 - `show3d` may return before the copy is finished; whoever needs the memory next waits. So the copy can later run in the background without changing any other code.
 
+## Sharp pictures
+The home screen and the icons use the same scenes and the same renderer, but another way to draw (`drawSharp`, `drawSmall`): 800x480, soft edges, see-through parts. Games could use it later.
+
+- **Strips:** the picture is drawn in 8 upright strips of 100 columns. While one is drawn, the graphics unit copies the one before.
+- **Two steps:** first all faces are worked out once and noted down in the order they must be drawn, from far to near. Then each strip draws the ones that touch it. Doing both at once was slow, because the slow memory is busy with copying by then.
+- **Soft edges:** a pixel at the outline of a part is mixed with what is behind it, by how much it is covered. Edges between two faces of the same part stay hard, or the background would shine through. Two faces that share an edge must calculate it with exactly the same numbers, or single pixels stay empty.
+- **Quick pictures** (`drawSharp(scene, true)`): only every second column, doubled. 15 ms instead of 19 for the home screen, so it runs at 50.9 pictures a second while it moves and is sharp when it rests.
+- A custom mesh (`Body::mesh`) counts as scenery and is drawn first.
+- Speed was found with `aordos.ps1 profile 3`, which shows where the processor spends its time. **Measure before making anything faster:** several good ideas made no difference at all.
+
 ## Memory
 | What | Where | Size |
 |---|---|---|
-| Picture | second fast bank, 0x30000000 | 188 KB |
-| Depth | main fast memory, only while a game is open | 188 KB |
+| Picture; or the noted faces of a sharp picture | second fast bank, 0x30000000 | 188 KB; up to 250 KB |
+| Depth; or two strips of a sharp picture | main fast memory, reserved for good (`hw::pictureMemory`) | 192 KB |
+| Depth, corners and lists of a sharp picture, and the stack while drawing it | tight memory (DTCM), beside the processor | 126 KB |
 | Bodies, objects, collision grid | slow memory | up to 3 MB |
 | The game's Luau | slow memory | up to 2 MB |
 

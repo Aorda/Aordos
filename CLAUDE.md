@@ -18,13 +18,14 @@ A handheld computer that Arda is building, running his own "OS" on an Arduino. I
 
 This project was planned in another chat. This file and the first two hold everything decided there. The others came later.
 
-## Status (29 Dec 2026, evening)
+## Status (1 Jan 2027)
 - The GIGA has arrived and is connected over USB-C. It first showed no lights because the wrong port was used. It is detected and uploads work. Its port was COM3 while a program runs, COM4 in upload mode.
 - Arduino CLI 1.6.1 and board package `arduino:mbed_giga` 4.6.0 are installed, with the USB drivers.
-- **Aordos boots on the GIGA** (`firmware/aordos`): home screen, Pong and System in Luau, status bar, error screen, automatic restart after a crash. 51 pictures per second. Tested on the board with injected taps and keys, 18 misbehaving apps and 9 misbehaving games. Arda played Pong with real fingers and used the Home button at the screen edge: both work well. Not tested yet: the real keyboard, which is not wired.
+- **Aordos boots on the GIGA** (`firmware/aordos`): home screen, Pong and System in Luau, status bar with icons, error screen, automatic restart after a crash. 51 pictures per second. Tested on the board with injected taps and keys, 18 misbehaving apps and 9 misbehaving games. Arda played Pong with real fingers and used the Home button at the screen edge: both work well. Not tested yet: the real keyboard, which is not wired.
 - Known limit: if even the interrupts stop, only the hardware watchdog restarts the GIGA. Then no reason is shown and it does not count towards safe mode.
 - **The 3D engine runs** (`src/engine`): a Roblox-style obstacle course, Sky Steps, in the Worlds app, with a walking character, touch controls, camera, collisions, tweens, events and leaderstats. 122 parts at 50.9 pictures per second. 88 checks against Roblox's behaviour pass on the board. Loose parts fall, tumble and stack; characters fall apart when they die. A script (`tests/pilot`) finished the course. Not tested yet: real fingers in a 3D game.
-- **Open: the second processor (M4) starts by itself and runs random bytes.** A setting in the chip (option byte BCM4) makes it start at 0x08100000. Aordos is larger than 768 KB, so its own data lies there. In some builds this made the copy to the screen take 9.8 ms instead of 5.1, and it could cause other strange faults. Arduino's RPC library switches the setting off; `aordos.ps1 do "m4 off"` does the same, for good. **Waiting for Arda's yes.** `do m4` shows the state.
+- **The second processor (M4) is switched off for good**, with Arda's yes on 31 December 2026 (`aordos.ps1 do "m4 off"`). It used to start by itself at 0x08100000 and run whatever lay there. That blocked uploads: the bootloader hung at "Erase 0%" or at 0x08100000, and only unplugging helped. If uploads ever hang like that again, check `do m4` first.
+- **The home screen is a small 3D planet** (`apps/home.luau`), and every app is a building on it. Swipe or arrow keys to walk, tap or Enter to go in, swipe up for all apps, type to find one. The sky follows the clock. Icons are drawn by the GIGA from the same models. If the planet fails, a plain page with all apps takes over. Tested on the board with injected taps and keys. **Not tested yet: real fingers, and what Arda thinks of the look.** The insides of System, Pong and Worlds still have the old look, on purpose: first Arda's opinion.
 - Feed Okan is not built: ask Arda how the game works.
 - `prototypes/blink` runs on the real board (checked over USB).
 - `prototypes/giga-engine-test` runs on the real board: 25.5 fps with 100, 300 and 1000 parts. Arda confirmed the picture is upright (USB ports on the left) and smooth. The copy to the screen is the limit, not the engine. Details in `docs/roblox-plan.md`.
@@ -57,6 +58,7 @@ powershell -ExecutionPolicy Bypass -File tools\aordos.ps1 do "open pong; wait 50
 powershell -ExecutionPolicy Bypass -File tools\aordos.ps1 test                 # run after every change to the core
 ```
 - `firmware/aordos/tests/physics/run.ps1` tests the physics on the PC. That is a test, not a simulator: Arda does not want a PC version of Aordos.
+- `aordos.ps1 profile 3` shows where the time goes, by function and by line. `do "time SECONDS"` sets another time, to see the home screen at another time of day.
 - Use `shot` to look at the screen yourself before asking Arda. Look closely, and during play: all tests were green while the character's body stood still at the start, because only a picture showed it.
 - An answer over USB whose length is a multiple of 64 bytes got stuck in the PC. `hw::usbWrite` now prevents that.
 - If the GIGA hangs, opening its port can hang too. Run these commands with a time limit.
@@ -96,14 +98,15 @@ arduino-cli monitor -p COMx --config baudrate=115200
 - Games, levels, pictures and sounds live on the microSD card.
 - What Aordos should do without a PC is listed in `docs/roblox-plan.md`, "Aordos stands on its own".
 - `libraries/Luau` is Roblox's Luau, slimmed for the GIGA. Rebuild it with its `build-luau.sh`. `libraries/LuauCompiler` is the matching compiler; both must come from the same Luau version.
-- Where things are in `firmware/aordos`: `src/hw/giga.cpp` hardware layer, `src/core/shell.cpp` status bar, error screen and switching apps, `src/core/host.cpp` runs one app, `src/core/vm.cpp` one Luau space with its limits (apps and games both use it), `src/core/gfx.cpp` drawing, `src/core/dev.cpp` USB commands, `src/engine` the 3D engine, `apps/` the Luau apps, `games/` the 3D games, `tests/` apps and games that misbehave on purpose, and the engine's self-test.
+- Where things are in `firmware/aordos`: `src/hw/giga.cpp` hardware layer, `src/core/shell.cpp` status bar, error screen and switching apps, `src/core/host.cpp` runs one app, `src/core/vm.cpp` one Luau space with its limits (apps and games both use it), `src/core/gfx.cpp` drawing, `src/core/icons.cpp` icons, `src/core/stage_api.cpp` 3D for apps, `src/core/dev.cpp` USB commands, `src/engine` the 3D engine, `apps/` the Luau apps, `games/` the 3D games, `tests/` apps and games that misbehave on purpose, and the engine's self-test.
 - All slow memory is handed out by `src/hw/heap.cpp`, not by Arduino's `SDRAM.malloc`: that one cut the memory into pieces, so a request for 256 KB failed while 3.9 MB was free. `aordos.ps1 do memtest` checks it.
 - Aordos runs on its own 512 KB stack in slow memory. Luau can nest 200 calls through C++, which used 231 KB in the tests; with 96 KB the GIGA crashed.
 - Luau reports errors by jumping (longjmp). Functions that Luau calls must not hold C++ objects with destructors, such as `std::string`.
 - The engine's own calls into Luau (events, waking threads) run without the memory limit, so they cannot fail halfway. See `NoLimit` in `script/scripts.h`.
 - In functions for Luau, read all optional arguments before pushing anything: a pushed value lands in the place of a missing argument. This went wrong twice.
+- Arduino's `memset` and `memcpy` go byte by byte. For large pieces write a loop with 64-bit steps, and keep GCC from turning it back (see the top of `render.cpp`).
 - Large see-through shapes belong in `engine.draw(function)`, which draws into the small 3D picture; on the full screen they cost four times as much.
-- The 3D test puts its picture at address 0x30000000, a memory bank that is free only while the M4 core is unused. The same goes for the crash note at 0x3800F000.
+- 3D pictures lie at address 0x30000000, a memory bank that is free only while the M4 core is unused. The same goes for the crash note at 0x3800F000.
 - SD card: SdFat, using `SPI1`.
 
 ### Input

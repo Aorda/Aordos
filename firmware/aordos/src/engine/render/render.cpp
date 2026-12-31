@@ -15,7 +15,8 @@ namespace render {
 static int LINE = hw::H3, LINES = hw::W3;     // size of the part that is being drawn
 static int first3 = 0, across3 = hw::W3;       // it may be a strip of a wider picture: where it begins, and how wide the whole is
 static const float NEAR = 0.5f;
-struct Corner { float along, across, near; };   // near: NEAR / distance, 1 at the front
+struct Corner { float along, across, near; };   // near: front / distance, 1 at the very front
+static float front = NEAR;                     // small pictures are taken from far away; then depth starts closer to the parts, or it would be too coarse
 static const int DEPTH_SIZE = hw::H3 * hw::W3;
 
 static uint16_t *depth = nullptr, *picture = nullptr;
@@ -267,7 +268,7 @@ static void fillSoft(const Corner *p, int n, uint16_t color, uint32_t soft, bool
 }
 
 static float focus, focusX;   // how many pixels one stud is at distance 1. focusX: from left to right, half as many in quick pictures
-static inline Corner toScreen(V3 v) { float near = 1 / v.z; return { LINE * 0.5f + v.y * focus * near, across3 * 0.5f + v.x * focusX * near, near * NEAR }; }
+static inline Corner toScreen(V3 v) { float near = 1 / v.z; return { LINE * 0.5f + v.y * focus * near, across3 * 0.5f + v.x * focusX * near, near * front }; }
 static void note(const Corner *p, int n, uint16_t color, uint32_t soft) {
   float a0 = 1e9f, a1 = -1e9f, l0 = 1e9f, l1 = -1e9f;
   for (int i = 0; i < n; i++) { a0 = std::min(a0, p[i].across); a1 = std::max(a1, p[i].across); l0 = std::min(l0, p[i].along); l1 = std::max(l1, p[i].along); }
@@ -392,7 +393,7 @@ static void prepare(Scene &scene) {
   right = cam.right(); up = cam.up(); ahead = -cam.back();
   float sideX = across3 * 0.5f / focusX, sideY = LINE * 0.5f / focus;   // slopes of the edges of the view
   float wideX = sqrtf(1 + sideX * sideX), wideY = sqrtf(1 + sideY * sideY);
-  int n = 0;
+  int n = 0; float closest = 1e6f;
   for (int id = 0, top = scene.top(); id < top; id++) {
     Body &b = scene[id];
     if (!b.used || !b.visible || b.transparency > 250) continue;
@@ -400,11 +401,13 @@ static void prepare(Scene &scene) {
     float z = dot(d, ahead), r = b.radius;
     if (z < -r || fabsf(dot(d, right)) > z * sideX + r * wideX || fabsf(dot(d, up)) > z * sideY + r * wideY) continue;
     if (z > r && r * focus < z * 0.3f) continue;   // smaller than a pixel
+    closest = std::min(closest, z - r);
     items[n++] = { r > 40 || b.mesh ? 1e6f + z : z, id };    // near things first; floors last, because most of them is hidden
   }
   if (smooth) std::sort(items, items + n, [](const Item &a, const Item &b) { return a.key > b.key; });
   else std::sort(items, items + n, [](const Item &a, const Item &b) { return a.key < b.key; });
   count = stats.drawn = n;
+  front = smooth ? std::max(NEAR, closest * 0.95f) : NEAR;
 }
 static void drawItems(Scene &scene) {
   const V3 eye = scene.view.cf.p;

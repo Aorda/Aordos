@@ -547,7 +547,7 @@ function app.draw()
 		text(greeting(now), 40, 26, "normal", "left", onPlanet, night)
 		if now then
 			text(os.date("!%H:%M", now), 34, 50, "huge", "left", onPlanet, true)
-			text(os.date("!%A %d %B", now), 41, 158, "small", "left", onPlanet, night)
+			text(os.date("!%A ", now) .. tonumber(os.date("!%d", now)) .. os.date("! %B", now), 41, 158, "small", "left", onPlanet, night)
 		else
 			text("Aordos", 38, 58, "large", "left", onPlanet)
 		end
