@@ -42,7 +42,11 @@ Same order as Roblox:
 6. Draw the scene at 400x240, double it to 800x480, then the app draws text and controls on top at full size
 
 ## Place files
-`engine/place` reads Roblox's binary files and fills the objects through the class table, like a script would. A new property in the table is read from files without further work. `unpack.cpp` (LZ4) and `zstd.cpp` unpack its pieces. It goes through the file piece by piece and needs only as much extra memory as the largest piece. Every length is checked, because a file may be damaged.
+`engine/place` reads Roblox's binary files and fills the objects through the class table, like a script would. A new property in the table is read from files without further work. Every length is checked, because a file may be damaged.
+
+- **`source.h` reads the format and knows no world.** A `Source` says where the file lies: `InMemory`, or `OnChip` for a file by its name. `Pieces` reads and unpacks one piece after the other, so of a large file never more than one piece is in the memory. `Objects`, `Property` and `Parents` say what is in a piece. Whoever wants something else from a place file than a world uses these too. `pcl.exe LEVEL pieces` is an example.
+- **`place.cpp` builds the world** from that. Each value goes straight into its object.
+- `unpack.cpp` (LZ4) and `zstd.cpp` unpack. A file that was packed once more as a whole (`AORZ`) has to lie in the memory unpacked while it is read: 1.5 MB for Pirate's Heaven. So large levels should be stored with packed pieces instead.
 
 Classes that Aordos cannot show yet (`Sound`, `Decal`, ...) have the flag `LOOSE`: they accept any property and method and do nothing, so that old scripts go on. They are listed in `objects/tools.h`. When one of them gets real behaviour, take it off that list.
 
@@ -108,7 +112,8 @@ The GIGA has room for a few thousand parts, so every request for memory can get 
 | `compare.ps1 OLD NEW` | plays many levels with two versions: equal pictures, equal messages? |
 | `memory-test.ps1` | what happens when a request for memory gets nothing, for every single request |
 | `detail-test.ps1` | do small things flicker when there is not enough time for all of them? |
-| `pcl.exe LEVEL fuzz 800` | 800 damaged copies of a level |
+| `pcl.exe LEVEL fuzz 800` | 800 damaged copies of a level, also with too little memory and from a chip that stops answering |
+| `CHIP=1` in front of any of them | the level is read piece by piece from a file, as on the GIGA |
 
 On the GIGA, `aordos.ps1 do costs` measures the running game: working out what moves together, choosing what is drawn, drawing it.
 

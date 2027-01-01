@@ -2,9 +2,12 @@
 #include <string.h>
 
 namespace engine {
+namespace place {
 
-// The data is a row of steps. Each one copies some new bytes, and then repeats something that was already unpacked.
-bool unpackLz4(const uint8_t *from, size_t size, uint8_t *to, size_t room) {
+const char DAMAGED[] = "The file is damaged", NO_MEMORY[] = "There is not enough memory for this level";
+
+// LZ4. The data is a row of steps. Each one copies some new bytes, and then repeats something that was already unpacked.
+static bool unpackLz4(const uint8_t *from, size_t size, uint8_t *to, size_t room) {
   const uint8_t *end = from + size; uint8_t *out = to, *outEnd = to + room;
   auto longer = [&](size_t &n) { for (uint8_t b = 255; b == 255;) { if (from >= end) return false; b = *from++; n += b; } return true; };
   while (from < end) {
@@ -24,5 +27,7 @@ bool unpackLz4(const uint8_t *from, size_t size, uint8_t *to, size_t room) {
   }
   return out == outEnd;
 }
+const char *unpack(const uint8_t *from, size_t size, uint8_t *to, size_t room) { return isZstd(from, size) ? unpackZstd(from, size, to, room) : unpackLz4(from, size, to, room) ? nullptr : DAMAGED; }
 
+}
 }

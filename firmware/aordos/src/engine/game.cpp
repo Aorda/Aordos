@@ -5,7 +5,6 @@
 #include "../hw/hw.h"
 #include "objects/tools.h"
 #include "place/place.h"
-#include "place/unpack.h"
 #include "render/render.h"
 #include "script/scripts.h"
 
@@ -41,17 +40,7 @@ static Humanoid *human() {
   return c && isA(c->cls, ModelClass) ? ((Model *)c)->human : nullptr;
 }
 
-// Place files that are part of Aordos are packed once more as a whole: 'AORZ', the full size, and zstd
-static const char *loadPlace(const uint8_t *file, size_t size, place::Report &r) {
-  if (size < 12 || memcmp(file, "AORZ", 4)) return place::load(*world, file, size, r);
-  uint32_t full; memcpy(&full, file + 4, 4);
-  uint8_t *room = full < 4 * 1024 * 1024 ? (uint8_t *)hw::slowAlloc(full) : nullptr;
-  if (!room) return "There is not enough memory for this level";
-  const char *why = unpackZstd(file + 8, size - 8, room, full) ? place::load(*world, room, full, r) : "The file is damaged";
-  hw::slowFree(room);
-  return why;
-}
-bool open(const char *name, const char *source, size_t size, char *error, int errorSize, const uint8_t *file, size_t fileSize) {
+bool open(const char *name, const char *source, size_t size, char *error, int errorSize, place::Source *level) {
   close();
   stopped[0] = 0; written = 0; leftover = 0; yaw = 0; pitch = -0.35f; zoom = seen = 14; turnX = turnY = 0; followed = 0; pressing = false;
   memset(fingers, 0, sizeof fingers); memset(held, 0, sizeof held); shown = {}; count = {};
@@ -62,10 +51,11 @@ bool open(const char *name, const char *source, size_t size, char *error, int er
   scripts = make<Scripts>(*world);
   if (!scripts || !scripts->open()) return fail("There is not enough memory for this game.");
   scripts->output = output;
-  if (!file && place::isPlace((const uint8_t *)source, size)) { file = (const uint8_t *)source; fileSize = size; source = ""; size = 0; }
-  if (file) {
+  place::InMemory own(source, size);
+  if (!level && place::isPlace((const uint8_t *)source, size)) { level = &own; source = ""; size = 0; }
+  if (level) {
     place::Report r; world->workspace->signals = 1;   // old games expect events at once. A place that wants them deferred says so
-    if (const char *why = loadPlace(file, fileSize, r)) return fail(why);
+    if (const char *why = place::load(*world, *level, r)) return fail(why);
     const bool joined = world->joinSurfaces(*world->workspace); world->findJoints(); world->physics.settle();
     if (!joined || world->jointsChanged || world->missing) return fail("There is not enough memory for this level");
     shell::log("[game] %d objects, %d parts, %d scripts%s%s", r.objects, r.parts, r.scripts, r.skipped ? " | left out: " : "", r.skippedNames);

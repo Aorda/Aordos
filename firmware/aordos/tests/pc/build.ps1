@@ -4,11 +4,13 @@
 #   build.ps1                           after changes to the engine. To compare two versions, copy build\pc\pcl.exe and pcl.pdb somewhere first
 #   build\pc\pcl.exe level.rbxl|game.luau [extra.luau|-] SECONDS [a picture every n seconds] [prefix]
 #     -1 instead of n seconds prints the memory every 2 seconds
-#   build\pc\pcl.exe level.rbxl fuzz 1500 1  feeds 1500 damaged versions of the file to the reader. The last number picks others
+#   build\pc\pcl.exe level.rbxl fuzz 1500 1  feeds 1500 damaged versions of the file to the reader, and good ones while the memory is full or the chip stops answering. The last number picks others
+#   build\pc\pcl.exe level.rbxl pieces       goes through a file without building a world, as an example for place/source.h
 #   build\pc\pcl.exe level.rbxl|game.luau extra.luau|- memory FIRST STEP [PICTURES] [on]  plays again and again, and each time another request of the engine for memory gets nothing. "on": all later ones too
 # The answer is 0 when all went well, 3 after a crash. In front of the program, these can be set as environment variables:
 #   LIMIT=12000, LUAU=4000   how many KB the engine and Luau may take. Without them it is as on the GIGA
 #   GUARD=1     freed memory, and what lies behind each piece, must not be touched. Finds mistakes that stay hidden otherwise. Not for the largest levels
+#   CHIP=1      reads the level piece by piece through core/files, as from the GIGA's chip, and not from the memory
 #   WEAPONS=1   takes every weapon and fires it
 #   PACE=14, NOISE=3   drawing seems to take 14 microseconds for each part, 3 percent more or less. Without it there is time for everything, see detail-test.ps1
 # compare.ps1 compares two versions on many levels, memory-test.ps1 goes through all requests for memory.
