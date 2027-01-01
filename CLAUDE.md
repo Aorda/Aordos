@@ -49,6 +49,7 @@ This project was planned in another chat. This file and the first two hold every
 ## Board shows no life
 - With working power, the power light is lit. It is marked ON, next to the USB-C port. The Display Shield mounts on the underside of the GIGA, so it does not cover the lights.
 - Check the port first: this happened once because the wrong port was used.
+- If Windows suddenly reports a faulty USB device while Aordos was running: unplug the GIGA, wait 3 seconds, plug it back in. It happened once when Arda switched on a fan nearby (interference), not because of our program.
 - Try a USB-C cable that is known to carry data, plugged straight into the PC, not into a hub. A dead cable gives no light. A charge-only cable gives light, but the PC does not see the board.
 - Use the GIGA's USB-C port. **Never connect its USB-A port to a PC**: that port is for plugging in USB devices and can damage the PC. Aordos does not use it.
 - When it has power but is not detected: press RST twice quickly. The green light next to BOOT0 should start pulsing, then upload.
