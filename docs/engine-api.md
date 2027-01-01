@@ -24,7 +24,7 @@ Aordos reads Roblox's own binary place files (`.rbxl`) directly on the GIGA: par
 **For levels from the first years of Roblox**
 - Names with a small first letter work everywhere: `findFirstChild`, `children()`, `brickColor`, `connect`, `Remove`, `service`.
 - Events in place files arrive at once, as they did then (`SignalBehavior` is `Immediate`). In plain scripts they are deferred, as in new places.
-- Bricks hold on to each other where studs meet inlets, or where a side is set to weld or glue. `MakeJoints` and `BreakJoints` work.
+- Bricks hold on to each other where studs meet inlets, or where a side is set to weld or glue. `MakeJoints` and `BreakJoints` work. `BreakJoints` of a model also breaks what joins its parts to others.
 - `Tool` with `Handle`, `Grip`, `Activated`, `Equipped`, `Unequipped`; `HopperBin`; `Backpack` and `StarterPack`; `Humanoid.TargetPoint`, `EquipTool`, `UnequipTools`; `Player:GetMouse()`. A StringValue called `toolanim` in the tool swings the arm.
 - `Elasticity` and `Friction`, `Team` and `TeamColor`, `Motor` with `DesiredAngle` and `MaxVelocity`, `UDim2`, and the events of `Humanoid`.
 - Tools appear as buttons at the bottom of the screen, up to nine, or on the keys 1 to 9. A short tap in the world uses the tool at that place, and a finger that rests in one place holds the button down, for jet boots and the like; `f` and Enter use it straight ahead.
@@ -103,6 +103,8 @@ Measured on the GIGA, 29 December 2026:
 | A made-up level with 2,133 parts, up to 887 in view (1 January 2027) | 21 ms, a steady 25.5 pictures a second |
 | Sky Steps: 122 parts, 115 in view | 14 ms of the 19.6 ms for one picture, so 50.9 pictures a second |
 | Loose parts tumbling at the same time | about 25 at the full 50.9 pictures; 45 took 18 ms, so 25 pictures a second. Parts at rest cost almost nothing |
+| Hundreds of loose parts at once | they take turns, so a large collapse runs in slow motion. Not measured on the GIGA yet |
+| Very many small things in view | the smallest on the screen are left out when a picture would take longer than 27 ms. Large and near things and characters always stay. Not measured on the GIGA yet |
 | Drawing 300 parts, with the way to the screen | 11.4 ms |
 | Drawing 1000 parts, with the way to the screen | 19.7 ms |
 | `Instance.new("Part")` | 15 to 37 microseconds |

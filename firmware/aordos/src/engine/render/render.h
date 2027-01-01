@@ -6,8 +6,11 @@ namespace engine {
 namespace render {
 
 struct Stats { int drawn, hidden, faces, missed, lines;   // hidden: how many of the drawn were left out after all, behind others. missed: faces that found no room
+  int leftOut, step;                                     // small parts for which there was no time: those below this step, see Detail
   uint32_t pixels, sortUs, drawUs, clearUs, copyUs; };   // the last two: parts of drawUs, for sharp pictures. Waiting for the screen is left out
 extern Stats stats;
+
+extern float pace;            // for tests on the PC: a part seems to take this many microseconds, whatever the clock says. 0 = the real time
 
 void begin();                 // before the first draw(), for example when a game opens
 void end();

@@ -95,6 +95,11 @@ static void save(const char *name) {
 static std::vector<char> load(const char *n) { std::vector<char> v; FILE *f = fopen(n, "rb"); if (!f) { printf("there is no %s\n", n); exit(2); } fseek(f, 0, SEEK_END); v.resize(ftell(f)); rewind(f); fread(v.data(), 1, v.size(), f); fclose(f); return v; }
 static int kb(const char *name, int other) { const char *s = getenv(name); return s ? atoi(s) : other; }
 
+// Drawing seems to take PACE microseconds for each part, and NOISE percent more or less. Without PACE there is time for everything, however slow the PC is
+static void draw(float times = 1) {
+  static uint32_t seed = 1; seed = seed * 1664525 + 1013904223; static const float per = getenv("PACE") ? atof(getenv("PACE")) : 0.001f, noise = getenv("NOISE") ? atof(getenv("NOISE")) / 100 : 0;
+  engine::render::pace = per * times * (1 + noise * ((seed >> 8 & 0xFFFF) / 32768.0f - 1)); engine::game::render();
+}
 static std::vector<char> place, extra; static char error[300];
 static bool open() {
   const bool isPlace = place.size() > 8 && !memcmp(place.data(), "<roblox!", 8);
@@ -111,7 +116,7 @@ struct Player {
       else if (weapon < 50 && !(onlyHold && taps > 1)) { finger(Event::TOUCH_DOWN); if (taps == 3 || onlyHold) holdUntil = t + 2.5f; else finger(Event::TOUCH_UP); }   // the third time it stays down for a while
       taps = (taps + 1) % 4; nextTap = t + (taps == 0 ? 3.2f : 0.7f);
     }
-    fake = t; engine::game::update(1 / 50.0f); if (weapons) engine::game::render();   // a tap aims through the camera of the last picture
+    fake = t; engine::game::update(1 / 50.0f); if (weapons) draw();   // a tap aims through the camera of the last picture
   }
 };
 // See build.ps1 for what can be written behind pcl
@@ -121,7 +126,7 @@ int main(int n, char **a) {
   if (!VirtualAlloc((void *)0x20000000, 0x20000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) || !VirtualAlloc((void *)0x30000000, 0x48000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE)) { puts("the places of the GIGA's fast memory are taken"); return 2; }
   if (getenv("GUARD")) { arena = (char *)VirtualAlloc(0, PAGES * PAGE, MEM_RESERVE, PAGE_NOACCESS); if (!arena) { puts("no room for GUARD"); return 2; } pageSize.resize(PAGES); pageBusy.resize(PAGES); }
   engine::memoryLimit = kb("LIMIT", engine::memoryLimit >> 10) * 1024; engine::Scripts::memoryLimit = kb("LUAU", engine::Scripts::memoryLimit >> 10) * 1024; if (getenv("LIMIT") || getenv("LUAU")) engine::Scripts::memoryTogether = engine::memoryLimit + engine::Scripts::memoryLimit;
-  const std::string mode = n > 3 && !strcmp(a[3], "memory") ? a[3] : a[2]; place = load(a[1]); if (strcmp(a[2], "-") && mode != "fuzz") extra = load(a[2]); extra.push_back(0); place.push_back(0);
+  const std::string mode = n > 3 && (!strcmp(a[3], "memory") || !strcmp(a[3], "detail")) ? a[3] : a[2]; place = load(a[1]); if (strcmp(a[2], "-") && mode != "fuzz") extra = load(a[2]); extra.push_back(0); place.push_back(0);
   Vm::begin();
   if (mode == "fuzz") {   // damaged files: must never crash, never lose memory
     quiet = true; int opened = 0, tries = n > 3 ? atoi(a[3]) : 800; uint32_t seed = n > 4 ? atoi(a[4]) : 1; auto r = [&] { seed = seed * 1664525 + 1013904223; return seed >> 8; };
@@ -129,17 +134,36 @@ int main(int n, char **a) {
       std::vector<char> v(place.begin(), place.end() - 1); int kind = i % 3;
       if (kind == 0) v.resize(40 + r() % (v.size() - 40)); else for (int k = 0, m = 1 + r() % (kind == 1 ? 3 : 40); k < m; k++) v[32 + r() % (v.size() - 32)] = (char)r();
       size_t was = all.now; char *own = (char *)malloc(v.size()); memcpy(own, v.data(), v.size());   // its own piece, so that reading behind it is noticed
-      if (engine::game::open("test", "", 0, error, sizeof error, (const uint8_t *)own, v.size())) { opened++; for (int k = 0; k < 10; k++) { fake += 0.02; engine::game::update(0.02f); } engine::game::render(); }
+      if (engine::game::open("test", "", 0, error, sizeof error, (const uint8_t *)own, v.size())) { opened++; for (int k = 0; k < 10; k++) { fake += 0.02; engine::game::update(0.02f); } draw(); }
       engine::game::close(); free(own);
       if (all.now != was) { printf("try %d: %zu bytes lost (%s)\n", i, all.now - was, error); return 1; }
     }
     printf("%d damaged files, %d still opened, none crashed\n", tries, opened); return 0;
   }
+  if (mode == "detail") {   // the same view again and again, first with much time for drawing and then with little, and the other way round. Both must end with the same picture, and it must not flicker
+    quiet = true; const float seconds = n > 4 ? atof(a[4]) : 2; if (!open()) { puts(error); return 1; } Player p; for (float t = 0; t < seconds; t += 1 / 50.0f) p.step(t);
+    std::vector<uint16_t> ends[2]; int changes[2] = {}, settled[2] = {}, left[2] = {}, drawn = 0;
+    for (int way = 0; way < 2; way++) {
+      for (int k = 0; k < 400; k++) draw(way ? 20 : 0.05f);
+      for (int k = 0, was = -1; k < 1500; k++) { draw(); const int now = engine::render::stats.leftOut; if (now != was) { changes[way] += k > 600; settled[way] = k; } was = now; }
+      const uint16_t *q = hw::picture3d(); ends[way].assign(q, q + 96000); left[way] = engine::render::stats.leftOut; drawn = engine::render::stats.drawn;
+    }
+    const bool same = ends[0] == ends[1], ok = same && !changes[0] && !changes[1];
+    printf("%s drawn %d, left out %d / %d, at rest after %d / %d pictures, later changes %d / %d%s\n", ok ? "ok    " : "WRONG ", drawn, left[0], left[1], settled[0], settled[1], changes[0], changes[1], same ? "" : ", other pictures");
+    int finer = 0, coarser = 0, was = engine::render::stats.step, most = was, back = 0, way = 0, late = 0, slow = 0;   // and while the game goes on: how often details come and go. back: soon after the other direction
+    for (int k = 0; k < 1000; k++) {
+      p.step(seconds + k / 50.0f); draw(); const auto &s = engine::render::stats; const int now = s.step; slow += engine::render::pace * (s.drawn - 0.7f * s.hidden) + s.pixels * 0.02f > 33000 && now < 24; late++; if (now == was) continue;
+      (now < was ? finer : coarser)++; if ((now > was ? 1 : -1) != way && late < 50) back++;
+      way = now > was ? 1 : -1; late = 0; was = now; if (now > most) most = now;
+    }
+    printf("       in 20 seconds of playing %d times finer, %d times coarser, %d of them soon back again, coarsest step %d; %d of 1000 pictures took more than 33 ms although something could have been left out\n", finer, coarser, back, most, slow);
+    engine::game::close(); return !ok;
+  }
   if (mode == "memory") {   // plays again and again, and each time another request for memory gets nothing. memory-test.ps1 goes through all of them
     quiet = true; const long first = n > 4 ? atol(a[4]) : 0, step = n > 5 ? atol(a[5]) : 1; const int pictures = n > 6 ? atoi(a[6]) : 10; failOn = n > 7 && !strcmp(a[7], "on"); int runs = 0, opened = 0, lost = 0;
     for (long i = first;; i += step) {
       const size_t was = all.now; fake = 0; calls = 0; failAt = i; printf("%ld ", i);
-      if (open()) { opened++; Player p; for (int k = 0; k < pictures; k++) p.step(k / 50.0f); engine::game::render(); }
+      if (open()) { opened++; Player p; for (int k = 0; k < pictures; k++) p.step(k / 50.0f); draw(); }
       const long used = calls; failAt = -1; engine::game::close(); runs++;
       if (all.now != was) { lost++; printf("LOST %d bytes at request %ld (%s)\n", (int)(all.now - was), i, error); }
       if (used <= i) { printf("\nEND %ld requests, %d runs, %d opened, %d lost memory\n", used, runs, opened, lost); return lost != 0; }
@@ -154,10 +178,10 @@ int main(int n, char **a) {
     uint32_t b = hw::micros(); player.step(t); uint32_t d = hw::micros() - b; sum += d; if (d > most) most = d;
     if (engine::game::failure()) { printf("stopped: %s\n", engine::game::failure()); stopped = true; break; }
     if (every < 0 && count % 100 == 0) { auto k = engine::game::numbers(); printf("  %.0f s: parts %d, objects %d, luau %zu KB, engine %zu KB\n", t, k.parts, k.objects, k.luauMemory / 1024, k.engineMemory / 1024); }
-    if (every > 0 && t >= shot * every) { engine::game::render(); if (getenv("STATS")) printf("  drawn %d hidden %d faces %d pixels %u\n", engine::render::stats.drawn, engine::render::stats.hidden, engine::render::stats.faces, engine::render::stats.pixels); char name[300]; snprintf(name, sizeof name, "%s%02d.bmp", prefix, shot++); save(name); }
+    if (every > 0 && t >= shot * every) { draw(); if (getenv("STATS")) printf("  drawn %d, small ones left out %d, hidden %d, faces %d, pixels %u\n", engine::render::stats.drawn, engine::render::stats.leftOut, engine::render::stats.hidden, engine::render::stats.faces, engine::render::stats.pixels); char name[300]; snprintf(name, sizeof name, "%s%02d.bmp", prefix, shot++); save(name); }
   }
   if (ok) {
-    engine::game::render(); auto k = engine::game::numbers(); printf("parts %d, objects %d, drawn %d | one step on the PC %.2f ms, most %.1f\n", k.parts, k.objects, k.drawn, sum / (count ? count : 1) / 1000, most / 1000.0);
+    draw(); auto k = engine::game::numbers(); printf("parts %d, objects %d, drawn %d | one step on the PC %.2f ms, most %.1f\n", k.parts, k.objects, k.drawn, sum / (count ? count : 1) / 1000, most / 1000.0);
     const auto c = engine::game::costs(); printf("arranged %d times, %.2f ms on the PC; %d of %d loose pieces move\n", c.arranged, c.arrange, c.awake, c.pieces);
     printf("engine now %zu KB, most %zu, %zu pieces (on the GIGA now %zu, most %zu) | Luau now %zu KB, most %zu | both, most %zu\n", engineUse.now / 1024, engineUse.most / 1024, engineUse.pieces, (engineUse.now + engineUse.heads) / 1024, engineUse.mostWithHeads / 1024, rest.now / 1024, rest.most / 1024, all.mostWithHeads / 1024);
   }

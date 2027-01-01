@@ -10,6 +10,7 @@
 #   LIMIT=12000, LUAU=4000   how many KB the engine and Luau may take. Without them it is as on the GIGA
 #   GUARD=1     freed memory, and what lies behind each piece, must not be touched. Finds mistakes that stay hidden otherwise. Not for the largest levels
 #   WEAPONS=1   takes every weapon and fires it
+#   PACE=14, NOISE=3   drawing seems to take 14 microseconds for each part, 3 percent more or less. Without it there is time for everything, see detail-test.ps1
 # compare.ps1 compares two versions on many levels, memory-test.ps1 goes through all requests for memory.
 param([string]$LuauSource)
 $ErrorActionPreference = 'Stop'; $here = $PSScriptRoot; $r = (Resolve-Path "$here\..\..\..\..").Path; $s = "$r\build\pc"; $l = $LuauSource; New-Item -ItemType Directory -Force $s, "$s\obj", "$s\luau" | Out-Null; $vars = Get-ChildItem "$env:ProgramFiles\Microsoft Visual Studio\*\*\VC\Auxiliary\Build\vcvarsamd64_x86.bat" | Select-Object -Last 1
@@ -23,4 +24,4 @@ if ($LuauSource) {
 }
 $e = "$r\firmware\aordos\src"; $src = @(Get-ChildItem "$e\engine" -Recurse -Filter *.cpp | Where-Object Name -notin 'bench.cpp', 'memory.cpp' | ForEach-Object { "`"$($_.FullName)`"" }) + "`"$e\core\vm.cpp`"" + "`"$e\core\types.cpp`"" + "`"$here\host.cpp`""   # host.cpp brings memory.cpp along
 [IO.File]::WriteAllText("$s\engine.rsp", "/nologo /O2 /Z7 /MP /EHsc /std:c++17 /w /FI`"$here\msvc.h`" /I`"$e`" /I`"$r\libraries\Luau\src`" /I`"$r\libraries\LuauCompiler\src`" $($src -join ' ') `"$s\luau\luau.lib`" dbghelp.lib /Fo`"$s\obj\\`" /Fe`"$s\pcl.exe`" /link /STACK:16000000 /LARGEADDRESSAWARE /DEBUG:FULL /OPT:REF /OPT:ICF /INCREMENTAL:NO", [Text.Encoding]::Default)
-Remove-Item "$s\pcl.exe" -ErrorAction SilentlyContinue; Run "cd /d `"$s\obj`"`r`ncl @`"$s\engine.rsp`""; if (Test-Path "$s\pcl.exe") { 'built' } else { 'NOT BUILT' }
+Remove-Item "$s\pcl.exe" -ErrorAction SilentlyContinue; if (Test-Path "$s\pcl.exe") { throw 'pcl.exe is still running, so it cannot be replaced' }; Run "cd /d `"$s\obj`"`r`ncl @`"$s\engine.rsp`""; if (Test-Path "$s\pcl.exe") { 'built' } else { 'NOT BUILT' }

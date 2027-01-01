@@ -348,7 +348,7 @@ Numbers numbers() {
   return n;
 }
 Costs costs() {
-  Costs c = { 0, render::stats.sortUs / 1000.0f, render::stats.drawUs / 1000.0f, 0, 0, 0 };
+  Costs c = { 0, render::stats.sortUs / 1000.0f, render::stats.drawUs / 1000.0f, 0, 0, 0, render::stats.leftOut };
   if (world) {
     const Physics &p = world->physics; c.arranged = p.arranged; c.pieces = p.movers.count; for (int i = 0; i < c.pieces; i++) c.awake += !p.movers[i]->asleep;
     const uint32_t t = hw::micros(); if (!world->physics.arrange()) world->jointsChanged = true; c.arrange = (hw::micros() - t) / 1000.0f;

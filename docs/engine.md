@@ -107,6 +107,7 @@ The GIGA has room for a few thousand parts, so every request for memory can get 
 | `games.ps1` | plays everything in `tests/games`. Memory that was given back must not be touched |
 | `compare.ps1 OLD NEW` | plays many levels with two versions: equal pictures, equal messages? |
 | `memory-test.ps1` | what happens when a request for memory gets nothing, for every single request |
+| `detail-test.ps1` | do small things flicker when there is not enough time for all of them? |
 | `pcl.exe LEVEL fuzz 800` | 800 damaged copies of a level |
 
 On the GIGA, `aordos.ps1 do costs` measures the running game: working out what moves together, choosing what is drawn, drawing it.
@@ -115,6 +116,9 @@ On the GIGA, `aordos.ps1 do costs` measures the running game: working out what m
 - 400x240, 16-bit colour, stored **in the screen's order**: one line in memory is one column of the picture, from bottom to top. That makes the copy 5.5 ms instead of 15.7, with the processor busy for only 1.2 ms (`prototypes/copy-test`).
 - Depth is 16 bits per pixel, in the main fast memory. Near things are drawn first, so hidden pixels cost little.
 - **Hidden parts are left out.** After the nearest fifth of the parts, and again after half, the renderer notes for each tile of 16x16 pixels how far its farthest pixel is. A part that lies behind all tiles it could touch is skipped. Inside a castle that was 138 of 228 parts. The picture is exactly the same.
+- **The smallest things are left out when a picture of a game would take longer than 27 ms** (`Detail` in `render.cpp`). Everything above 5 pixels radius, everything around the camera and all characters always stay. After each picture, Aordos works out how long it would take with more or fewer small parts, from the time that the small ones took and from how many are not hidden. The result hardly depends on what was left out before, so the same view ends with the same picture, wherever one comes from.
+- **Nothing may flicker:** while the camera stands still, the average of many pictures counts. Details go after 12 pictures that took too long, and come back after 25 with time left. If far too much comes into view, they go with the next picture. Sharp pictures for apps always show everything.
+- **Near things first, whatever their size.** Drawing all large things first would make the time easier to measure, but far away many depths are equal, and then the first one wins: dark rings on a distant track disappeared.
 - **When a picture appears** is worked out from the line that the display chip is drawing (`untilRefresh` in `giga.cpp`). Before, Aordos took the moment when it noticed, often too late, and at 25.5 pictures a second it lost every fourth one.
 - `show3d` may return before the copy is finished; whoever needs the memory next waits. So the copy can later run in the background without changing any other code.
 

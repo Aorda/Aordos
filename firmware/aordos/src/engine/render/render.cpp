@@ -28,19 +28,62 @@ static uint16_t *gameDepth = nullptr;          // for the 400x240 picture
 // because the slow memory is busy with copying strips to the screen by then.
 struct Note { uint16_t color; uint8_t count, solid; uint16_t soft, scenery; Corner corners[1]; };   // as many corners as count says
 struct Ref { uint16_t note, next; };           // note: where it begins, in steps of 4 bytes
-static const int MAX_REFS = 4900; static const uint16_t LAST = 0xFFFF;
-struct Tight { V3 points[MAX_CORNERS]; Ref refs[MAX_REFS]; uint16_t depth[hw::STRIP * hw::H]; };
+static const int MAX_FACES = 700, MAX_REFS = 4900; static const uint16_t LAST = 0xFFFF;
+struct Tight { V3 points[MAX_CORNERS]; Ref refs[MAX_REFS]; uint16_t depth[hw::STRIP * hw::H]; uint8_t seen[MAX_FACES]; };
 static_assert(sizeof(Tight) <= hw::TIGHT_SIZE, "does not fit into the tight memory");
 static Tight &tight = *(Tight *)hw::tight();
 static uint32_t *const notes = (uint32_t *)hw::spareBank(); static size_t noteRoom = hw::SPARE_SIZE / 4, noteSize = 0;   // in steps of 4 bytes
 static uint16_t *const strips = (uint16_t *)hw::pictureMemory(); static int sharpUsers = 0;   // two of them
 static int refCount = 0; static uint16_t firstRef[hw::STRIPS], lastRef[hw::STRIPS];
 Stats stats;
-static const int MAX_FACES = 700;
-struct Item { float key; int id; };
+// What is in view. In games, small things know which tiles of 16 x 16 pixels they can touch (x, y, and perhaps the next
+// ones), and how near they come. So nobody has to look at their bodies again to see whether they are hidden
+struct Item { float key; uint16_t id, near; uint8_t step, x, y, more; };
+static_assert(sizeof(Item) == 12 && Scene::BLOCK * Scene::MAX_BLOCKS <= 65536, "there are thousands of these");
 static Item *items = nullptr; static int itemRoom = 0;
 
-void begin() { prepareShapes(); gameDepth = (uint16_t *)hw::pictureMemory(); }
+// ---- How many details there is time for ----
+// A large level can have thousands of parts in view, and most of them are tiny. Parts below 5 pixels get a step for their
+// size: 0 is a radius of 0.6 pixels, and every 8 steps are twice as much. After each picture it is known how long the large
+// ones took, and for every step how many small ones were not hidden, drawn or not. So the time for each step can be worked out,
+// and the next picture leaves out those that do not fit. That hardly depends on what was left out before, so the same view ends
+// with the same picture, wherever one comes from. And it must not flicker when the time varies a little: while the camera
+// stands still, the average counts, and details go only after 12 pictures that say so, and come back after 25. If far too much
+// comes into view, they go at once
+static const int LARGE = 24, TILE = 16;
+static const float AIM = 27000;                          // microseconds for a picture. With scripts, physics and the copy that gives 25.5 pictures a second
+static const float SMALL_US = 14, COVERED = 0.3f;        // what a small part takes on the GIGA, until it was measured; and how much of that it still takes when it is hidden
+// The average of up to 128 pictures, and a new one when something really changed. Of two pictures in a row the quicker one
+// counts, because anything may hold up a single one
+struct Mean {
+  float value, before; int n;
+  void add(float now, bool anew) { const float x = fminf(now, before); before = now; n = anew || fabsf(x - value) > value * 0.15f ? 1 : std::min(n + 1, 128); value += (x - value) / n; }
+};
+struct Detail {
+  int shown = 0, late = 0, early = 0, barred = -1, rest = 0;   // shown: the smallest step that is drawn. barred: this step took too long here. rest: for how many pictures nothing has changed
+  float many[LARGE + 1];                                  // how many small parts can be seen that have at least this step. Hidden ones count a little
+  Mean took = { 0, 1e9f, 0 }, each = { SMALL_US, 1e9f, 0 };    // microseconds for all but the small parts, and for each of those
+  V3 eye = {}, way = {};
+  float time(int step) const { return took.value + each.value * many[step]; }
+  int least(float aim) const { int k = 0; while (k < LARGE && time(k) > aim) k++; return k; }
+  void choose(float us, V3 eye, V3 way);
+};
+static Detail detail;
+void Detail::choose(float us, V3 e, V3 w) {
+  const bool still = length(e - eye) < 0.05f && dot(w, way) > 0.99999f; eye = e; way = w;
+  took.add(us, !still);
+  if (!still || (barred >= 0 && time(barred) < AIM * 0.95f)) barred = -1;   // another view, or there is less to do in this one
+  if (took.n == 1) rest = 0; else rest++;
+  const float slack = rest > 250 ? 0.02f : 0;             // what has settled stays, even if it is just at the limit
+  const int fits = least(AIM * (1 + slack)), surely = least(AIM * (still ? 1 - slack : 0.9f));
+  late = fits > shown ? late + 1 : 0; early = surely < shown && shown - 1 > barred ? early + 1 : 0;
+  if (late >= 12 || time(shown) > AIM * 1.15f) { if (late >= 12) barred = shown; shown = std::max(shown, fits); late = rest = 0; }
+  if (early >= 25) { shown--; early = 20; rest = 0; }
+}
+float pace = 0;
+static uint32_t clockAt(int parts) { return pace > 0 ? (uint32_t)(pace * (parts - stats.hidden * (1 - COVERED)) + stats.pixels * 0.02f) : hw::micros(); }   // parts: how many were drawn until now
+
+void begin() { prepareShapes(); gameDepth = (uint16_t *)hw::pictureMemory(); detail = Detail(); }
 static void forgetItems() { if (gameDepth || sharpUsers) return; giveBack(items, itemRoom * sizeof(Item)); items = nullptr; itemRoom = 0; }
 void end() { gameDepth = nullptr; forgetItems(); }
 
@@ -475,7 +518,7 @@ static void drawMesh(const Body &b, V3 c, V3 x, V3 y, V3 z) {
   const CF &at = b.shownAt(); V3 *p = tight.points;
   for (int i = 0; i < m.cornerCount; i++) p[i] = c + x * m.corners[i].x + y * m.corners[i].y + z * m.corners[i].z;
   V3 per = { 1 / b.half.x, 1 / b.half.y, 1 / b.half.z };   // stretching a shape turns its faces the other way
-  static uint8_t seen[MAX_FACES];
+  uint8_t *const seen = tight.seen;
   for (int i = 0; i < m.faceCount; i++) {   // z is mirrored here, so a face seen from behind has a negative product
     const Face &f = m.faces[i]; V3 a = p[f.corner[0]];
     seen[i] = dot(cross(p[f.corner[1]] - a, p[f.corner[2]] - a), a) > 0;
@@ -511,7 +554,7 @@ static float focusOf(const View &v, float height) { return height * 0.5f / tanf(
 // ---- Leaving out what is hidden ----
 // Behind a wall there is often half of the world. Once the nearest things are drawn, 'wall' holds for each tile of
 // 16 x 16 pixels the farthest depth in it. A part that lies behind all tiles it could touch does not have to be drawn.
-static const int TILE = 16; static uint16_t wall[hw::W3 / TILE][hw::H3 / TILE]; static bool walls = false;
+static uint16_t wall[hw::W3 / TILE][hw::H3 / TILE]; static bool walls = false;
 static inline uint32_t farther(uint32_t a, uint32_t b) {   // the smaller one, for both halves
 #ifdef __ARM_FEATURE_SIMD32
   uint32_t r; asm("usub16 %0, %1, %2\n\tsel %0, %2, %1" : "=&r"(r) : "r"(a), "r"(b) : "cc"); return r;
@@ -540,10 +583,10 @@ static bool hidden(V3 c, V3 x, V3 y, V3 z) {   // centre and half edges in camer
 }
 
 static V3 right, up, ahead;
-static int count = 0;
+static int count = 0, inView = 0;    // the first ones are drawn, in this order; behind them lies what is left out
 // Finds out what can be seen, and sorts it
 static void prepare(Scene &scene) {
-  stats = {}; count = 0;
+  stats = {}; count = inView = 0;
   focus = focusOf(scene.view, LINE); focusX = quickly ? focus / 2 : focus;
   sun = unit(scene.light.sun); ambient = scene.light.ambient; bright = scene.light.bright;
 
@@ -566,19 +609,36 @@ static void prepare(Scene &scene) {
     if (z < -r || fabsf(dot(d, right)) > z * sideX + r * wideX || fabsf(dot(d, up)) > z * sideY + r * wideY) continue;
     if (z > r && r * focus < z * (smooth ? 0.3f : 0.6f)) continue;   // smaller than a pixel
     closest = std::min(closest, z - r);
-    items[n++] = { r > 40 || b.mesh() ? 1e6f + z : z, id };    // near things first; floors last, because most of them is hidden
+    Item &t = items[n++]; t.key = r > 40 || b.mesh() ? 1e6f + z : z; t.id = id; t.step = LARGE;    // near things first; floors last, because most of them is hidden
+    if (smooth || z <= r || b.group) continue;   // characters always stay
+    union { float f; int32_t i; } size = { r * focus / (z * 0.6f) }; const int step = std::max(0, (int)(size.i - 0x3F800000) >> 20);   // a float is nearly a logarithm already
+    if (step >= LARGE) continue;
+    const float per = focus / z;
+    auto tile = [](float middle, int size, uint8_t &first) { const int a = (int)clampf(middle - 7, 0, size - 1) / TILE, b = (int)clampf(middle + 7, 0, size - 1) / TILE; first = a; return b > a; };
+    t.step = step; t.more = tile(across3 * 0.5f + dot(d, right) * per, LINES, t.x) | tile(LINE * 0.5f + dot(d, up) * per, LINE, t.y) << 1;
+    t.near = (uint16_t)std::min(65535.0f, NEAR * 65535 / (z - r) + 2);
   }
+  inView = n;
+  if (!smooth && detail.shown) for (int i = 0; i < n;) if (items[i].step < detail.shown) std::swap(items[i], items[--n]); else i++;
   if (smooth) std::sort(items, items + n, [](const Item &a, const Item &b) { return a.key > b.key; });
   else std::sort(items, items + n, [](const Item &a, const Item &b) { return a.key < b.key; });
-  count = stats.drawn = n;
+  count = stats.drawn = n; stats.leftOut = inView - n; stats.step = detail.shown;
   front = smooth ? std::max(NEAR, closest * 0.95f) : NEAR;
 }
 static void drawItems(Scene &scene) {
   const V3 eye = scene.view.cf.p;
   walls = false;
   const bool many = !smooth && count >= 60;   // looking for walls takes 0.3 ms
+  // Reading the clock takes as long as drawing a tenth of a part. So only long rows of small things are timed
+  int rowEnd = 0, hiddenThen = 0; uint32_t rowBegan = 0; float us = 0, parts = 0;
+  auto endRow = [&](int i) { if (!rowBegan) return; us += clockAt(i) - rowBegan + 1; parts -= (stats.hidden - hiddenThen) * (1 - COVERED); rowBegan = 0; };
   for (int i = 0; i < count; i++) {
-    if (many && (i == count / 5 || i == count / 2)) findWalls();
+    const bool look = many && (i == count / 5 || i == count / 2);
+    if (look || (many && i >= rowEnd)) {
+      endRow(i); if (look) findWalls();
+      rowEnd = i; while (rowEnd < count && items[rowEnd].step < LARGE) rowEnd++;
+      if (rowEnd - i >= 16) { rowBegan = clockAt(i) + 1; hiddenThen = stats.hidden; parts += rowEnd - i; } else if (rowEnd == i) rowEnd++;
+    }
     const Body &b = scene[items[i].id];
     const CF &at = b.shownAt(); V3 d = at.p - eye;
     solid = 32 - (b.transparency * 32 + 127) / 255; scenery = b.mesh() && solid == 32;
@@ -588,6 +648,20 @@ static void drawItems(Scene &scene) {
     if (b.isPhoto) { if (smooth) notePhoto(b.photo(), c, x, y); }
     else if (b.shape == BOX && !b.special) { drawBox(b, c, x, y, z); if (b.face) drawFace(b, c, x, y, z); } else drawMesh(b, c, x, y, z);
   }
+  endRow(count);
+  if (parts >= 50) detail.each.add(us / parts, false); else if (!smooth) detail.each = { pace > 0 ? pace : SMALL_US, 1e9f, 0 };
+}
+// What will there be time for in the next picture?
+static void plan(const Scene &scene, uint32_t began) {
+  for (float &k : detail.many) k = 0;
+  if (inView >= 60) findWalls(); else walls = false;
+  for (int i = 0; i < inView; i++) {
+    const Item &t = items[i]; const int x1 = t.x + (t.more & 1), y1 = t.y + (t.more >> 1);
+    if (t.step < LARGE) detail.many[t.step] += walls && wall[t.x][t.y] >= t.near && wall[x1][t.y] >= t.near && wall[t.x][y1] >= t.near && wall[x1][y1] >= t.near ? COVERED : 1;
+  }
+  for (int k = LARGE; k > 0; k--) detail.many[k - 1] += detail.many[k];
+  const float us = pace > 0 ? (float)clockAt(count) : (float)(hw::micros() - began);
+  detail.choose(us - detail.each.value * detail.many[detail.shown], scene.view.cf.p, ahead);
 }
 
 void draw(Scene &scene) {
@@ -598,6 +672,7 @@ void draw(Scene &scene) {
   clear(scene.light);
   uint32_t t1 = hw::micros();
   drawItems(scene);
+  plan(scene, t0);
   stats.sortUs = t1 - t0; stats.drawUs = hw::micros() - t1;
 }
 
