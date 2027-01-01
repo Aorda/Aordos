@@ -84,8 +84,8 @@ These views show nearly the whole map, the worst case. During play less is visib
 
 - **Start with Sword Fight in the Dark:** few parts and 21 KB of scripts. Rocket Fight Advanced is smaller still (88 parts).
 - **Crossroads is the one to show people.**
-- The maps load, but the old scripts will not run yet. They use weapons, characters and old API calls we still have to write.
-- Not handled yet: round parts are drawn as boxes, and there are no textures, studs, meshes or transparency.
+- Since 1 January 2027 the GIGA reads place files itself and has the weapons, characters and old API calls that such levels use, tested with our own level Brick Battle. A made-up level with 2,133 parts ran at a steady 25.5 fps on the board. The real classic levels have not been tried yet.
+- Not handled yet: textures, studs, meshes, sounds and partly see-through parts.
 - The repository is MIT licensed by Roblox. Its readme allows using the material in any project. Some levels were made by community members, so credit the author and Roblox. Skip "Ro-Quake DM17", which recreates a map from another company's game.
 
 ## Sources

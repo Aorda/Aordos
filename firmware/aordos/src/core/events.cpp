@@ -31,9 +31,13 @@ static void set(int slot, int id, int x, int y, bool down) {
   push(e);
 }
 
+static hw::Finger pretended; static uint32_t pretendUntil = 0;
+void pretend(int x, int y) { pretended = { 1, (int16_t)x, (int16_t)y }; pretendUntil = hw::millis() + 200; }
+
 bool pollTouch() {
   hw::Finger f[hw::MAX_FINGERS];
   int n = hw::fingers(f);
+  if (pretendUntil) { n = 0; if ((int32_t)(pretendUntil - hw::millis()) > 0) { f[0] = pretended; n = 1; } else pretendUntil = 0; }
   if (n < 0) return false;
   bool seen[hw::MAX_FINGERS] = {};
   int free;

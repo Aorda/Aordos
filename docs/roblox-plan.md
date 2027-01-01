@@ -98,7 +98,7 @@ These are cheap today and expensive to change later.
 5. **3D is drawn at 400x240 and doubled to 800x480.** Text and menus are drawn at full size on top.
 6. **A game world is a list of objects plus updates.** Local scripts (A), the live relay (B) and later features all feed the same list. Video (D) is a separate full-screen mode.
 7. **Input is events:** key down, key up, touch. The keyboard already reports both. Touchscreen and keyboard are the only inputs; there is no mouse, at least not at first. Games that expect a mouse need touch or key controls when we port them.
-8. **The GIGA does its own work.** It compiles scripts itself, measured on the real board. Decided by Arda on 29 December 2026; it replaces the earlier plan where a PC tool did this. Converting `.rbxl` place files should move to the GIGA too. Until that works, the PC tool in `tools/roblox-levels` can prepare them.
+8. **The GIGA does its own work.** It compiles scripts itself, measured on the real board. Decided by Arda on 29 December 2026; it replaces the earlier plan where a PC tool did this. It also reads binary `.rbxl` place files itself, since 1 January 2027. Only the old text format still has to be converted with `tools/roblox-levels` on the PC.
 9. **Fixed memory budget,** checked in every build:
 
 | Use | Where | Size |
@@ -124,7 +124,7 @@ Goal set by Arda on 29 December 2026: a real operating system on a real computer
 | Set up the device | A settings app: Wi-Fi, clock from the internet, brightness, sound | Not tested |
 | Start without an SD card | Launcher in the firmware, settings and basic apps in the GIGA's built-in 16 MB storage chip | Not tested |
 | Update Aordos | From a file or over Wi-Fi, with Arduino's `Arduino_Portenta_OTA` library, which lists the GIGA as supported | Not tested |
-| Open Roblox place files | Read `.rbxl` on the GIGA | Not tested. The PC tool is small, so this looks realistic |
+| Open Roblox place files | Read `.rbxl` on the GIGA | Works since 1 January 2027 for binary files, old and new. Missing: the old text format |
 | Handle errors | An error screen with the script's line number | Error messages are tested on the board |
 
 **What will still need a PC:** building the C++ core, installing Aordos the first time, and rescuing a board whose update failed.

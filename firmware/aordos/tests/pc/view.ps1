@@ -1,0 +1,3 @@
+param([string]$Names, [string]$Out, [int]$Columns = 2)
+Set-Location $PSScriptRoot; Add-Type -AssemblyName System.Drawing; $list = $Names -split ','; $rows = [Math]::Ceiling($list.Count / $Columns); $sheet = New-Object Drawing.Bitmap ($Columns * 804 - 4), ($rows * 484 - 4); $g = [Drawing.Graphics]::FromImage($sheet); $g.InterpolationMode = 'NearestNeighbor'; $g.PixelOffsetMode = 'Half'; $i = 0
+foreach ($n in $list) { if (Test-Path "$n.bmp") { $b = New-Object Drawing.Bitmap "$PSScriptRoot\$n.bmp"; $g.DrawImage($b, ($i % $Columns) * 804, [Math]::Floor($i / $Columns) * 484, 800, 480); $b.Dispose() }; $i++ }; $g.Dispose(); $sheet.Save("$PSScriptRoot\$Out.png"); $sheet.Dispose()

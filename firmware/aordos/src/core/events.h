@@ -13,5 +13,6 @@ namespace events {
 void push(const Event &e);
 bool pop(Event &e);
 bool pollTouch();                                  // reads the touchscreen. True if a real finger is on it
+void pretend(int x, int y);                        // as if the touch chip saw a real finger for a fifth of a second, to test waking up
 void inject(int finger, int x, int y, bool down);  // a finger moved by a program instead, for tests
 }

@@ -9,7 +9,7 @@
 
 namespace apps {
 
-static const int MAX = 32;
+static const int MAX = 96;
 static App list[MAX];
 static int n = 0;
 

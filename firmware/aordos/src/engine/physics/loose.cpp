@@ -106,9 +106,9 @@ void Physics::weigh(Mover &m) {
 // ---- Bonds ----
 void Physics::bond(int id, bool (*want)(int, int, V3, void *), void *data) {
   const Body &a = scene[id]; const float E = 0.1f;   // old levels are not built exactly
-  float reach = a.radius + E; int close[200], n = 0;
-  near(a.cf.p.x - reach, a.cf.p.z - reach, a.cf.p.x + reach, a.cf.p.z + reach, [&](int k) { if (k != id && n < 200) { V3 d = scene[k].cf.p - a.cf.p; float r = reach + scene[k].radius; if (dot(d, d) < r * r) close[n++] = k; } });
-  for (int i = 0; i < n; i++) {
+  float reach = a.radius + E; List<int> close;   // the ground can have thousands of neighbours
+  near(a.cf.p.x - reach, a.cf.p.z - reach, a.cf.p.x + reach, a.cf.p.z + reach, [&](int k) { if (k != id) { V3 d = scene[k].cf.p - a.cf.p; float r = reach + scene[k].radius; if (dot(d, d) < r * r) close.add(k); } });
+  for (int i = 0; i < close.count; i++) {
     const Body &b = scene[close[i]];
     // Which of the six sides of a looks at b? They must lie on each other there, and overlap in the other two directions
     V3 d = toObject(a.cf, b.cf.p); const float *x = a.cf.r, *y = b.cf.r; float size[3]; const float half[3] = { b.half.x, b.half.y, b.half.z }, at[3] = { d.x, d.y, d.z }, own[3] = { a.half.x, a.half.y, a.half.z };

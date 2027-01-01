@@ -6,7 +6,7 @@
 #   aordos.ps1 test [apps|games|cycles]   runs the apps in firmware/aordos/tests, which misbehave on purpose, and opens and closes apps many times
 #   aordos.ps1 do "open pong; wait 500; shot a.png; stat; log"
 #     profile 3 shows where the time goes, for 3 seconds
-#     also: home, tap X Y, down FINGER X Y, up FINGER, key NAME down|up, time, cycle APP TIMES, state, game (speed of the running game), bench3d PARTS, restart, ping, light on|off (off: everything keeps running in the dark until somebody touches the screen), rest
+#     also: home, tap X Y, down FINGER X Y, up FINGER, key NAME down|up, time, cycle APP TIMES, state, game (speed of the running game), bench3d PARTS, restart, ping, light on|off (off: everything keeps running in the dark until somebody touches the screen), rest, finger X Y (like a real one: it also wakes the screen)
 param([Parameter(Mandatory)][string]$Command, [string]$Argument)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot; $sketch = "$root\firmware\aordos"; $build = "$root\build\aordos"; $fqbn = 'arduino:mbed_giga:giga'
@@ -141,7 +141,8 @@ function Invoke-Test([string]$which) {
   $files = @(); if ($which -in '', 'apps') { $files += Get-ChildItem "$sketch\tests\*.luau" }; if ($which -in '', 'games') { $files += Get-ChildItem "$sketch\tests\games\*.luau" }
   foreach ($f in $files) {
     $text = [IO.File]::ReadAllText($f.FullName); $expect = [regex]::Match($text, '--@expect (.+)').Groups[1].Value.Trim(); $keeps = $text.Contains('--@keeps-running')
-    [void](Get-Log); [void](Send-App $f.FullName); $all = @(); $state = ''
+    [void](Get-Log); $sent = @(Send-App $f.FullName)[-1]; $all = @(); $state = ''
+    if ($sent -match ': ERR') { $bad++; "FAIL  $sent"; continue }
     for ($i = 0; $i -lt 700; $i++) { Start-Sleep -Milliseconds 100; $state = Get-Answer 'state'; $all += @(Get-Log); if (($all -join "`n").Contains($expect) -and ($keeps -or $state -like '*failed')) { break } }
     $ok = ($all -join "`n").Contains($expect) -and ($keeps -eq ($state -notlike '*failed'))
     if ($state -like '*failed') { Send-Line 'tap 200 424' } else { Send-Line 'home' }   # the Home button of the error screen

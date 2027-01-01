@@ -41,16 +41,26 @@ Same order as Roblox:
 5. Camera follows, `RunService.RenderStepped` / `PreRender`
 6. Draw the scene at 400x240, double it to 800x480, then the app draws text and controls on top at full size
 
+## Place files
+`engine/place` reads Roblox's binary files and fills the objects through the class table, like a script would. A new property in the table is read from files without further work. `unpack.cpp` (LZ4) and `zstd.cpp` unpack its pieces. It goes through the file piece by piece and needs only as much extra memory as the largest piece. Every length is checked, because a file may be damaged.
+
+Classes that Aordos cannot show yet (`Sound`, `Decal`, ...) have the flag `LOOSE`: they accept any property and method and do nothing, so that old scripts go on. They are listed in `objects/tools.h`. When one of them gets real behaviour, take it off that list.
+
+The compiler is told which names can change in a game (`workspace`, `script`, ...). Without that, Luau looks up `workspace.Map` once when the script loads and keeps the old map for ever.
+
 ## Loose parts
 - **Touching** (`physics/touch.cpp`): first the direction in which two shapes overlap least, then the two sides that face each other are cut against each other. Up to four points are left. This works for every shape with flat sides, so for meshes too.
 - **Moving** (`physics/loose.cpp`): the speeds are corrected at all touching points, ten times per step, starting from the answer of the last step. Overlapping parts are moved apart without giving them speed.
 - **Together** : joined parts form one piece. The anchored part, the character or the largest part leads, and the others follow along the joints. `Physics::arrange` works that out again when parts or joints change.
+- **Bonds** (`Physics::bond`): bricks that hold on to each other by their studs. A bond only remembers two bodies, 4 bytes, and no joint object. What hangs on an anchored part this way costs nothing.
+- **Explosions** (`objects/tools.cpp`): everything near wakes up, joints and bonds break, and for a third of a second the thrown parts bump into anchored parts only. Otherwise a wall is held back by its own pieces.
 - **Resting**: a piece that is quiet for half a second sleeps, until something bumps it or moves next to it.
 - `tests/physics` runs the same code on the PC. Use it for every change to the physics; most mistakes show there within seconds.
 
 ## The picture
 - 400x240, 16-bit colour, stored **in the screen's order**: one line in memory is one column of the picture, from bottom to top. That makes the copy 5.5 ms instead of 15.7, with the processor busy for only 1.2 ms (`prototypes/copy-test`).
 - Depth is 16 bits per pixel, in the main fast memory. Near things are drawn first, so hidden pixels cost little.
+- **Hidden parts are left out.** After the nearest fifth of the parts, and again after half, the renderer notes for each tile of 16x16 pixels how far its farthest pixel is. A part that lies behind all tiles it could touch is skipped. Inside a castle that was 138 of 228 parts. The picture is exactly the same.
 - `show3d` may return before the copy is finished; whoever needs the memory next waits. So the copy can later run in the background without changing any other code.
 
 ## Sharp pictures
@@ -81,7 +91,6 @@ Kept in `docs/engine-api.md`, with the differences from Roblox and the measured 
 ## Later, and where it fits
 | Feature | Where it goes |
 |---|---|
-| `.rbxl` place files | New reader that fills objects through the class table |
 | `ScreenGui` and other 2D | New classes, drawn on top at full size by `core/gfx` |
 | Hinges, springs, ropes | `physics/loose.cpp`, as more conditions for the same solver |
 | Meshes, textures, transparency | `render`, new shapes and materials; bodies already have room for them |

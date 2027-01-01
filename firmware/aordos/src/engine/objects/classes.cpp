@@ -59,6 +59,7 @@ void BasePart::show() {
   auto c = [](float v) { return (uint8_t)(clampf(v, 0, 1) * 255 + 0.5f); };
   b.color = { c(color.x), c(color.y), c(color.z) }; b.transparency = c(transparency);
   b.visible = transparency < 0.98f; b.solid = canCollide; b.touchable = canTouch; b.queryable = canQuery || canCollide; b.anchored = anchored; b.material = material >> 4; b.glows = material == 288;   // Neon
+  const Object *decal = children.count ? findChild("face") : nullptr; b.face = decal && &decal->cls == &DecalClass;
 }
 const CF &BasePart::where() const { return body >= 0 ? world.scene[body].cf : cf; }
 void BasePart::place(const CF &c, bool tell) {
@@ -329,6 +330,7 @@ void Players::spawn(Player &p) {
     m->setName(j.name, strlen(j.name)); m->part0 = World::link(parts[j.a]); m->part1 = World::link(parts[j.b]); m->c0 = j.c0; m->c1 = j.c1;
     m->setParent(parts[j.a]);
   }
+  if (Object *d = world.create(DecalClass)) { d->setName("face", 4); d->setParent(parts[2]); }
   if (Object *h = world.create(HumanoidClass)) h->setParent(model);
   model->setParent(world.workspace);
   p.respawn = -1;
@@ -360,7 +362,16 @@ void Workspace::changed(const Member &) {
 }
 static const Member CAMERA_MEMBERS[] = { STORED(Camera, cf, "CFrame", CFRAME), STORED(Camera, focus, "Focus", CFRAME), STORED(Camera, fov, "FieldOfView", FLOAT), ENUMERATED(Camera, type, "CameraType", E_CameraType), STORED(Camera, subject, "CameraSubject", OBJECT), READABLE("ViewportSize", VECTOR2, [](const Object &) { Value v = Value::of(V3{ 800, 480, 0 }); v.type = Type::VECTOR2; return v; }) };
 CLASS(CameraClass, "Camera", PVInstanceClass, NEW, CAMERA_MEMBERS, Camera);
-static const Member LIGHTING_MEMBERS[] = { STORED(Lighting, clock, "ClockTime", FLOAT), STORED(Lighting, brightness, "Brightness", FLOAT), STORED(Lighting, ambient, "Ambient", COLOR), STORED(Lighting, outdoor, "OutdoorAmbient", COLOR), STORED(Lighting, latitude, "GeographicLatitude", FLOAT),
+// "18:30:00"
+static Value timeText(const Object &o) { static char s[12]; int t = (int)(((const Lighting &)o).clock * 3600 + 0.5f) % 86400; snprintf(s, sizeof s, "%02d:%02d:%02d", t / 3600, t / 60 % 60, t % 60); return Value::of(s); }
+static void setTimeText(Object &o, const Value &v) {
+  int h = 0, m = 0, s = 0; char t[20] = {};
+  if (v.length < 1 || v.length > 19) return;
+  memcpy(t, v.text, v.length);
+  if (sscanf(t, "%d:%d:%d", &h, &m, &s) >= 1) { ((Lighting &)o).clock = clampf(h + m / 60.0f + s / 3600.0f, 0, 24); ((Lighting &)o).apply(); }
+}
+static const Member LIGHTING_MEMBERS[] = { STORED(Lighting, clock, "ClockTime", FLOAT),
+  WORKED_OUT("TimeOfDay", TEXT, timeText, setTimeText), STORED(Lighting, brightness, "Brightness", FLOAT), STORED(Lighting, ambient, "Ambient", COLOR), STORED(Lighting, outdoor, "OutdoorAmbient", COLOR), STORED(Lighting, latitude, "GeographicLatitude", FLOAT),
   UNUSED(Lighting, fogStart, "FogStart", FLOAT), UNUSED(Lighting, fogEnd, "FogEnd", FLOAT), UNUSED(Lighting, fog, "FogColor", COLOR), UNUSED(Lighting, shadows, "GlobalShadows", BOOL) };
 CLASS(LightingClass, "Lighting", ObjectClass, SERVICE, LIGHTING_MEMBERS, Lighting);
 void Lighting::apply() {

@@ -298,6 +298,9 @@ local function addZombie(number)
 	torso.Touched:connect(hit)
 	humanoid.Died:connect(function()
 		alive = alive - 1
+		for _, part in zombie:children() do
+			if part.Name == "Eye" then part:remove() end   -- too small to lie around
+		end
 		if humanoid:findFirstChild("creator") then kos.Value = kos.Value + 1 end
 		wait(3)
 		zombie:remove()

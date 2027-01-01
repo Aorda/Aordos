@@ -1,8 +1,8 @@
 """Reads Roblox place files, the binary and the old XML kind, and writes small binary ones with only what Aordos uses.
    Needs nothing but Python 3.  Format: https://dom.rojo.space/binary.html
 
-   py levels.py info   level.rbxl              what is in it
-   py levels.py pack   level.rbxl small.rbxl   leaves out what Aordos cannot use yet, and repeated defaults
+   py levels.py info level.rbxl              what is in it
+   py levels.py pack level.rbxl small.rbxl   the same level as a small binary file, also from the old text format
 """
 import math, re, struct, sys, collections
 import xml.etree.ElementTree as ET
@@ -216,3 +216,4 @@ if __name__ == '__main__':
     if what == 'info':
         print(len(nodes), 'objects'); print(', '.join('%s %d' % x for x in collections.Counter(o.cls for o in nodes).most_common()))
         src = [o.props['Source'][1] for o in nodes if 'Source' in o.props and o.props['Source'][1]]; print(len(src), 'scripts,', sum(map(len, src)), 'characters, different ones:', len(set(src)))
+    elif what == 'pack': print(write(roots, sys.argv[3]), 'bytes')

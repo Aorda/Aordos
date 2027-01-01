@@ -457,6 +457,19 @@ static void drawBox(const Body &b, V3 c, V3 x, V3 y, V3 z) {   // centre and hal
   }
 }
 
+// The face that every Roblox head has, in a few flat pieces. They count as a hundredth nearer than they are, so that the
+// head does not cover them
+static void drawFace(const Body &b, V3 c, V3 x, V3 y, V3 z) {
+  const V3 front3 = c - z;   // the front of a part looks along its -z
+  if (dot(z, front3) < 0 || front3.z < 1.5f || (LINE * 0.5f) * b.half.y / front3.z < 1.2f) return;   // turned away, too close, or smaller than a few pixels
+  static const float PIECES[][4] = { { -0.3f, 0.2f, 0.1f, 0.2f }, { 0.3f, 0.2f, 0.1f, 0.2f }, { 0, -0.42f, 0.34f, 0.07f }, { -0.4f, -0.3f, 0.08f, 0.09f }, { 0.4f, -0.3f, 0.08f, 0.09f } };   // middle and half size; the head reaches from -1 to 1
+  for (auto &p : PIECES) {
+    const V3 m = front3 + x * p[0] + y * p[1], u = x * p[2], v = y * p[3]; const V3 at[4] = { m - u - v, m + u - v, m + u + v, m - u + v };
+    Corner k[4]; for (int i = 0; i < 4; i++) { k[i] = toScreen(at[i]); k[i].near *= 1.01f; }
+    show(k, 4, 0x18C5, 0);
+  }
+}
+
 static void drawMesh(const Body &b, V3 c, V3 x, V3 y, V3 z) {
   const Mesh &m = b.mesh ? *b.mesh : smooth && b.shape == BALL && b.radius * 0.58f * focus < 40 * c.z ? smallBall() : meshOf(b.shape);
   V3 *p = tight.points;
@@ -573,7 +586,7 @@ static void drawItems(Scene &scene) {
     V3 c = see(d), x = see(b.drawn.right()) * b.half.x, y = see(b.drawn.up()) * b.half.y, z = see(b.drawn.back()) * b.half.z;
     if (walls && hidden(c, x, y, z)) { stats.hidden++; continue; }
     if (b.photo) { if (smooth) notePhoto(b.photo, c, x, y); }
-    else if (b.shape == BOX && !b.mesh) drawBox(b, c, x, y, z); else drawMesh(b, c, x, y, z);
+    else if (b.shape == BOX && !b.mesh) { drawBox(b, c, x, y, z); if (b.face) drawFace(b, c, x, y, z); } else drawMesh(b, c, x, y, z);
   }
 }
 

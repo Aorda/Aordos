@@ -425,7 +425,7 @@ function app.draw()
 			end
 		end
 		if #games > 1 then
-			for i = 1, #games do screen.circle(400 + (i - (#games + 1) / 2) * 20, 90, if i - 1 == target then 6 else 4, if i - 1 == target then PAPER else SOFT) end
+			for i = 1, #games do screen.circle(400 + (i - (#games + 1) / 2) * 20, 30, if i - 1 == target then 6 else 4, if i - 1 == target then PAPER else SOFT) end
 		end
 		if #games == 0 then text("No worlds yet", 400, 220, "large") end
 	elseif mode == "problem" then

@@ -24,6 +24,7 @@ struct Body {
   uint8_t transparency; // 0 = solid, 255 = invisible
   bool used, visible, solid, touchable, queryable, anchored;
   bool glows;          // drawn in its own colour, whatever the light
+  bool face;           // two eyes and a smile on its front. Only on boxes
   const Mesh *mesh;    // its own faces instead of the ones of its shape, or nullptr
   const Photo *photo;  // a flat picture on its front instead of a shape, or nullptr. Only in sharp pictures
   uint8_t material;    // kept for textures later

@@ -24,6 +24,7 @@ public:
 protected:
   void changed(const Member &m) override;
   void entered() override; void left() override;
+  void childAdded(Object *) override { if (body >= 0) show(); } void childRemoved(Object *) override { if (body >= 0) show(); }   // perhaps it is a face
   void show();                                // copies everything to the body
 };
 class Part : public BasePart { public: int kind = 1; using BasePart::BasePart; Shape shape() const override; };

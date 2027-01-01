@@ -13,10 +13,11 @@ A game is a script, or a Roblox place file, or both. The script runs like a `Scr
 Aordos reads Roblox's own binary place files (`.rbxl`) directly on the GIGA: parts, models, joints, values, tools and scripts, with their properties. Put `NAME.rbxl` next to `NAME.luau` in `firmware/aordos/games`; the `.luau` holds the `--@` lines and, if you like, one more script. `push level.rbxl` tries one without uploading.
 
 - What Aordos does not know is left out, and the log says what: `[game] 341 objects, 289 parts, 5 scripts | left out: ...`.
-- Some classes become a simpler relative: `Seat`, `VehicleSeat`, `TrussPart`, `MeshPart` and unions become a `Part`, `Motor` a `Motor6D`, `Snap` and `Glue` a `Weld`.
-- Files saved by the newest Roblox Studio may be packed in a way (zstd) that Aordos cannot read yet, and the old text format (XML) has to be converted on the PC. Aordos says so in both cases.
+- Some classes become a simpler relative: `Seat`, `VehicleSeat`, `TrussPart`, `MeshPart` and unions become a `Part` (so a mesh shows as its box), `Actor` a `Model`, `Motor` a `Motor6D`, `Snap` and `Glue` a `Weld`.
+- Both kinds of packing work, LZ4 and the newer zstd. All 14,791 packed pieces in the files that come with Roblox Studio were unpacked without a mistake on the PC, and one of those places was opened on the GIGA.
+- The old text format (XML) has to be converted on the PC; Aordos says so. `push` takes files up to 512 KB.
 - `tools/roblox-levels/levels.py` reads both formats on the PC and writes small binary files. `tools/roblox-levels/brick_battle.py` builds the level Brick Battle with it.
-- 6,000 damaged files were tried on the PC: none crashed the reader or lost memory.
+- 7,300 damaged files and 61,800 damaged zstd pieces were tried on the PC: none crashed the reader.
 
 **For levels from the first years of Roblox**
 - Names with a small first letter work everywhere: `findFirstChild`, `children()`, `brickColor`, `connect`, `Remove`, `service`.
@@ -25,7 +26,7 @@ Aordos reads Roblox's own binary place files (`.rbxl`) directly on the GIGA: par
 - `Tool` with `Handle`, `Grip`, `Activated`, `Equipped`, `Unequipped`; `HopperBin`; `Backpack` and `StarterPack`; `Humanoid.TargetPoint`, `EquipTool`, `UnequipTools`; `Player:GetMouse()`. A StringValue called `toolanim` in the tool swings the arm.
 - Tools appear as buttons at the bottom of the screen, or on the keys 1 to 9. A short tap in the world uses the tool at that place; `f` and Enter use it straight ahead.
 - `Explosion` with `Hit`, `ForceField`, `BodyVelocity`, `BodyForce`, `BodyPosition`, `ClickDetector`, `Message`, `Hint`, `Ray.new` with `FindPartOnRay`, `BrickColor`.
-- Sounds, decals, meshes, fire, smoke, lights, hats and ScreenGuis may be created and changed, so that scripts go on, but nothing is seen or heard yet. The log mentions each class once.
+- A head with a `Decal` called `face` shows two eyes and a smile. Sounds, other decals, meshes, fire, smoke, lights, hats and ScreenGuis may be created and changed, so that scripts go on, but nothing is seen or heard yet. The log mentions each class once.
 
 ## Objects
 | Kind | Classes |
@@ -33,7 +34,7 @@ Aordos reads Roblox's own binary place files (`.rbxl`) directly on the GIGA: par
 | Parts | `Part` (Block, Ball, Cylinder, Wedge, CornerWedge), `WedgePart`, `CornerWedgePart`, `SpawnLocation` |
 | Groups and joints | `Model`, `Folder`, `Configuration`, `Motor6D`, `Weld`, `WeldConstraint` |
 | Characters | `Humanoid`, `Player`, `Players`, a blocky R6 body with walking and jumping |
-| World | `Workspace`, `Camera`, `Lighting` (`ClockTime`, `Brightness`, `Ambient`, `OutdoorAmbient`) |
+| World | `Workspace`, `Camera`, `Lighting` (`ClockTime`, `TimeOfDay`, `Brightness`, `Ambient`, `OutdoorAmbient`) |
 | Values | `BoolValue`, `IntValue`, `NumberValue`, `StringValue`, `ObjectValue`, `Vector3Value`, `CFrameValue`, `Color3Value` |
 | Scripts and messages | `Script`, `LocalScript`, `ModuleScript` with `require`, `BindableEvent`, `RemoteEvent` |
 | Services | `RunService`, `UserInputService`, `TweenService`, `Debris`, `ReplicatedStorage`, `ServerStorage` and the other containers |
@@ -46,7 +47,7 @@ Aordos reads Roblox's own binary place files (`.rbxl`) directly on the GIGA: par
 
 **Dying:** the joints break and every body part becomes a loose part, with the speed the character had. `Humanoid.BreakJointsOnDeath = false` prevents that. A character also dies when its neck joint or head is gone, unless `RequiresNeck` is false.
 
-**Parts:** `CFrame`, `Position`, `Orientation`, `Rotation`, `Size`, `Color`, `Transparency` (visible or, from 0.98, invisible), `Anchored`, `CanCollide`, `CanTouch`, `CanQuery`, `Material`, `Touched`, `TouchEnded`, `GetPivot`, `PivotTo`, `GetTouchingParts`.
+**Parts:** `CFrame`, `Position`, `Orientation`, `Rotation`, `Size`, `Color`, `Transparency` (visible or, from 0.98, invisible), `Material` (only `Neon` shows: it glows), `Anchored`, `CanCollide`, `CanTouch`, `CanQuery`, `Material`, `Touched`, `TouchEnded`, `GetPivot`, `PivotTo`, `GetTouchingParts`.
 
 **Workspace:** `Raycast` with `RaycastParams`, `GetPartBoundsInBox`, `Gravity`, `FallenPartsDestroyHeight`, `CurrentCamera`, `SignalBehavior`.
 
@@ -82,6 +83,8 @@ Measured on the GIGA, 29 December 2026:
 
 | | |
 |---|---|
+| Brick Battle: 299 parts, 256 in view (1 January 2027) | 16 ms in the slowest view while it is calm, so 50.9 pictures a second. In a fight mostly 25.5; the worst moment of a minute of non-stop explosions was 16.5, with 21 ms of physics for the pieces |
+| A made-up level with 2,133 parts, up to 887 in view (1 January 2027) | 21 ms, a steady 25.5 pictures a second |
 | Sky Steps: 122 parts, 115 in view | 14 ms of the 19.6 ms for one picture, so 50.9 pictures a second |
 | Loose parts tumbling at the same time | about 25 at the full 50.9 pictures; 45 took 18 ms, so 25 pictures a second. Parts at rest cost almost nothing |
 | Drawing 300 parts, with the way to the screen | 11.4 ms |
@@ -94,4 +97,4 @@ Measured on the GIGA, 29 December 2026:
 | `CFrame * CFrame.Angles(...)` | 11 |
 
 ## Tests
-`aordos.ps1 test games` runs `tests/games/selftest.luau`, which checks 88 things against Roblox's behaviour, `tests/games/classics.luau` with 25 for old levels, and nine games that misbehave on purpose. Add a check to the self-test for everything new.
+`aordos.ps1 test games` runs `tests/games/selftest.luau`, which checks 88 things against Roblox's behaviour, `tests/games/classics.luau` with 27 for old levels, and nine games that misbehave on purpose. Add a check to the self-test for everything new.

@@ -143,6 +143,12 @@ task.wait(0.3)
 check("explosions kill, and scripts know it first", copy.Humanoid.Health == 0 and marked)
 check("a ForceField protects", shielded.Humanoid.Health == 100)
 
+-- The time of day, as old levels set it
+game.Lighting.TimeOfDay = "18:30:00"
+check("TimeOfDay", math.abs(game.Lighting.ClockTime - 18.5) < 0.001 and game.Lighting.TimeOfDay == "18:30:00")
+game.Lighting:SetMinutesAfterMidnight(600)
+check("SetMinutesAfterMidnight", game.Lighting.ClockTime == 10 and game.Lighting:GetMinutesAfterMidnight() == 600)
+
 -- Scripts that come into the world later, and messages
 local hint = Instance.new("Hint", workspace)
 hint.Text = "Testing"

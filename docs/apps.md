@@ -80,7 +80,7 @@ The normal Luau libraries work: `math`, `string`, `table`, `coroutine`, `buffer`
 After 3 minutes without a finger or key, Aordos rests: the screen turns black, its light goes off, and the app waits. The first touch only wakes it up and is not given to the app.
 
 ## Running a 3D game inside an app
-The Worlds app does this with the `engine` library; see `firmware/aordos/apps/worlds.luau`. `engine.open(gameId)`, `engine.update(dt)`, `engine.input(event)`, `engine.close()`, `engine.state()` for controls, health and leaderstats, `engine.message(n)`, `engine.numbers()`.
+The Worlds app does this with the `engine` library; see `firmware/aordos/apps/worlds.luau`. `engine.open(gameId)`, `engine.update(dt)`, `engine.input(event)`, `engine.close()`, `engine.state()` for controls, health, leaderstats, `tools` (each with `name` and `held`), `text` and `hint`, `engine.equip(number)` to take a tool or put it away, `engine.message(n)`, `engine.numbers()`.
 
 `engine.draw(shapes?)` draws the world. The optional function may draw shapes into the 3D picture before it is enlarged, which costs a quarter of the time. Text and icons come after `engine.draw`.
 

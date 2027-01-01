@@ -95,6 +95,8 @@ METHOD(getTouching) {
 
 METHOD(applyImpulse) { BasePart *p = (BasePart *)toObject(L, 1); V3 j = toVector3(L, 2); World &w = worldOf(L); w.findJoints(); if (p->body >= 0) if (Mover *m = w.scene[p->body].mover) w.physics.push(p->body, j, toWorld(w.scene[m->body].cf, m->middle)); return 0; }
 METHOD(applyImpulseAt) { BasePart *p = (BasePart *)toObject(L, 1); V3 j = toVector3(L, 2), at = toVector3(L, 3); World &w = worldOf(L); w.findJoints(); if (p->body >= 0) w.physics.push(p->body, j, at); return 0; }
+METHOD(setMinutes) { Lighting *l = (Lighting *)toClass(L, 1, LightingClass); double m = fmod(luaL_checknumber(L, 2), 1440); l->clock = (float)((m < 0 ? m + 1440 : m) / 60); l->apply(); return 0; }
+METHOD(getMinutes) { lua_pushnumber(L, ((Lighting *)toClass(L, 1, LightingClass))->clock * 60); return 1; }
 METHOD(takeAway) { if (const char *why = toObject(L, 1)->setParent(nullptr)) luaL_error(L, "%s", why); return 0; }   // unlike Destroy it can come back
 METHOD(makeJoints) { worldOf(L).joinSurfaces(*toObject(L, 1)); return 0; }
 METHOD(getMouse) { World &w = worldOf(L); pushObject(L, w.find(((Player *)toClass(L, 1, PlayerClass))->mouse)); return 1; }
@@ -248,7 +250,7 @@ const Method METHODS[] = {
   { &BasePartClass, "GetPivot", getPivot }, { &BasePartClass, "PivotTo", pivotTo }, { &BasePartClass, "GetMass", getMass }, { &BasePartClass, "GetTouchingParts", getTouching }, { &BasePartClass, "ApplyImpulse", applyImpulse }, { &BasePartClass, "ApplyImpulseAtPosition", applyImpulseAt }, { &BasePartClass, "BreakJoints", breakAll }, { &ModelClass, "BreakJoints", breakAll },
   { &ModelClass, "GetPivot", getPivot }, { &ModelClass, "PivotTo", pivotTo }, { &ModelClass, "SetPrimaryPartCFrame", pivotTo }, { &ModelClass, "GetPrimaryPartCFrame", getPivot }, { &ModelClass, "MoveTo", moveTo }, { &ModelClass, "TranslateBy", translateBy }, { &ModelClass, "GetBoundingBox", getBounds }, { &ModelClass, "GetExtentsSize", getExtents },
   { &WorkspaceClass, "Raycast", raycast }, { &WorkspaceClass, "GetPartBoundsInBox", boxQuery },
-  { &HumanoidClass, "TakeDamage", takeDamage }, { &ToolClass, "Activate", activate }, { &HumanoidClass, "EquipTool", equipTool }, { &HumanoidClass, "UnequipTools", unequipTools }, { &PlayerClass, "GetMouse", getMouse }, { &PVInstanceClass, "MakeJoints", makeJoints },
+  { &HumanoidClass, "TakeDamage", takeDamage }, { &ToolClass, "Activate", activate }, { &LightingClass, "SetMinutesAfterMidnight", setMinutes }, { &LightingClass, "GetMinutesAfterMidnight", getMinutes }, { &HumanoidClass, "EquipTool", equipTool }, { &HumanoidClass, "UnequipTools", unequipTools }, { &PlayerClass, "GetMouse", getMouse }, { &PVInstanceClass, "MakeJoints", makeJoints },
   { &PlayersClass, "playerFromCharacter", playerFrom }, { &ModelClass, "move", translateBy }, { &WorkspaceClass, "FindPartOnRay", oldRay }, { &HumanoidClass, "Move", humanMove }, { &HumanoidClass, "MoveTo", humanMoveTo }, { &HumanoidClass, "GetState", getState }, { &HumanoidClass, "ChangeState", changeState },
   { &PlayersClass, "GetPlayers", getPlayers }, { &PlayersClass, "GetPlayerFromCharacter", playerFrom }, { &PlayerClass, "LoadCharacter", loadCharacter },
   { &CameraClass, "WorldToScreenPoint", worldToScreen }, { &CameraClass, "WorldToViewportPoint", worldToScreen },

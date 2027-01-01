@@ -139,6 +139,7 @@ static void run(char *line) {
   char a[24] = "", b[24] = ""; int x = 0, y = 0, f = 0;
   if (!strcmp(line, "ping")) { say("AORDOS 2.0"); return; }   // these do not wake Aordos when it rests
   if (!strcmp(line, "light")) { say(hw::lightOn() ? "on" : "off"); return; }
+  if (sscanf(line, "finger %d %d", &x, &y) == 2) { events::pretend(x, y); say("OK"); return; }
   if (!strcmp(line, "rest")) { shell::rest(); say("OK"); return; }
   shell::stayAwake();
   if (!strcmp(line, "light off") || !strcmp(line, "light on")) { hw::setLight(!strcmp(line, "light on")); say("OK"); }   // off: until a finger touches the screen. Everything keeps running

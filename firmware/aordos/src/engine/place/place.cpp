@@ -28,7 +28,7 @@ static inline float floatFrom(uint32_t v) { v = v >> 1 | v << 31; float f; memcp
 enum Kind : uint8_t { TEXT = 1, BOOL, INT, FLOAT, NUMBER, BRICK = 0x0B, COLOR, VECTOR2, VECTOR3, CFRAME = 0x10, ENUM = 0x12, REF, COLOR8 = 0x1A };
 
 // Classes of which Aordos can use a simpler relative
-static const char *const RELATIVES[][2] = { { "Seat", "Part" }, { "VehicleSeat", "Part" }, { "SkateboardPlatform", "Part" }, { "TrussPart", "Part" }, { "FlagStand", "Part" }, { "Platform", "Part" }, { "MeshPart", "Part" }, { "UnionOperation", "Part" },
+static const char *const RELATIVES[][2] = { { "Seat", "Part" }, { "VehicleSeat", "Part" }, { "SkateboardPlatform", "Part" }, { "TrussPart", "Part" }, { "FlagStand", "Part" }, { "Platform", "Part" }, { "MeshPart", "Part" }, { "Instance", "Folder" }, { "Actor", "Model" }, { "WorldModel", "Model" }, { "UnionOperation", "Part" },
   { "Motor", "Motor6D" }, { "Snap", "Weld" }, { "ManualWeld", "Weld" }, { "Glue", "Weld" }, { "ManualGlue", "Weld" } };
 // Names that properties have only in files
 static const char *const FILE_NAMES[][2] = { { "size", "Size" }, { "shape", "Shape" }, { "Color3uint8", "Color" }, { "BrickColor", "Color" }, { "Health_XML", "Health" }, { "CoordinateFrame", "CFrame" } };
@@ -69,6 +69,7 @@ struct Loader {
     if (groups[group].objects) { giveBack(g.objects, count * sizeof(Object *)); fail("The file is damaged"); return; }
     for (int i = 0; i < count; i++) g.objects[i] = nullptr;
     groups[group] = g;
+    if (g.cls && !g.cls->create) groups[group].cls = g.cls = nullptr;   // not a class of real objects
     if (g.cls && isA(*g.cls, CameraClass)) groups[group].cls = g.cls = nullptr;   // the player brings a camera
     else if (!g.cls) { report.skipped += count; size_t k = strlen(report.skippedNames); if (k + strlen(name) + 3 < sizeof report.skippedNames) snprintf(report.skippedNames + k, sizeof report.skippedNames - k, "%s%s", k ? ", " : "", name); }
     groups[group].parts = g.cls && isA(*g.cls, BasePartClass);
@@ -194,11 +195,9 @@ const char *load(World &world, const uint8_t *file, size_t size, Report &report)
     if (use) {
       const uint8_t *data = file + at; uint8_t *room = nullptr;
       if (packed) {
-        static const uint8_t ZSTD[4] = { 0x28, 0xB5, 0x2F, 0xFD };
-        if (packed >= 4 && !memcmp(data, ZSTD, 4)) return "It is packed in a newer way that Aordos cannot read yet";
         room = (uint8_t *)take(full ? full : 1);
         if (!room) return "There is not enough memory for this level";
-        if (!unpackLz4(data, packed, room, full)) { giveBack(room, full ? full : 1); return "The file is damaged"; }
+        if (!(isZstd(data, packed) ? unpackZstd : unpackLz4)(data, packed, room, full)) { giveBack(room, full ? full : 1); return "The file is damaged"; }
         data = room;
       }
       Reader r = { data, data + full };
