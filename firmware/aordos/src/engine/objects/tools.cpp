@@ -95,25 +95,17 @@ void Explosion::entered() { if (world.explosions.add(this)) hold(); else world.f
 static bool hasShield(Object *part) { Object *m = part ? part->parent : nullptr; return m && m->findClass(ForceFieldClass); }
 void World::explode(V3 where, float radius, float pressure, Object *source, float breaks) {
   radius = clampf(radius, 0, 100);
-  List<int> hit;
-  for (int id = 0, top = scene.top(); id < top; id++) {
-    const Body &b = scene[id];
-    if (!b.used || !b.owner) continue;
-    V3 d = b.cf.p - where; float far = radius + b.radius;
-    if (dot(d, d) > far * far) continue;
-    V3 in = toObject(b.cf, where), q = { fabsf(in.x) - b.half.x, fabsf(in.y) - b.half.y, fabsf(in.z) - b.half.z };   // how far its nearest point is
-    V3 out = { fmaxf(q.x, 0), fmaxf(q.y, 0), fmaxf(q.z, 0) };
-    if (length(out) <= radius) hit.add(id);
-  }
-  List<Object *> parts;
+  List<int> hit; physics.inBall(where, radius, hit);
+  List<Object *> parts, torn;
   for (int i = 0; i < hit.count; i++) if (Object *o = (Object *)scene[hit[i]].owner) if (parts.add(o)) o->hold();
   // Scripts hear of it first, so they can still mark whoever is about to die
   if (source) for (int i = 0; i < parts.count; i++) { V3 d = ((BasePart *)parts[i])->where().p - where; Value v[2] = { Value::of(parts[i]), Value::of((double)length(d)) }; source->fire(EXPLOSION_MEMBERS[EX_Hit], v, 2); }
   for (int i = 0; i < parts.count; i++) {   // then everything comes loose, and is thrown about
     BasePart &p = *(BasePart *)parts[i];
     if (p.body < 0 || p.look->anchored || hasShield(&p)) continue;
-    if (length(p.where().p - where) <= radius * breaks + scene[p.body].radius) breakJoints(p);
+    if (length(p.where().p - where) <= radius * breaks + scene[p.body].radius) torn.add(&p);
   }
+  breakJoints(torn.data, torn.count);
   for (int i = 0; i < humanoids.count; i++) { Held alive(humanoids[i]); humanoids[i]->before(); }   // who lost his neck dies now, so that his parts fly as well
   findJoints();
   // What sleeps does not give way in the first moment, so it would swallow the whole blast
@@ -124,7 +116,7 @@ void World::explode(V3 where, float radius, float pressure, Object *source, floa
     if (p.body >= 0 && !hasShield(&p)) if (Mover *m = scene[p.body].mover) {
       float speed = clampf(pressure / 500000, 0, 4) * 62 * (1 - 0.6f * clampf(far / fmaxf(radius, 0.1f), 0, 1)), mass = p.mass(); V3 way = unit(unit(d) + V3{ 0, 0.6f, 0 });
       m->flying = 0.35f;
-      float twist = p.body * 2.4f; const V3 size = p.look->size;   // where it is hit, so that it tumbles
+      const float twist = d.x * 2.4f + d.y * 5.1f + d.z * 3.7f; const V3 size = p.look->size;   // where it is hit, so that it tumbles
       physics.push(p.body, way * (speed * fminf(mass, m->mass)), p.where().p + V3{ sinf(twist) * size.x * 0.22f, cosf(twist * 1.7f) * size.y * 0.22f, cosf(twist) * size.z * 0.22f });
     }
   }
@@ -146,6 +138,7 @@ CLASS(BodyForceClass, "BodyForce", BodyMoverClass, NEW, MOVER_F, BodyMover);
 Class BodyPositionClass = { "BodyPosition", &BodyMoverClass, NEW, MOVER_P, COUNT(MOVER_P), [](World &w) -> Object * { BodyMover *m = new BodyMover(w, BodyPositionClass); if (m) { m->goal = { 0, 50, 0 }; m->strength = 10000; } return m; } };
 void BodyMover::entered() { if (!world.pushers.add(this)) world.full(); }
 void BodyMover::left() { int i = world.pushers.find(this); if (i >= 0) world.pushers.removeFast(i); }
+void BodyMover::changed(const Member &) { if (inWorkspace && parent && isA(parent->cls, BasePartClass) && ((BasePart *)parent)->body >= 0) world.physics.wake(((BasePart *)parent)->body); }   // what was asleep was content with the old values
 // A character walks by itself and is no loose part, but jet boots and sword lunges push it all the same
 void BodyMover::pushPlayer(float dt) {
   Humanoid *h = parent->parent && isA(parent->parent->cls, ModelClass) ? ((Model *)parent->parent)->human : nullptr;
@@ -165,11 +158,14 @@ void BodyMover::push(float dt) {
   if (!m) { pushPlayer(dt); return; }
   const float most = dt / m->mass;
   if (&cls == &BodyForceClass) { m->velocity += goal * most; if (dot(goal, goal) > 0) m->asleep = false; return; }
+  const V3 ask = &cls == &BodyVelocityClass ? goal : goal - ((BasePart *)parent)->where().p; auto asks = [](float a, float l) { return l != 0 && fabsf(a) > 0.02f; };
+  const bool moves = asks(ask.x, limit.x) || asks(ask.y, limit.y) || asks(ask.z, limit.z);   // otherwise it is there already, or switched off by a limit of 0, like in parked tanks
+  if (m->asleep && !moves) return;
   V3 v = m->velocity, want;   // the change of speed that would be needed, also against gravity
   if (&cls == &BodyVelocityClass) want = goal - v; else want = (goal - ((BasePart *)parent)->where().p) * (strength * most) - v * fminf(damping * most, 1);
   want.y += world.physics.gravity * dt;
   auto cut = [&](float w, float l) { l = fabsf(l) * most; return clampf(w, -l, l); };
-  m->velocity += { cut(want.x, limit.x), cut(want.y, limit.y), cut(want.z, limit.z) }; m->asleep = false; m->calm = 0;
+  m->velocity += { cut(want.x, limit.x), cut(want.y, limit.y), cut(want.z, limit.z) }; if (moves) { m->asleep = false; m->calm = 0; }
 }
 
 // ==== Shields, clicks, messages ====

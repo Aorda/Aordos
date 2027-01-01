@@ -55,8 +55,9 @@ void Physics::moved(int id) {
   takeOut(id); boxes[id] = now; put(id);
 }
 void Physics::removed(int id) {
-  if (bonds.count) breakBonds(id);
+  if (scene[id].tied) staleBonds = true; else dropMover(id);   // with a whole castle, looking through all bonds for each brick would take seconds
   takeOut(id);
+  for (int i = 0; i < walkers.count; i++) if (walkers[i]->body == id) walkers[i]->body = -1;   // his number may belong to something else soon
   if (movers.count) for (int i = 0; i < movers.count; i++) { Mover &m = *movers[i]; V3 d = scene[m.body].cf.p - scene[id].cf.p; float r = scene[id].radius + 12; if (m.asleep && dot(d, d) < r * r) { m.asleep = false; m.calm = 0; } }
   for (int i = touching.count - 1; i >= 0; i--) if (touching[i].a == id || touching[i].b == id) touching.removeFast(i);
 }
@@ -115,6 +116,13 @@ int Physics::inBox(const CF &cf, V3 half, int *out, int room, bool (*want)(int, 
   Body probe = {}; probe.cf = cf; probe.half = half; V3 r = reach(probe); int n = 0;
   near(cf.p.x - r.x, cf.p.z - r.z, cf.p.x + r.x, cf.p.z + r.z, [&](int id) { Body &b = scene[id]; if (n < room && b.queryable && (!want || want(id, data)) && boxesOverlap(cf, half, b.cf, b.half, 0)) out[n++] = id; });
   return n;
+}
+
+void Physics::inBall(V3 at, float radius, List<int> &out) {
+  near(at.x - radius, at.z - radius, at.x + radius, at.z + radius, [&](int id) {
+    const Body &b = scene[id]; const V3 in = toObject(b.cf, at), out1 = { fmaxf(fabsf(in.x) - b.half.x, 0), fmaxf(fabsf(in.y) - b.half.y, 0), fmaxf(fabsf(in.z) - b.half.z, 0) };   // to its nearest point
+    if (length(out1) <= radius) out.add(id);
+  }, at.y - radius, at.y + radius);
 }
 
 // ---- Walking ----
@@ -218,10 +226,10 @@ void Physics::holdJoints(bool drawn) {
 void Physics::contacts() {
   auto rests = [&](int id) { Body &b = scene[id]; return b.mover ? b.mover->asleep : !b.group; };
   for (int i = 0; i < touching.count; i++) touching[i].still = rests(touching[i].a) && rests(touching[i].b);   // nothing changed there
-  List<Pair> began;
+  List<Pair> began; int next = 0;
   auto touch = [&](int a, int b) {
-    int k = 0; while (k < touching.count && !((touching[k].a == a && touching[k].b == b) || (touching[k].a == b && touching[k].b == a))) k++;
-    if (k < touching.count) touching[k].still = true; else if (touching.add({ a, b, true })) began.add({ a, b, true });
+    int k = next, left = touching.count; for (; left > 0; left--, k++) { if (k >= touching.count) k = 0; const Pair &t = touching[k]; if ((t.a == a && t.b == b) || (t.a == b && t.b == a)) break; }   // nearly always it is the one after the last
+    if (left > 0) { touching[k].still = true; next = k + 1; } else if (touching.add({ a, b, true })) began.add({ a, b, true });
   };
   for (int i = 0; i < looseTouch.count && touching.count < 600; i++) touch(looseTouch[i].a, looseTouch[i].b);
   for (int i = 0; i < walkers.count; i++) {
@@ -245,8 +253,9 @@ void Physics::contacts() {
   tell(ended, false); tell(began, true);
 }
 
+void Physics::rest() { tidyBonds(); scene.rested(); }   // in this order, or bonds of a body that is gone would hold the new one
 void Physics::step() {
-  scene.rested();
+  rest();
   for (int i = 0; i < walkers.count; i++) if (walkers[i]->body >= 0) walk(*walkers[i]);
   moveLoose();
   holdJoints(false);

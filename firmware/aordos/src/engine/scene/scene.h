@@ -30,6 +30,8 @@ struct Body {
   bool used : 1, visible : 1, solid : 1, touchable : 1, queryable : 1, anchored : 1, inGrid : 1, isPhoto : 1;
   bool glows : 1;      // drawn in its own colour, whatever the light
   bool face : 1;       // two eyes and a smile on its front. Only on boxes
+  bool tied : 1;       // a joint or a bond holds it, or did when Physics::arrange last looked
+  bool fresh : 1;      // it is on the list of Physics::settleFresh
   uint16_t group;      // bodies of one character share a group and do not collide with each other; 0 = none
   Rgb color;
   uint8_t transparency; // 0 = solid, 255 = invisible
@@ -57,9 +59,9 @@ public:
   static const int BLOCK = 128, MAX_BLOCKS = 128;        // up to 16384 bodies
   Light light; View view;
 
-  int add();                                             // -1 when full
+  int add();                                             // -1 when full. Physics::rest() may find more
   void remove(int id);                                   // its number rests until the next rested(), so that whoever still has it finds nothing, and not something new
-  void rested();                                         // the physics calls this before each step
+  void rested();                                         // see Physics::rest
   Body &operator[](int id) { return blocks[id / BLOCK][id % BLOCK]; }
   int top() const { return highest; }                    // ids run from 0 to top() - 1; skip those not "used"
   int count() const { return alive; }

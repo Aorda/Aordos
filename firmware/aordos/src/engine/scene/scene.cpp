@@ -12,7 +12,6 @@ bool Scene::grows() {   // is there room for one more number?
   return b;
 }
 int Scene::add() {
-  if (firstFree < 0 && !grows()) rested();
   int id = firstFree;
   if (id >= 0) firstFree = (*this)[id].root; else if (grows()) id = highest++; else return -1;
   Body &b = (*this)[id];

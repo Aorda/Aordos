@@ -55,12 +55,16 @@ The compiler is told which names can change in a game (`workspace`, `script`, ..
 ## Loose parts
 - **Touching** (`physics/touch.cpp`): first the direction in which two shapes overlap least, then the two sides that face each other are cut against each other. Up to four points are left. This works for every shape with flat sides, so for meshes too.
 - **Moving** (`physics/loose.cpp`): the speeds are corrected at all touching points, ten times per step, starting from the answer of the last step. Overlapping parts are moved apart without giving them speed.
-- **Together** : joined parts form one piece. The anchored part, the character or the largest part leads, and the others follow along the joints. `Physics::arrange` works that out again when parts or joints change.
+- **Together** : joined parts form one piece. The anchored part, the character or the largest part leads, and the others follow along the joints. `Physics::arrange` works that out again when joined parts or joints change. It looks at all bodies, joints and bonds, so it must stay rare: in Elemental Lake it was needed 215 times in 20 seconds, now twice.
+- **Parts that nothing holds**, such as bullets, rockets and falling rocks, come and go without `arrange`. `Physics::settles` notes them down, and `settleFresh` gives each its mover. Two bits tell who is joined: `Body::tied` (a joint or bond held it when `arrange` last looked) and `Object::jointed` (some joint names this part). Code that joins something must set them, as `Physics::bond` and `JointInstance::name` do.
+- **Moving a part that was just joined** takes the others along at once, as in Roblox. Four of the classic levels put the player somewhere else that way, and before they could not.
+- **A joint whose `C0` or `C1` a script changes** counts from then on as one that moves, like a motor. So a door that a script turns does not need `arrange` in every picture.
 - **Joints** (`Joint`) say how one part lies to another. That is worked out once by `arrange`, and again in every step only for motors and for the tool in the hand (`moves`).
 - **Bonds** (`Physics::bond`): bricks that hold on to each other by their studs. A bond only remembers two bodies, 4 bytes, and no joint object. What hangs on an anchored part this way costs nothing.
 - **Explosions** (`objects/tools.cpp`): everything near wakes up, joints and bonds break, and for a third of a second the thrown parts bump into anchored parts only. Otherwise a wall is held back by its own pieces.
 - **Boxes**: a small table holds the upright box around every body (`Physics::boxes`). Searching it is about ten times as fast as looking at the bodies themselves, which lie in slow memory.
-- **Resting**: a piece that is quiet for half a second sleeps, until something bumps it or moves next to it.
+- **Resting**: a piece that is quiet for half a second sleeps, until something bumps it or moves next to it. A `BodyVelocity` or `BodyPosition` only keeps it awake if it asks for something: not when its force is 0, and not when the piece is there already.
+- **When too much falls at once**, the pieces take turns (`takeTurns`), so a large collapse runs slower instead of stopping everything. One step looks at about 300 pairs of bodies and 500 points, and works with at most 400 of them, which are shared out fairly (`choose`). Before, the first pieces took all points, and the others sank into the ground: in World Headquarters, trees disappeared. The limits are first values. They have to be measured on the GIGA.
 - `tests/physics` runs the same code on the PC. Use it for every change to the physics; most mistakes show there within seconds.
 
 ## What is kept only once

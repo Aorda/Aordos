@@ -35,12 +35,20 @@ struct Mover {
   float turned[9] = {};           // the same as it lies now, worked out at the beginning of each step
   V3 velocity = {}, spin = {};    // of the centre of mass
   V3 shift = {}, twist = {};      // moves overlapping parts apart in this step only, without giving them speed
-  float calm = 0; bool asleep = false, keep = false, squeezed = false;
+  float calm = 0; bool asleep = false, keep = false, squeezed = false, waits = false;   // waits: there is too much going on, and it is not its turn in this step. For all others it stands still
+  bool moves() const { return !asleep && !waits; }
   CF before = IDENTITY;
 };
 
 // Two parts that simply stick together as they are, like bricks. Costs 4 bytes, so a castle can have thousands
 struct Bond { uint16_t a, b; };
+
+// One bit for every body there can be. Small enough for the stack
+struct Marks {
+  uint32_t bits[Scene::BLOCK * Scene::MAX_BLOCKS / 32] = {};
+  void set(int id) { bits[id >> 5] |= 1u << (id & 31); }
+  bool has(int id) const { return id >= 0 && bits[id >> 5] >> (id & 31) & 1; }
+};
 
 // Holds body b at a fixed place on body a
 class Joint {
@@ -66,10 +74,16 @@ public:
   bool added(int body);           // call after any of these changed the scene. false: no memory, and it has no place in the grid
   void moved(int body);
   void removed(int body);
+  // A part that nothing holds can come, go, start or stop falling without all others being looked at again
+  bool settles(int body);         // call when that happened. false: joints or bonds hold it, so call arrange(). Otherwise settleFresh() does the rest
+  bool settleFresh();             // call before a step, unless arrange() is called. false: no memory for some; they hang in the air until the next time
+  void rest();                    // numbers of removed bodies may be used again from now on. Each step begins with it
   bool arrange();                 // works out which parts move together; after joints, bonds, anchoring or parts changed. false: no memory. Then nothing loose moves until it is called again
   List<Bond> bonds;
   bool bond(int body, bool (*want)(int a, int b, V3 normal, void *data), void *data);   // sticks it to everything that touches one of its sides, if want agrees. The normal points from a to b. false: no memory
-  bool breakBonds(int body);      // false if it had none
+  bool breakBonds(const Marks &of);   // those of many bodies at once. false if they had none
+  void inBall(V3 at, float radius, List<int> &out);   // all bodies that reach into it
+  int arranged = 0;               // how often arrange() had to work, for tests
   bool isHeld(int body) const { const Body &b = scene[body]; return b.root >= 0 && scene[b.root].anchored; }   // it hangs on something that cannot move
   void wake(int body);
   void settle();                  // a saved level lies still: everything that touches something falls asleep at once
@@ -94,14 +108,18 @@ private:
   List<CF> places;
   List<Link> chain;                                       // in the order in which the positions follow from each other
   struct Contact { int ia, ib; Mover *a, *b; V3 at, n, ra, rb, t1, t2; float depth, wanted, rub, massN, mass1, mass2, sumN, sum1, sum2, apart, sumA; };
-  List<Contact> hits, lastHits; List<Pair> looseTouch; List<int> disturbed;
-  bool put(int body); void takeOut(int body); bool freeze();
+  struct Found { int ia, ib; V3 at, n; float depth; }; List<Found> found;   // all points where something touches, before choosing
+  struct Old { int ia, ib; V3 at, rub; float sumN; }; List<Old> old;   // the answers of the last step
+  List<Contact> hits; List<Pair> looseTouch; List<int> disturbed;
+  int atOnce = 1 << 20, whose = 0, pairs = 0;             // how many pieces may move in one step, whose turn it is, and how often two bodies were looked at closely
+  List<int> fresh; bool staleBonds = false;               // staleBonds: some belong to bodies that are gone
+  bool put(int body); void takeOut(int body); bool freeze(); bool alone(int body); void dropMover(int body); void tidyBonds();
   struct Box { float x0, y0, z0, x1, y1, z1; }; List<Box> boxes;   // the upright box around every body, in one small table: looking at the bodies themselves takes ten times as long
   Box boxOf(int id) const;
   struct Cells { int x0, z0, x1, z1; bool large; }; static Cells cellsOf(const Box &b);   // where it is in the grid follows from its box
   template <class F> void near(float x0, float z0, float x1, float z1, F f, float y0 = -1e9f, float y1 = 1e9f);
   void walk(Walker &w); void collide(Walker &w, V3 &p); void contacts();
-  void moveLoose(); void findHits(int part, int other); void solve(); void weigh(Mover &m);
+  void moveLoose(); bool takeTurns(); void findHits(int part, int other); void choose(); void solve(); void weigh(Mover &m);
   void holdJoints(bool drawn);
 };
 

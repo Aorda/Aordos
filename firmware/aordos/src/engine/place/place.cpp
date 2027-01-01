@@ -182,6 +182,7 @@ struct Loader {
 };
 
 const char *load(World &world, const uint8_t *file, size_t size, Report &report) {
+  world.jointsChanged = true;   // everything is looked at together in the end, not part by part
   if (!isPlace(file, size)) return size > 8 && !memcmp(file, "<roblox ", 8) ? "It is a place file in the old text format. Save it as a normal .rbxl first" : "It is not a Roblox place file";
   Loader l(world, report);
   for (size_t at = 32; !l.problem;) {

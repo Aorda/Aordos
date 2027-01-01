@@ -42,6 +42,7 @@ public:
   Few<Object *> children;
   bool archivable = true;                                       // not a single bit like the others: the class table points to it
   bool destroyed : 1, watched : 1, late : 1, inWorkspace : 1;   // watched: a script listens to one of its events. late: see releaseLater
+  bool jointed : 1;                                             // for parts: a joint may name it, so Physics has to ask all joints when it comes, goes or changes
   void *listeners = nullptr;                                    // belongs to the script layer
   Few<Attribute *> attributes;
 

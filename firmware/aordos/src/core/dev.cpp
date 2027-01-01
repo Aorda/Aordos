@@ -284,7 +284,7 @@ static void run(char *line) {
     engine::game::Numbers n = engine::game::numbers();
     say("parts %d, drawn %d, objects %d | scripts %.2f ms, physics %.2f ms, render %.2f ms, copy %.2f ms (longest %.1f) | Luau %u KB, engine %u KB", n.parts, n.drawn, n.objects, n.scriptMs, n.physicsMs, n.renderMs, n.copyMs, hw::longestCopy() / 1000.0, (unsigned)(n.luauMemory / 1024), (unsigned)(n.engineMemory / 1024));
   }
-  else if (!strcmp(line, "costs")) { const engine::game::Costs c = engine::game::costs(); say("arrange %.2f ms, prepare %.2f ms, draw %.2f ms", c.arrange, c.prepare, c.draw); }
+  else if (!strcmp(line, "costs")) { const engine::game::Costs c = engine::game::costs(); say("arrange %.2f ms, prepare %.2f ms, draw %.2f ms | arranged %d times, %d of %d loose pieces move", c.arrange, c.prepare, c.draw, c.arranged, c.awake, c.pieces); }
   else if (!strcmp(line, "stat")) {
     auto &t = host::frame;
     say("fps %.1f | input %.2f ms, update %.2f ms, draw %.2f ms, show %.2f ms | app memory %u KB | slow memory %u of %u KB, largest free %u KB | fast memory free %u KB | stack %u of %u bytes",

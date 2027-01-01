@@ -67,13 +67,14 @@ void BasePart::show() {
   const Object *decal = children.n() ? findChild("face") : nullptr; b.face = decal && &decal->cls == &DecalClass;
   if (&cls == &TerrainClass) { b.visible = b.solid = b.touchable = b.queryable = false; b.anchored = true; world.scene.resize(body, { 1, 1, 1 }); }   // whatever a file says: there it is 2,044 studs wide
 }
+void BasePart::around(Object *c) { if (body < 0) return; show(); if (isA(c->cls, BodyMoverClass)) world.physics.wake(body); }
 CF BasePart::where() const { if (body >= 0) return world.scene[body].cf; CF c; memcpy(c.r, turn->r, sizeof c.r); c.p = spot; return c; }
 bool BasePart::keep(const CF &c) { spot = c.p; return become(turn, c.r); }
 void BasePart::place(const CF &c, bool tell) {
   if (body < 0) { if (!keep(c)) world.full(); }
   else {
     Scene &s = world.scene;
-    if (s[body].root != body) world.findJoints();
+    if (s[body].root != body || (jointed && world.jointsChanged)) world.findJoints();   // it may just have been joined to something
     int root = s[body].root;
     if (root >= 0 && root != body && s[root].used && !s[root].anchored) {   // it hangs on something that can move: everything goes along
       BasePart *lead = (BasePart *)s[root].owner; CF to = c * inverse(s[body].cf) * s[root].cf;
@@ -88,26 +89,29 @@ void BasePart::place(const CF &c, bool tell) {
 }
 void BasePart::changed(const Member &m) {
   if (body < 0) return;
-  if (world.scene[body].anchored != look->anchored || strcmp(m.name, "Size") == 0 || strcmp(m.name, "Shape") == 0) world.jointsChanged = true;   // it may start or stop falling, or weigh something else
+  const Body &b = world.scene[body];
+  const bool other = b.anchored != look->anchored || (b.mover && (!strcmp(m.name, "Size") || !strcmp(m.name, "Shape")));   // it may start or stop falling, or weigh something else
   show();
+  if (other && (jointed || !world.physics.settles(body))) world.jointsChanged = true;
   static const char *const MATTERS[] = { "Size", "Shape", "Anchored", "CanCollide" };   // a new colour moves nothing: once, lightning in a level woke up all its furniture
   for (const char *n : MATTERS) if (!strcmp(m.name, n)) { world.physics.moved(body); world.physics.wake(body); break; }
 }
 void BasePart::entered() {
   const CF c = where();
-  body = world.scene.add();
+  body = world.scene.add(); if (body < 0) { world.physics.rest(); body = world.scene.add(); }
   if (body >= 0) { world.scene[body].owner = this; show(); world.scene.place(body, c); if (!world.physics.added(body)) { world.scene.remove(body); body = -1; } }
   if (body < 0) { world.full(); return; }
   if (dot(look->velocity, look->velocity) + dot(look->spin, look->spin) > 0 &&   // from now on the body has it
     (!world.scene.setMotion(body, look->velocity, look->spin) || !restyle([](Look &l) { l.velocity = l.spin = {}; }))) world.full();
-  world.jointsChanged = true;
   if (Humanoid *h = humanOf(*this)) world.scene[body].group = h->walker.group;
+  const Body &b = world.scene[body];
+  if (jointed || (!b.anchored && !b.group && !world.jointsChanged && !world.physics.settles(body))) world.jointsChanged = true;
 }
 void BasePart::left() {
   if (body < 0) return;
   if (!keep(world.scene[body].cf)) world.full();
+  const Body &b = world.scene[body]; if (jointed || b.tied || b.group) world.jointsChanged = true;
   world.physics.removed(body); world.scene.remove(body); body = -1;
-  world.jointsChanged = true;
 }
 
 // ==== Models ====
@@ -148,26 +152,43 @@ Class JointClass = { "JointInstance", &ObjectClass, 0, JOINT_MEMBERS, COUNT(JOIN
 PLAIN(WeldClass, "Weld", JointClass, NEW, JointInstance);
 CLASS(MotorClass, "Motor6D", JointClass, NEW, MOTOR_MEMBERS, MotorInstance);
 CLASS(WeldConstraintClass, "WeldConstraint", ObjectClass, NEW, CONSTRAINT_MEMBERS, JointInstance);
+void JointInstance::name() { Object *p = world.find(part0), *q = world.find(part1); if (p) p->jointed = true; if (q) q->jointed = true; }
 void JointInstance::refresh() {
   const BasePart *p = (BasePart *)world.find(part0), *q = (BasePart *)world.find(part1);
-  a = p ? p->body : -1; b = q ? q->body : -1;
+  a = p ? p->body : -1; b = q ? q->body : -1; name();
   if (&cls != &WeldConstraintClass || !p || !q || measured) return;
   measured = c0.set(inverse(p->where()) * q->where());   // keeps them as they were when they were joined
   if (!measured) { a = b = -1; world.full(); }
 }
-void JointInstance::changed(const Member &) { measured = false; world.jointsChanged = true; }
+void JointInstance::changed(const Member &m) {
+  measured = false;
+  if (!inWorkspace) return;
+  if (m.flags & Member::FRAME) {   // a new C0 or C1 only moves what is joined already. A script that turns a door does that again and again, so from now on the joint counts as one that moves
+    if (b >= 0) world.physics.wake(b);
+    if (moves) { world.physics.jointsMoved = true; return; }
+    moves = !world.jointsChanged;
+  }
+  name(); world.jointsChanged = true;
+}
 void MotorInstance::changed(const Member &m) { if (&m == &MOTOR_MEMBERS[0]) world.physics.jointsMoved = true; else if (&m > &MOTOR_MEMBERS[0] && &m < MOTOR_MEMBERS + COUNT(MOTOR_MEMBERS)) world.motors = true; else JointInstance::changed(m); }
-void JointInstance::entered() { a = b = -1; if (!world.physics.joints.add(this) || !world.joints.add(this)) world.full(); world.jointsChanged = true; }
+void JointInstance::entered() { a = b = -1; name(); if (!world.physics.joints.add(this) || !world.joints.add(this)) world.full(); world.jointsChanged = true; }
 void JointInstance::left() { world.jointsChanged = true; int i = world.physics.joints.find(this); if (i >= 0) world.physics.joints.removeAt(i); i = world.joints.find(this); if (i >= 0) world.joints.removeAt(i); }
 
 // ==== Humanoid ====
-void breakJoints(Object &o) {
-  World &w = o.world;
-  if (w.physics.bonds.count) { if (isA(o.cls, BasePartClass) && ((BasePart &)o).body >= 0 && w.physics.breakBonds(((BasePart &)o).body)) w.jointsChanged = true; else eachPart(o, [&](BasePart &p) { if (p.body >= 0 && w.physics.breakBonds(p.body)) w.jointsChanged = true; }); }
-  for (int i = 0, n = w.joints.count; n > 0 && i < w.joints.count; n--) {
-    JointInstance *j = w.joints[i]; Object *a = w.find(j->part0), *b = w.find(j->part1);
-    if (a != &o && b != &o && !j->isUnder(&o)) { i++; continue; }
-    Held alive(j); j->setParent(nullptr);   // takes it off the list
+void breakJoints(Object *const *of, int n) {
+  World &w = Object::world; Marks torn; bool parts = false;
+  auto mark = [&](const BasePart &p) { if (p.body >= 0) { torn.set(p.body); parts = true; } };
+  for (int i = 0; i < n; i++) if (isA(of[i]->cls, BasePartClass)) mark(*(BasePart *)of[i]); else eachPart(*of[i], mark);
+  if (parts && w.physics.breakBonds(torn)) w.jointsChanged = true;
+  auto under = [&](const Object &j) {
+    for (const Object *o = j.parent; o; o = o->parent) if (isA(o->cls, BasePartClass) ? torn.has(((const BasePart *)o)->body) : n == 1 && o == of[0]) return true;
+    return false;
+  };
+  auto named = [&](Link l) { const BasePart *p = parts ? (const BasePart *)w.find(l) : nullptr; return p && torn.has(p->body); };
+  for (int i = 0, left = w.joints.count; left > 0 && i < w.joints.count; left--) {
+    JointInstance *j = w.joints[i];
+    if (!named(j->part0) && !named(j->part1) && !under(*j)) { i++; continue; }
+    Held alive(j); j->setParent(nullptr);   // takes it off the list. A handler may remove others, but no number of a body is used again so soon
   }
 }
 static Humanoid &human(Object &o) { return (Humanoid &)o; }
@@ -231,7 +252,7 @@ void Humanoid::fallApart() {
   Object *const model = parent; Held alive(model);
   BasePart *r = root(); V3 middle = r ? r->where().p : V3{}, speed = walker.velocity;
   detach();
-  breakJoints(*model);
+  breakJoints(&model, 1);
   int n = 0;
   for (int i = 0; i < model->children.n(); i++) {
     if (!isA(model->children[i]->cls, BasePartClass)) continue;

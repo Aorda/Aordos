@@ -11,8 +11,8 @@ class MouseObject : public Object { public: V3 hit = {}, from = {}; Link target;
 // The mouse that a tool gets when it is taken. It ends with the tool, and so do the connections that its script made
 Object *newMouse(World &w, Player &p); void endMouse(World &w, Player &p);
 class Explosion : public Object { public: V3 position = {}; float radius = 4, pressure = 500000, breaks = 1; int kind = 1; using Object::Object; protected: void entered() override; };
-// Pushes the part it is in, in every physics step
-class BodyMover : public Object { public: V3 goal = {}, limit = { 4000, 4000, 4000 }; float strength = 1250, damping = 1250; using Object::Object; void push(float dt); void pushPlayer(float dt); protected: void entered() override; void left() override; };
+// Pushes the part it is in, in every physics step, unless that sleeps and it has nothing against it
+class BodyMover : public Object { public: V3 goal = {}, limit = { 4000, 4000, 4000 }; float strength = 1250, damping = 1250; using Object::Object; void push(float dt); void pushPlayer(float dt); protected: void entered() override; void left() override; void changed(const Member &) override; };
 class ClickDetector : public Object { public: float reach = 32; using Object::Object; };
 class Message : public Object { public: Text text; using Object::Object; protected: void entered() override; void left() override; };
 

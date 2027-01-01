@@ -27,8 +27,9 @@ public:
 protected:
   void changed(const Member &m) override;
   void entered() override; void left() override;
-  void childAdded(Object *) override { if (body >= 0) show(); } void childRemoved(Object *) override { if (body >= 0) show(); }   // perhaps it is a face
+  void childAdded(Object *c) override { around(c); } void childRemoved(Object *c) override { around(c); }
   void show();                                // copies everything to the body
+  void around(Object *child);                 // it came or went: perhaps it is a face, or pushes this part
 };
 class Part : public BasePart { public: using BasePart::BasePart; Shape shape() const override; };
 class WedgePart : public BasePart { public: using BasePart::BasePart; Shape shape() const override { return WEDGE; } };
@@ -52,6 +53,7 @@ public:
   Link part0, part1; Frame c0, c1;
   using Object::Object;
   void refresh();                             // looks up the bodies again
+  void name();                                // tells both parts that a joint names them
   CF between() const override { return c0.get() * inverse(c1.get()); }
 protected:
   void changed(const Member &) override;
@@ -129,7 +131,7 @@ public:
   void play(); void stop(bool cancel); bool step(float dt);   // false when it is finished
 };
 float ease(int style, int direction, float t);
-void breakJoints(Object &o);                  // removes all joints below an object, and those of a part
+void breakJoints(Object *const *of, int n);   // removes all joints and bonds of these parts, of all parts below them, and all joints below them
 
 extern Class TeamClass, StringValueClass, PVInstanceClass, BasePartClass, PartClass, WedgePartClass, CornerWedgeClass, SpawnClass, TerrainClass, ModelClass, WorkspaceClass, JointClass, MotorClass, WeldClass, WeldConstraintClass,
   HumanoidClass, CameraClass, PlayerClass, PlayersClass, LightingClass, DataModelClass, BaseScriptClass, ScriptClass, LocalScriptClass, ModuleScriptClass, InputObjectClass, TweenClass,

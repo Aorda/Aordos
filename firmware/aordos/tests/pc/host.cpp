@@ -158,6 +158,7 @@ int main(int n, char **a) {
   }
   if (ok) {
     engine::game::render(); auto k = engine::game::numbers(); printf("parts %d, objects %d, drawn %d | one step on the PC %.2f ms, most %.1f\n", k.parts, k.objects, k.drawn, sum / (count ? count : 1) / 1000, most / 1000.0);
+    const auto c = engine::game::costs(); printf("arranged %d times, %.2f ms on the PC; %d of %d loose pieces move\n", c.arranged, c.arrange, c.awake, c.pieces);
     printf("engine now %zu KB, most %zu, %zu pieces (on the GIGA now %zu, most %zu) | Luau now %zu KB, most %zu | both, most %zu\n", engineUse.now / 1024, engineUse.most / 1024, engineUse.pieces, (engineUse.now + engineUse.heads) / 1024, engineUse.mostWithHeads / 1024, rest.now / 1024, rest.most / 1024, all.mostWithHeads / 1024);
   }
   engine::game::close(); printf("closed, memory left %zu bytes\n", all.now);

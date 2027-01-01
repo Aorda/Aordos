@@ -24,7 +24,7 @@ const Member OBJECT_MEMBERS[] = {
   EVENT("Changed"), EVENT("ChildAdded"), EVENT("ChildRemoved"), EVENT("DescendantAdded"), EVENT("DescendantRemoving"), EVENT("AncestryChanged"), EVENT("Destroying") };
 Class ObjectClass = { "Instance", nullptr, 0, OBJECT_MEMBERS, COUNT(OBJECT_MEMBERS), nullptr };
 
-Object::Object(World &w, const Class &c) : cls(c), id(w.enter(this)), destroyed(false), watched(false), late(false), inWorkspace(false) {}
+Object::Object(World &w, const Class &c) : cls(c), id(w.enter(this)), destroyed(false), watched(false), late(false), inWorkspace(false), jointed(false) {}
 Object::~Object() { for (int i = 0; i < attributes.n(); i++) drop(attributes[i]); world.leave(id); }
 
 bool Object::setName(const char *s, int n) { if (ownName.set(s, n)) return true; world.full(); return false; }

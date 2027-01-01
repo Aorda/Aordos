@@ -9,6 +9,7 @@
 namespace engine {
 
 static const float HEAVY = 0.7f;            // mass of one cubic stud, like Roblox's plastic
+static const int MOST_HITS = 400, MOST_FOUND = 500, MOST_PAIRS = 300, MOST_OLD = 1600;   // in one step. 45 parts that tumble over each other need about 150, 150 and 90
 static const float NEAR = 0.05f, AHEAD = 0.25f;   // looks this far ahead, for parts that others push during the step
 
 static V3 turn(const float *m, V3 v) { return { m[0] * v.x + m[1] * v.y + m[2] * v.z, m[3] * v.x + m[4] * v.y + m[5] * v.z, m[6] * v.x + m[7] * v.y + m[8] * v.z }; }
@@ -16,13 +17,14 @@ static V3 easeOf(const Mover &m, const CF &c, V3 v) { return rotate(c, turn(m.ea
 
 // ---- What moves together ----
 bool Physics::arrange() {
+  tidyBonds();
   const int top = scene.top(), all = joints.count + bonds.count; const size_t some = top && all;
   // For every body, the list of what it is joined to. Edge e belongs to joint or bond e / 2; its last bit says from which side
   struct Room { int *p; size_t n; Room(size_t c) : p(c ? (int *)take(c * sizeof(int)) : nullptr), n(c) {} ~Room() { giveBack(p, n * sizeof(int)); } } first(some * top), next(some * all * 2), line(some * top);
   if (some && (!first.p || !next.p || !line.p)) return freeze();
   bool full = false;
-  chain.count = places.count = 0; jointsMoved = true;
-  for (int i = 0; i < top; i++) { Body &b = scene[i]; if (b.used) b.root = b.anchored ? i : -1; }
+  chain.count = places.count = fresh.count = 0; jointsMoved = true; arranged++;
+  for (int i = 0; i < top; i++) { Body &b = scene[i]; if (b.used) { b.root = b.anchored ? i : -1; b.tied = b.fresh = false; } }
   for (int i = 0; i < walkers.count; i++) if (walkers[i]->body >= 0) scene[walkers[i]->body].root = walkers[i]->body;
   if (some) {
     for (int i = 0; i < top; i++) first.p[i] = -1;
@@ -30,6 +32,7 @@ bool Physics::arrange() {
     for (int k = all - 1; k >= 0; k--) {
       int a, b;
       if (!ends(k, a, b)) continue;
+      scene[a].tied = scene[b].tied = true;
       next.p[k * 2] = first.p[a]; first.p[a] = k * 2; next.p[k * 2 + 1] = first.p[b]; first.p[b] = k * 2 + 1;
     }
     int n = 0;
@@ -94,9 +97,32 @@ bool Physics::freeze() {
   chain.count = places.count = 0;
   for (int i = 0; i < movers.count; i++) drop(movers[i]);
   movers.count = 0;
-  for (int i = 0, top = scene.top(); i < top; i++) { Body &b = scene[i]; b.mover = nullptr; if (!b.used) continue; b.root = i; if (b.motion) b.motion->drawn = b.cf; }
+  fresh.count = 0;
+  for (int i = 0, top = scene.top(); i < top; i++) { Body &b = scene[i]; b.mover = nullptr; if (!b.used) continue; b.fresh = false; b.root = i; if (b.motion) b.motion->drawn = b.cf; }
   return false;
 }
+
+// Most of what comes and goes is held by nothing: bullets, rockets, falling rocks. That changes nothing for all others
+bool Physics::settles(int id) {
+  Body &b = scene[id];
+  if (b.tied || b.group || fresh.count == 512) return false;   // for so many at once, arrange() is as quick
+  return b.fresh || (b.fresh = fresh.add(id));
+}
+bool Physics::settleFresh() {
+  while (fresh.count) { const int id = fresh[fresh.count - 1]; Body &b = scene[id]; if (b.used && b.fresh && !alone(id)) return false; b.fresh = false; fresh.count--; }
+  return true;
+}
+bool Physics::alone(int id) {
+  Body &b = scene[id]; b.root = id;
+  if (b.anchored || b.group) { dropMover(id); if (b.motion && b.anchored) b.motion->drawn = b.cf; return true; }
+  if (!b.mover) {
+    Mover *m = make<Mover>();
+    if (!m || !m->parts.add(id) || !movers.add(m)) { drop(m); return false; }
+    m->body = id; m->velocity = scene.speed(id); m->spin = scene.spin(id); m->before = b.cf; b.mover = m;
+  }
+  weigh(*b.mover); return true;
+}
+void Physics::dropMover(int id) { Mover *&m = scene[id].mover; const int i = m ? movers.find(m) : -1; if (i >= 0) { drop(m); movers.removeFast(i); } m = nullptr; }
 
 void Physics::weigh(Mover &m) {
   const CF &root = scene[m.body].cf; float mass = 0; V3 middle = {};
@@ -139,14 +165,20 @@ bool Physics::bond(int id, bool (*want)(int, int, V3, void *), void *data) {
     }
     if (side < 0) continue;
     V3 normal = (side == 0 ? a.cf.right() : side == 1 ? a.cf.up() : a.cf.back()) * (at[side] < 0 ? -1.0f : 1.0f);
-    if (want(id, close[i], normal, data)) all &= bonds.add({ (uint16_t)id, (uint16_t)close[i] });
+    if (!want(id, close[i], normal, data)) continue;
+    if (bonds.add({ (uint16_t)id, (uint16_t)close[i] })) scene[id].tied = scene[close[i]].tied = true; else all = false;
   }
   return all;
 }
-bool Physics::breakBonds(int id) {
-  bool any = false;
-  for (int i = bonds.count - 1; i >= 0; i--) if (bonds[i].a == id || bonds[i].b == id) { bonds.removeFast(i); any = true; }
-  return any;
+bool Physics::breakBonds(const Marks &of) {
+  const int had = bonds.count;
+  for (int i = had - 1; i >= 0; i--) if (of.has(bonds[i].a) || of.has(bonds[i].b)) bonds.removeFast(i);
+  return bonds.count < had;
+}
+void Physics::tidyBonds() {
+  if (!staleBonds) return;
+  staleBonds = false;
+  for (int i = bonds.count - 1; i >= 0; i--) if (!scene[bonds[i].a].used || !scene[bonds[i].b].used) bonds.removeFast(i);
 }
 
 // ---- Pushing and waking ----
@@ -181,23 +213,39 @@ void Physics::setMotion(int id, V3 velocity, V3 spin) {
 // ---- Where shapes touch ----
 void Physics::findHits(int ia, int ib) {
   Body &a = scene[ia], &b = scene[ib];
-  Mover *other = b.mover && !b.mover->asleep ? b.mover : nullptr;
+  Mover *other = b.mover && b.mover->moves() ? b.mover : nullptr; pairs++;
   // Fast parts look further ahead, so they are stopped at the surface and never end up inside
   V3 speed = other ? a.mover->velocity - other->velocity : a.mover->velocity, n; TouchPoint p[4];
   int count = touchPoints(a, b, AHEAD + length(speed) * STEP, n, p); bool touching = false;
-  for (int i = 0; i < count && hits.count < 400; i++) {
-    Contact c = {}; c.ia = ia; c.ib = ib; c.a = a.mover; c.b = other; c.at = p[i].at; c.n = n; c.depth = -p[i].gap;
-    hits.add(c);
+  for (int i = 0; i < count; i++) {
+    if (found.count < 2 * MOST_FOUND) found.add({ ia, ib, p[i].at, n, -p[i].gap });
     if (p[i].gap < NEAR) touching = true;
   }
   if (touching && a.touchable && b.touchable) looseTouch.add({ ia, ib, true });
+}
+// There is not enough time for all points. A house that stands on the ground has thousands, but rests just as well on 64. Every
+// piece gets the same limit, and gives up those next to a deeper one. If the first pieces took all, the others would sink into the ground
+void Physics::choose() {
+  auto pieces = [&](auto f) { for (int i = 0, end; i < found.count; i = end) { const Mover *m = scene[found[i].ia].mover; for (end = i + 1; end < found.count && scene[found[end].ia].mover == m; end++) {} f(i, end - i); } };
+  int most = 64;
+  for (int less : { 32, 16, 8, 6, 4, 3 }) { int all = 0; pieces([&](int, int n) { all += n < most ? n : most; }); if (all <= MOST_HITS) break; most = less; }   // nothing stands on fewer than three
+  hits.count = 0;
+  pieces([&](int from, int n) {
+    const int step = (n + most - 1) / most;
+    for (int i = from; i < from + n; i += step) {
+      int best = i;
+      for (int k = i + 1; k < i + step && k < from + n; k++) if (found[k].depth > found[best].depth + 0.02f) best = k;   // nearly the same: always the same one, or a house would never come to rest
+      const Found &f = found[best]; Contact c = {}; c.ia = f.ia; c.ib = f.ib; c.a = scene[f.ia].mover; if (Mover *o = scene[f.ib].mover) if (o->moves()) c.b = o; c.at = f.at; c.n = f.n; c.depth = f.depth;
+      if (hits.count < MOST_HITS) hits.add(c);
+    }
+  });
 }
 
 // ---- Changing the speeds so that nothing moves into anything ----
 void Physics::solve() {
   for (int i = 0; i < movers.count; i++) {   // how easily each one turns, as it lies now: R * ease * R turned around
     Mover &m = *movers[i];
-    if (m.asleep) continue;
+    if (!m.moves()) continue;
     const float *r = scene[m.body].cf.r, *e = m.ease; float h[9];
     for (int a = 0; a < 3; a++) for (int b = 0; b < 3; b++) h[a * 3 + b] = r[a * 3] * e[b] + r[a * 3 + 1] * e[3 + b] + r[a * 3 + 2] * e[6 + b];
     for (int a = 0; a < 3; a++) for (int b = 0; b < 3; b++) m.turned[a * 3 + b] = h[a * 3] * r[b * 3] + h[a * 3 + 1] * r[b * 3 + 1] + h[a * 3 + 2] * r[b * 3 + 2];
@@ -211,8 +259,11 @@ void Physics::solve() {
     c.a->shift += j * (1 / c.a->mass); c.a->twist += turn(c.a->turned, cross(c.ra, j));
     if (c.b) { c.b->shift += j * (-1 / c.b->mass); c.b->twist += turn(c.b->turned, cross(c.rb, -j)); }
   };
+  uint32_t pairs[MOST_OLD];   // which two bodies each old point belongs to, close together in memory: to go through the points themselves takes ten times as long
+  auto both = [](int a, int b) { return a < b ? (uint32_t)a << 16 | b : (uint32_t)b << 16 | a; };
+  for (int k = 0; k < old.count; k++) pairs[k] = both(old[k].ia, old[k].ib);
   for (int i = 0; i < hits.count; i++) {
-    Contact &c = hits[i];
+    Contact &c = hits[i]; const uint32_t pair = both(c.ia, c.ib);
     c.ra = c.at - toWorld(scene[c.a->body].cf, c.a->middle);
     if (c.b) c.rb = c.at - toWorld(scene[c.b->body].cf, c.b->middle);
     c.t1 = unit(fabsf(c.n.x) > 0.7f ? cross(c.n, { 0, 1, 0 }) : cross(c.n, { 1, 0, 0 })); c.t2 = cross(c.n, c.t1);
@@ -224,9 +275,10 @@ void Physics::solve() {
     c.massN = massAlong(c.n); c.mass1 = massAlong(c.t1); c.mass2 = massAlong(c.t2);
     float v = dot(speedAt(c), c.n);
     // Start from the answer of the last step. That is what makes towers stand still
-    for (int k = 0; k < lastHits.count; k++) {
-      Contact &p = lastHits[k]; V3 d = p.at - c.at;
-      if (p.sumN > 0 && ((p.ia == c.ia && p.ib == c.ib) || (p.ia == c.ib && p.ib == c.ia)) && dot(d, d) < 0.04f) { c.sumN = p.sumN; V3 f = (p.t1 * p.sum1 + p.t2 * p.sum2) * (p.ia == c.ia ? 1.0f : -1.0f); c.sum1 = dot(f, c.t1); c.sum2 = dot(f, c.t2); p.sumN = 0; break; }   // each old answer counts once
+    for (int k = 0; k < old.count; k++) {
+      if (pairs[k] != pair) continue;
+      const Old &p = old[k]; const V3 d = p.at - c.at;
+      if (dot(d, d) < 0.04f) { c.sumN = p.sumN; const V3 f = p.rub * (p.ia == c.ia ? 1.0f : -1.0f); c.sum1 = dot(f, c.t1); c.sum2 = dot(f, c.t2); pairs[k] = 0; break; }   // each old answer counts once
     }
     // Still apart: it may come as close as it is. Fast: bounce. Overlapping: move apart a little in every step
     c.wanted = c.depth < 0 ? c.depth / STEP : 0;
@@ -255,9 +307,28 @@ void Physics::solve() {
     }
 }
 
+// When hundreds of pieces tumble over each other, there is no time for all of them. If some were not looked at, they would
+// sink into others, and that makes even more work. So they take turns, and a large collapse runs slower. false: everything sleeps
+bool Physics::takeTurns() {
+  const int work = std::max(pairs * 100 / MOST_PAIRS, found.count * 100 / MOST_FOUND); int awake = 0, moved = 0;   // of the last step, in percent
+  for (int i = 0; i < movers.count; i++) { Mover &m = *movers[i]; if (m.asleep) continue; awake++; moved += !m.waits; }
+  if (work > 100) atOnce = std::max(moved * 100 / work, 8); else if (moved < awake) atOnce = std::max(moved, 8) * 11 / 10 + 1; else atOnce = 1 << 20;
+  pairs = found.count = 0;
+  int start = whose < movers.count ? whose : 0, left = atOnce;
+  for (int k = 0; k < movers.count; k++) {
+    const int i = (start + k) % movers.count; Mover &m = *movers[i]; m.before = scene[m.body].cf; m.waits = left <= 0;
+    if (!m.asleep && !m.waits) { m.velocity.y -= gravity * STEP; if (--left == 0) whose = i + 1; }
+  }
+  return awake;
+}
+
 void Physics::moveLoose() {
   looseTouch.count = 0;
-  lastHits.swap(hits); hits.count = 0;   // the last contacts become the old ones
+  int kept = 0;   // those of pieces that had to wait still count
+  for (int i = 0; i < old.count; i++) { const Mover *m = scene[old[i].ia].mover; if (m && m->waits && !m->asleep) old[kept++] = old[i]; }
+  old.count = kept;
+  for (int i = 0; i < hits.count; i++) { const Contact &c = hits[i]; if (c.sumN > 0 && old.count < MOST_OLD) old.add({ c.ia, c.ib, c.at, c.t1 * c.sum1 + c.t2 * c.sum2, c.sumN }); }
+  hits.count = 0;
   if (!movers.count) { disturbed.count = 0; return; }
   for (int i = 0; i < disturbed.count; i++) {   // something moved: wake what sleeps close to it
     Body &d = scene[disturbed[i]];
@@ -270,42 +341,49 @@ void Physics::moveLoose() {
   }
   disturbed.count = 0;
   List<int> bumped;
-  bool any = false;
-  for (int i = 0; i < movers.count; i++) { Mover &m = *movers[i]; m.before = scene[m.body].cf; if (!m.asleep) { m.velocity.y -= gravity * STEP; any = true; } }
-  if (!any) return;
+  if (!takeTurns()) return;
 
   for (int i = 0; i < movers.count; i++) {
     Mover &m = *movers[i];
-    if (m.asleep) continue;
+    if (!m.moves()) continue;
+    const float r = 0.1f + AHEAD + length(m.velocity) * STEP;
+    auto stranger = [&](int o) {   // does this piece have to look at it at all?
+      const Body &q = scene[o];
+      if ((!q.solid && !q.touchable) || q.root == m.body || (!q.anchored && !q.group && (m.flying > 0 || (q.mover && q.mover->flying > 0)))) return false;
+      return !q.mover || !q.mover->moves() || q.mover->body > m.body;   // otherwise that pair was already looked at from the other side. By their numbers: where they lie in memory is chance
+    };
+    int around[128], n = 0; bool all = true;
+    auto search = [&](const Box &x) { n = 0; all = true; near(x.x0 - r, x.z0 - r, x.x1 + r, x.z1 + r, [&](int o) { if (!stranger(o)) return; if (n < 128) around[n++] = o; else all = false; }, x.y0 - r, x.y1 + r); };
+    // Around most pieces there is little. Then it is found once, and not again for each part
+    Box whole = boxes[m.parts[0]];
+    for (int k = 1; k < m.parts.count; k++) { const Box &x = boxes[m.parts[k]]; whole = { fminf(whole.x0, x.x0), fminf(whole.y0, x.y0), fminf(whole.z0, x.z0), fmaxf(whole.x1, x.x1), fmaxf(whole.y1, x.y1), fmaxf(whole.z1, x.z1) }; }
+    search(whole); const bool once = all || m.parts.count == 1;
     for (int k = 0; k < m.parts.count; k++) {
-      int id = m.parts[k]; Body &b = scene[id]; int close[40], n = 0; float r = b.radius + 0.1f + AHEAD + length(m.velocity) * STEP;
+      const int id = m.parts[k]; Body &b = scene[id]; const Box x = boxes[id];
       if (!b.solid && !b.touchable) continue;
-      near(b.cf.p.x - r, b.cf.p.z - r, b.cf.p.x + r, b.cf.p.z + r, [&](int o) {
-        Body &q = scene[o];
-        if (o == id || n == 40 || q.root == b.root || (!q.anchored && !q.group && (m.flying > 0 || (q.mover && q.mover->flying > 0)))) return;
-        if (q.mover && !q.mover->asleep && q.mover->body < m.body) return;   // that pair was already looked at from the other side. By their numbers: where they lie in memory is chance
-        V3 d = q.cf.p - b.cf.p; float s = q.radius + r;
-        if (dot(d, d) < s * s) close[n++] = o;
-      }, b.cf.p.y - r, b.cf.p.y + r);
+      if (!once) search(x);
       for (int j = 0; j < n; j++) {
-        Body &q = scene[close[j]];
+        const int o = around[j]; const Box &y = boxes[o];
+        if (x.x0 - r > y.x1 || x.x1 + r < y.x0 || x.z0 - r > y.z1 || x.z1 + r < y.z0 || x.y0 - r > y.y1 || x.y1 + r < y.y0) continue;
+        Body &q = scene[o]; const V3 d = q.cf.p - b.cf.p; const float s = q.radius + b.radius + r;
+        if (dot(d, d) >= s * s) continue;
         if (b.solid && q.solid) {
-          findHits(id, close[j]);
+          findHits(id, o);
           if (q.mover && q.mover->asleep) {   // a bump wakes it, but only for the next step: in this one it still counts as standing still
             V3 v = m.velocity; v.y += gravity * STEP;
-            if (dot(v, v) > 1 && overlap(id, close[j], 0.1f)) bumped.add(close[j]);
+            if (dot(v, v) > 1 && overlap(id, o, 0.1f)) bumped.add(o);
           }
-        } else if (b.touchable && q.touchable && overlap(id, close[j], 0.02f)) looseTouch.add({ id, close[j], true });
+        } else if (b.touchable && q.touchable && overlap(id, o, 0.02f)) looseTouch.add({ id, o, true });
       }
     }
   }
-  if (hits.count) solve();
+  choose(); if (hits.count) solve();
   // Something fast turns around at the surface within this one step, and is never seen close to it. The push it got tells
   for (int i = 0; i < hits.count; i++) { const Contact &c = hits[i]; if (c.sumN > 0 && c.depth <= -NEAR && scene[c.ia].touchable && scene[c.ib].touchable) looseTouch.add({ c.ia, c.ib, true }); }
 
   for (int i = 0; i < movers.count; i++) {
     Mover &m = *movers[i];
-    if (m.asleep) continue;
+    if (!m.moves()) continue;
     Body &b = scene[m.body]; V3 way = (m.velocity + m.shift) * STEP, x = toWorld(b.cf, m.middle), turning = m.spin + m.twist;
     m.shift = m.twist = {};
     float l = length(way), thin = fminf(b.half.x, fminf(b.half.y, b.half.z));
@@ -324,7 +402,7 @@ void Physics::moveLoose() {
     m.velocity = m.velocity * 0.9995f; m.spin = m.spin * 0.992f;
     for (int k = 0; k < m.parts.count; k++) scene.setMotion(m.parts[k], m.velocity, m.spin);
     // Falls asleep when it has been quiet for half a second. Sleeping parts cost almost nothing
-    m.calm = dot(m.velocity, m.velocity) < 0.25f && dot(m.spin, m.spin) < 0.25f ? m.calm + (m.squeezed ? STEP * 0.1f : STEP) : 0;   // squeezed parts first get time to move apart
+    m.calm = dot(m.velocity, m.velocity) < 0.25f && dot(m.spin, m.spin) < 0.25f ? m.calm + (m.squeezed ? STEP * 0.5f : STEP) : 0;   // squeezed parts first get time to move apart, but not for ever: some cannot
     m.squeezed = false;
     if (m.calm > 0.5f) { m.asleep = true; m.velocity = m.spin = {}; for (int k = 0; k < m.parts.count; k++) scene.still(m.parts[k]); }
   }

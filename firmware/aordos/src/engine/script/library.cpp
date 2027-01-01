@@ -123,7 +123,7 @@ METHOD(equipTool) {   // only the player's own character has a hand for it
   return 0;
 }
 METHOD(unequipTools) { World &w = worldOf(L); if (Player *p = (Player *)w.find(w.players->local)) w.players->equip(*p, nullptr); return 0; }
-METHOD(breakAll) { breakJoints(*toObject(L, 1)); return 0; }
+METHOD(breakAll) { Object *o = toObject(L, 1); breakJoints(&o, 1); return 0; }
 
 // ==== Rays ====
 struct RayParams { Link list[32]; int count; int type; bool respect; };

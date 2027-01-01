@@ -77,7 +77,9 @@ World::~World() {
   closeTables();
 }
 void World::findJoints() {
-  if (!jointsChanged || time < waitUntil) return;
+  if (!jointsChanged) { if (!physics.settleFresh()) full(); return; }
+  if (time < waitUntil) return;
+  for (int i = 0; i < physics.movers.count; i++) { const Mover &m = *physics.movers[i]; Object *o = (Object *)scene[m.body].owner; if (o && m.parts.count == 1) o->jointed = false; }   // what has come loose. Joints that still name it say so again
   for (int i = 0; i < joints.count; i++) joints[i]->refresh();
   jointsChanged = !physics.arrange();
   if (jointsChanged) { full(); waitUntil = time + 0.2; }
