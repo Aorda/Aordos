@@ -122,6 +122,7 @@ static int listApps(lua_State *S, bool games) {
     lua_pushstring(S, a->id); lua_setfield(S, -2, "id");
     lua_pushstring(S, a->name); lua_setfield(S, -2, "name");
     pushColor(S, a->color); lua_setfield(S, -2, "color");
+    if (a->by[0]) { lua_pushstring(S, a->by); lua_setfield(S, -2, "by"); }
     size_t n; double at, now = (double)hw::clock();
     if (const uint8_t *v = storage::load(a->id, "!notice", n)) { memcpy(&at, v, 8); if (now && now >= at) { lua_pushlstring(S, (const char *)v + 8, n - 8); lua_setfield(S, -2, "notice"); } }
     lua_rawseti(S, -2, k++);

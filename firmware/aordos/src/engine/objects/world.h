@@ -14,6 +14,7 @@ public:
   virtual void property(Object &o, const Member &property) = 0;
   virtual void gone(Object &o) = 0;                       // the object is about to be deleted
   virtual void message(const char *text) = 0;             // something the maker of the game should know
+  virtual void left(Object &script, bool forGood) = 0;    // a script that runs is no longer part of the game
 };
 
 class World : public ContactListener {
@@ -49,6 +50,9 @@ public:
   List<Object *> messages;                                // Message and Hint objects that are showing
   List<Object *> explosions, pushers;                     // explosions that are due; and what pushes parts: BodyVelocity and its relatives
   struct Blast { int body; float time, size; }; List<Blast> blasts;   // fireballs that are still to be seen
+  bool motors = false;                                    // a motor may have to turn
+  bool inGame(const Object &o) const;
+  void leave(Object &o);                                  // it was taken out of the game: its scripts should stop
   int litter = 0;                                         // rounds of cleaning that Luau still has to do: objects without a parent live until it notices that no script knows them
   uint64_t mentioned = 0;                                      // which classes without effect the log has mentioned
   void beforeStep(float dt);                              // call before every physics step

@@ -2,13 +2,14 @@
 // Loose parts: they fall, tumble, bounce, slide, push each other and come to rest. Parts that are joined move as one.
 // Each step looks for the points where shapes touch, and then changes the speeds a little, several times in a row,
 // until no point moves into another shape any more ("sequential impulses").
+#include <algorithm>
 #include "physics.h"
 #include "touch.h"
 
 namespace engine {
 
 static const float HEAVY = 0.7f;            // mass of one cubic stud, like Roblox's plastic
-static const float FRICTION = 0.45f, BOUNCE = 0.3f, NEAR = 0.05f, AHEAD = 0.25f;   // looks this far ahead, for parts that others push during the step
+static const float NEAR = 0.05f, AHEAD = 0.25f;   // looks this far ahead, for parts that others push during the step
 
 static V3 turn(const float *m, V3 v) { return { m[0] * v.x + m[1] * v.y + m[2] * v.z, m[3] * v.x + m[4] * v.y + m[5] * v.z, m[6] * v.x + m[7] * v.y + m[8] * v.z }; }
 static V3 easeOf(const Mover &m, const CF &c, V3 v) { return rotate(c, turn(m.ease, unrotate(c, v))); }
@@ -112,7 +113,7 @@ void Physics::bond(int id, bool (*want)(int, int, V3, void *), void *data) {
     const Body &b = scene[close[i]];
     // Which of the six sides of a looks at b? They must lie on each other there, and overlap in the other two directions
     V3 d = toObject(a.cf, b.cf.p); const float *x = a.cf.r, *y = b.cf.r; float size[3]; const float half[3] = { b.half.x, b.half.y, b.half.z }, at[3] = { d.x, d.y, d.z }, own[3] = { a.half.x, a.half.y, a.half.z };
-    for (int k = 0; k < 3; k++) { size[k] = 0; for (int m = 0; m < 3; m++) size[k] += fabsf(x[k] * y[m] + x[k + 3] * y[m + 3] + x[k + 6] * y[m + 6]) * half[m]; }
+    for (int k = 0; k < 3; k++) { size[k] = 0; for (int m = 0; m < 3; m++) size[k] += fabsf(x[k] * y[m] + x[k + 3] * y[m + 3] + x[k + 6] * y[m + 6]) * half[m]; if (b.shape == BALL) size[k] = b.half.x; }
     int side = -1;
     for (int k = 0; k < 3; k++) {
       float gap = fabsf(at[k]) - own[k] - size[k];
@@ -192,14 +193,15 @@ void Physics::solve() {
     c.wanted = c.depth < 0 ? c.depth / STEP : 0;
     c.apart = fminf(fmaxf(c.depth - 0.01f, 0) * 15, 12);
     if (c.depth > 0.05f) { c.a->squeezed = true; if (c.b) c.b->squeezed = true; }
-    if (v < -8 && c.depth > v * STEP) c.wanted = fmaxf(c.wanted, -v * BOUNCE);
+    if (v < -8 && c.depth > v * STEP) c.wanted = fmaxf(c.wanted, -v * std::max(scene[c.ia].bounce, scene[c.ib].bounce) * (1 / 255.0f));
+    c.rub = sqrtf(scene[c.ia].slide * (float)scene[c.ib].slide) * (1 / 255.0f);
   }
   for (int i = 0; i < hits.count; i++) { const Contact &c = hits[i]; if (c.sumN > 0) apply(c, c.n * c.sumN + c.t1 * c.sum1 + c.t2 * c.sum2); }
   for (int round = 0; round < 10; round++)
     for (int k = 0; k < hits.count; k++) {
       Contact &c = hits[round & 1 ? hits.count - 1 - k : k];   // back and forth, so that no side is preferred
       V3 v = speedAt(c);
-      float old = c.sum1, most = FRICTION * c.sumN;
+      float old = c.sum1, most = c.rub * c.sumN;
       c.sum1 = clampf(old - dot(v, c.t1) * c.mass1, -most, most); V3 j = c.t1 * (c.sum1 - old);
       old = c.sum2; c.sum2 = clampf(old - dot(v, c.t2) * c.mass2, -most, most); j += c.t2 * (c.sum2 - old);
       apply(c, j);

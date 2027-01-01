@@ -7,6 +7,7 @@
 #include "../../core/shell.h"
 #include "../../core/types.h"
 #include "../objects/tools.h"
+#include "../place/place.h"
 #include "scripts.h"
 
 namespace engine {
@@ -145,6 +146,7 @@ static int objectIndex(lua_State *L) {
     else pushValue(L, o->get(*e->member));
     return 1;
   }
+  if (!child && o == Scripts::of(L).world.game) child = Scripts::of(L).world.service(key);   // game.Lighting and the like, also before anybody used them
   if (child) { pushObject(L, child); return 1; }
   if (o->cls.flags & Class::LOOSE) { for (int i = 0; i < o->attributes.count; i++) if (!strcmp(o->attributes[i]->name.get(), key)) { pushValue(L, o->getAttribute(*o->attributes[i])); return 1; } lua_pushnil(L); return 1; }
   char path[120]; o->path(path, sizeof path);
@@ -180,7 +182,7 @@ static int objectCall(lua_State *L) {
 static int objectText(lua_State *L) { lua_pushstring(L, toObject(L, 1)->name()); return 1; }
 static int instanceNew(lua_State *L) {
   lua_settop(L, 2);
-  const char *name = luaL_checkstring(L, 1); const Class *c = classNamed(name);
+  const char *name = luaL_checkstring(L, 1); const Class *c = classNamed(place::relative(name));
   if (!c) luaL_error(L, "Aordos does not support the class \"%s\"", name);
   if (!(c->flags & Class::CREATABLE)) luaL_error(L, "Unable to create an Instance of type \"%s\"", name);
   if (isA(*c, LooseClass)) { World &w = Scripts::of(L).world; const uint64_t bit = 1ull << ((c->first - LooseClass.first) & 63); if (!(w.mentioned & bit)) { w.mentioned |= bit; shell::log("[game] %s objects do nothing on Aordos yet", name); } }   // only for the log
@@ -232,7 +234,7 @@ static int connectionIndex(lua_State *L) {
   lua_pushboolean(L, e->on);
   return 1;
 }
-static void connectionGone(lua_State *, void *p) { Scripts::Ear *e = *(Scripts::Ear **)p; if (--e->owners <= 0) engine::drop(e); }   // its function was already let go
+static void connectionGone(lua_State *L, void *p) { Scripts::Ear *e = *(Scripts::Ear **)p; if (--e->owners <= 0) { Scripts::of(L).forget(e); engine::drop(e); } }   // its function was already let go
 
 // ---- Enum ----
 static int enumsIndex(lua_State *L) {

@@ -46,9 +46,9 @@ static int colorHex(lua_State *L) {
 static int colorIndex(lua_State *L) {
   Color3 *c = (Color3 *)lua_touserdatatagged(L, 1, COLOR3); const char *k = luaL_checkstring(L, 2);
   if (c && k[0] && !k[1]) {
-    if (*k == 'R') { lua_pushnumber(L, c->r); return 1; }
-    if (*k == 'G') { lua_pushnumber(L, c->g); return 1; }
-    if (*k == 'B') { lua_pushnumber(L, c->b); return 1; }
+    if (*k == 'R' || *k == 'r') { lua_pushnumber(L, c->r); return 1; }
+    if (*k == 'G' || *k == 'g') { lua_pushnumber(L, c->g); return 1; }
+    if (*k == 'B' || *k == 'b') { lua_pushnumber(L, c->b); return 1; }
   }
   wrongMember(L, "Color3", k);
 }

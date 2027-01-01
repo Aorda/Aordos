@@ -11,6 +11,7 @@ struct Icon { uint16_t size; uint16_t *pixels; };
 struct App {
   char id[16];
   char name[24];
+  char by[40];                       // who made it, for games
   gfx::Color color;
   ModelPart *parts; int partCount;   // its model: a building on the home screen, and the picture on its icon
   Icon icons[4];                     // drawn when they are needed, one for every size, see icons.h

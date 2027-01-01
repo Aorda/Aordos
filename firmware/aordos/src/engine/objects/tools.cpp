@@ -154,6 +154,9 @@ Class LooseClass = { "LooseInstance", &ObjectClass, 0, nullptr, 0, nullptr };
 #define X(n) PLAIN(n##Class, #n, LooseClass, LOOSE, Folder);
 LOOSE_CLASSES(X)
 #undef X
+#define X(n) PLAIN(n##Class, #n, LooseClass, Class::SERVICE | Class::LOOSE, Service);
+LOOSE_SERVICES(X)
+#undef X
 
 // ==== The world's part in all this ====
 void World::beforeStep(float dt) {
@@ -161,6 +164,16 @@ void World::beforeStep(float dt) {
     List<Object *> now; for (int i = 0; i < explosions.count; i++) now.add(explosions[i]);
     explosions.count = 0;
     for (int i = 0; i < now.count; i++) { Explosion &e = *(Explosion *)now[i]; if (e.parent) explode(e.position, e.radius, e.pressure, &e, e.breaks); e.setParent(nullptr); e.release(); }
+  }
+  if (motors) {   // old motors turn to their angle by themselves
+    motors = false;
+    for (int i = 0; i < joints.count; i++) {
+      JointInstance &j = *joints[i];
+      if (&j.cls != &MotorClass || j.desired == j.current) continue;
+      const float most = fabsf(j.fastest) * 30 * dt, way = j.desired - j.current;
+      j.current = fabsf(way) <= most ? j.desired : j.current + (way > 0 ? most : -most);
+      j.transform = j.joint.transform = angles(0, 0, j.current); physics.jointsMoved = true; if (most > 0 && j.current != j.desired) motors = true;
+    }
   }
   if (pushers.count) { findJoints(); for (int i = 0; i < pushers.count; i++) ((BodyMover *)pushers[i])->push(dt); }
 }
@@ -183,11 +196,13 @@ static int surfaceTowards(const BasePart &p, V3 way) {   // the kind of the side
 }
 static bool sticks(int a, int b, V3 n, void *data) {
   Joining &j = *(Joining *)data; const Body &x = j.w->scene[a], &y = j.w->scene[b];
-  if (!x.owner || !y.owner || x.group || y.group || (x.anchored && y.anchored) || x.shape == BALL || y.shape == BALL) return false;
+  if (!x.owner || !y.owner || x.group || y.group || (x.anchored && y.anchored)) return false;
   if (b < a && ((Object *)y.owner)->isUnder(j.under)) return false;   // it was asked already, from the other side
   int s = surfaceTowards(*(BasePart *)x.owner, n), t = surfaceTowards(*(BasePart *)y.owner, -n);
   auto glue = [](int k) { return k == 1 || k == 2; };
-  return glue(s) || glue(t) || (s == 3 && (t == 4 || t == 5)) || (s == 4 && (t == 3 || t == 5)) || (s == 5 && t >= 3 && t <= 5);
+  if (glue(s) || glue(t)) return true;
+  if (x.shape == BALL || y.shape == BALL) return false;   // studs need a flat side, but a welded trunk holds the ball of a tree
+  return (s == 3 && (t == 4 || t == 5)) || (s == 4 && (t == 3 || t == 5)) || (s == 5 && t >= 3 && t <= 5);
 }
 void World::joinSurfaces(Object &under) {
   Joining j = { this, &under };

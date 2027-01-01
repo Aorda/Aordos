@@ -33,6 +33,8 @@ static const char *const RELATIVES[][2] = { { "Seat", "Part" }, { "VehicleSeat",
 // Names that properties have only in files
 static const char *const FILE_NAMES[][2] = { { "size", "Size" }, { "shape", "Shape" }, { "Color3uint8", "Color" }, { "BrickColor", "Color" }, { "Health_XML", "Health" }, { "CoordinateFrame", "CFrame" } };
 
+const char *relative(const char *name) { for (auto &x : RELATIVES) if (!strcmp(x[0], name)) return x[1]; return name; }
+
 struct Group { const Class *cls; int count; Object **objects; bool parts, hasColor; };   // all objects of one class
 struct Named { int32_t id; Object *object; };
 
@@ -61,9 +63,7 @@ struct Loader {
     r.byte();
     int count = (int)r.number(); const uint8_t *ids = count >= 0 && count < 65536 ? r.list(count) : nullptr;
     if (r.bad || !ids || group > 4000) { fail("The file is damaged"); return; }
-    const char *known = name;
-    for (auto &x : RELATIVES) if (!strcmp(x[0], name)) known = x[1];
-    Group g = {}; g.cls = classNamed(known); g.count = count; g.objects = (Object **)take(count * sizeof(Object *));
+    Group g = {}; g.cls = classNamed(relative(name)); g.count = count; g.objects = (Object **)take(count * sizeof(Object *));
     while (groups.count <= (int)group) if (!groups.add(Group())) { fail("There is not enough memory for this level"); return; }
     if (count && !g.objects) { fail("There is not enough memory for this level"); return; }
     if (groups[group].objects) { giveBack(g.objects, count * sizeof(Object *)); fail("The file is damaged"); return; }
@@ -123,7 +123,7 @@ struct Loader {
     if (kind == CFRAME) { frames(r, g, *m); return; }
     int32_t id = 0;
     for (int i = 0; i < c && !r.bad; i++) {
-      if (!g.objects[i]) continue;
+      if (!g.objects[i]) { if (kind == REF) id += signedFrom(fromList(a, c, i)); continue; }
       Object &o = *g.objects[i]; Value v;
       switch (kind) {
         case TEXT: { uint32_t l; const char *t = r.text(l); v = Value::of(""); v.text = t; v.length = l; break; }
@@ -132,7 +132,7 @@ struct Loader {
         case FLOAT: v = Value::of((double)floatFrom(fromList(a, c, i))); break;
         case NUMBER: { double x; memcpy(&x, a + i * 8, 8); v = Value::of(x); break; }
         case ENUM: v = Value::of(findItem(ENUMS[m->enumId], (int)fromList(a, c, i))); break;
-        case REF: id += signedFrom(fromList(a, c, i)); v = Value::of(find(id)); break;
+        case REF: id += signedFrom(fromList(a, c, i)); v = Value::of(find(id)); if (id != -1 && !v.object) continue; break;   // it points to something that was left out, like the camera
         case VECTOR2: v = Value::of(V3{ floatFrom(fromList(a, c, i)), floatFrom(fromList(b, c, i)), 0 }); v.type = Type::VECTOR2; break;
         case VECTOR3: v = Value::of(V3{ floatFrom(fromList(a, c, i)), floatFrom(fromList(b, c, i)), floatFrom(fromList(d, c, i)) }); break;
         case COLOR: v = Value::color({ floatFrom(fromList(a, c, i)), floatFrom(fromList(b, c, i)), floatFrom(fromList(d, c, i)) }); break;
@@ -146,7 +146,7 @@ struct Loader {
   }
   void give(Object &o, const Member &m, Value &v) {
     bool number = m.type == Type::INT || m.type == Type::FLOAT || m.type == Type::NUMBER;
-    if (number ? v.type == Type::NUMBER : v.type == m.type && !(m.type == Type::ENUM && !v.item)) { if (!(m.flags & Member::NO_EFFECT)) if (const char *why = o.set(m, v)) fail(why); }
+    if (number ? v.type == Type::NUMBER : v.type == m.type && !(m.type == Type::ENUM && !v.item)) { if (!(m.flags & Member::NO_EFFECT)) if (const char *why = o.set(m, v)) if (m.type != Type::OBJECT) fail(why); }   // a reference to something unfit is simply left out
   }
 
   // CFrames: a turn for each (most are one of 24 simple ones), then all positions

@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "../../core/compiler.h"
+#include "../../hw/hw.h"
 
 namespace engine {
 
@@ -16,6 +17,7 @@ bool Scripts::open() {
   world.listener = this;
   lua_State *L = vm.L;
   bindObjects(L); bindLibrary(L);
+  lua_callbacks(L)->userthread = [](lua_State *from, lua_State *t) { if (from) lua_setthreaddata(t, lua_getthreaddata(from)); };   // what a script starts belongs to it
   lua_newtable(L); modulesRef = lua_ref(L, -1); lua_pop(L, 1);
   luaL_sandbox(L);
   static const char *const SHARED[] = { "_G", "shared" };   // these two are for scripts to share things
@@ -32,7 +34,7 @@ void Scripts::close() {
   for (int i = 0; i < jobs.count; i++) drop(jobs[i].ear);
   jobs.clear();
   for (int i = 0; i < tweens.count; i++) tweens[i]->releaseLater();
-  tweens.clear();
+  tweens.clear(); leaving.clear(); known.clear();
   vm.close();   // also lets go of all objects that scripts held
 }
 
@@ -98,14 +100,22 @@ void Scripts::silence(Ear *e) {
   if (vm.L) { if (e->function) lua_unref(vm.L, e->function); if (e->waiterRef) lua_unref(vm.L, e->waiterRef); }
   e->function = e->waiterRef = 0;
 }
+void Scripts::forget(Ear *e) { ears[e->place] = ears[ears.count - 1]; ears[e->place]->place = e->place; ears.count--; }
+static uint32_t scriptOf(lua_State *t) { return (uint32_t)(uintptr_t)lua_getthreaddata(t); }   // every thread knows the number of the script it belongs to
+void Scripts::halt(uint32_t script) {
+  for (int i = 0; i < ears.count; i++) if (ears[i]->script == script) { ears[i]->on = false; silence(ears[i]); }
+  for (int i = sleepers.count - 1; i >= 0; i--) if (scriptOf(sleepers[i].thread) == script) { lua_unref(vm.L, sleepers[i].ref); engine::drop(sleepers[i].name); sleepers.removeAt(i); }
+  for (int i = 0; i < jobs.count; i++) if (jobs[i].thread && scriptOf(jobs[i].thread) == script) { lua_unref(vm.L, jobs[i].ref); jobs[i].thread = nullptr; }
+}
 void Scripts::drop(Ear *e) {
   if (!e || --e->owners > 0) return;
-  silence(e);
+  silence(e); forget(e);
   engine::drop(e);
 }
 Scripts::Ear *Scripts::listen(lua_State *L, Object &o, const Member *event, const Member *property, int function, bool once) {
   Ear *e = make<Ear>();
-  if (!e) luaL_error(L, "There is not enough memory for more events");
+  if (!e || !ears.add(e)) { engine::drop(e); luaL_error(L, "There is not enough memory for more events"); }
+  e->place = ears.count - 1; e->script = scriptOf(L);
   e->object = &o; e->event = event; e->property = property; e->once = once; e->on = true; e->owners = 1;
   if (function) e->function = lua_ref(L, function);
   else { lua_pushthread(L); e->waiter = L; e->waiterRef = lua_ref(L, -1); lua_pop(L, 1); }
@@ -117,7 +127,7 @@ Scripts::Ear *Scripts::listen(lua_State *L, Object &o, const Member *event, cons
 void Scripts::deliverTo(Ear *e, int count, const Value *args, lua_State *from, int first) {
   lua_State *t; int ref;
   if (e->waiter) { t = e->waiter; ref = e->waiterRef; e->waiterRef = 0; e->on = false; }
-  else { t = thread(vm.L, ref); lua_getref(t, e->function); }
+  else { t = thread(vm.L, ref); lua_setthreaddata(t, (void *)(uintptr_t)e->script); lua_getref(t, e->function); }
   for (int i = 0; i < count; i++) if (args) pushValue(t, args[i]); else lua_xpush(from, t, first + i);
   bool wasWaiting = e->waiter != nullptr;
   if (immediate()) { if (e->once) e->on = false; run(t, ref, count, wasWaiting ? nullptr : e); }
@@ -155,14 +165,26 @@ void Scripts::renderStep(float dt) {
 }
 
 // ---- Scripts ----
-static bool load(lua_State *t, BaseScript &s, char *problem, int size) {
+bool Scripts::load(lua_State *t, BaseScript &s, char *problem, int size) {
+  uint32_t a = 2166136261u, b = (uint32_t)s.source.size(); const char *text = s.source.get();
+  for (int i = 0; i < (int)s.source.size(); i++) { a = (a ^ (uint8_t)text[i]) * 16777619u; b = b * 31 + (uint8_t)text[i]; }
+  int old = 0; while (old < known.count && (known[old].a != a || known[old].b != b)) old++;
+  if (old < known.count && known[old].function) { lua_getref(t, known[old].function); lua_clonefunction(t, -1); lua_remove(t, -2); return true; }   // the same code, with the global variables of this script
   char name[100] = "="; s.path(name + 1, sizeof name - 1);
   size_t n; const char *error = nullptr;
-  char *code = compiler::compile(s.source.get(), s.source.size(), &n, &error, true);
+  // Code that is shared must not have one script's own 'script' built in. Luau looks up again what the code may change, so
+  // this assignment, which never runs, is enough. It stands on the first line, so the line numbers stay right
+  static const char CHANGES[] = "if false then script = nil end ";
+  const bool shared = old < known.count; const size_t extra = sizeof CHANGES - 1; char *whole = shared ? (char *)hw::slowAlloc(s.source.size() + extra + 1) : nullptr;
+  if (whole) { memcpy(whole, CHANGES, extra); memcpy(whole + extra, text, s.source.size()); whole[extra + s.source.size()] = 0; }
+  char *code = compiler::compile(whole ? whole : text, s.source.size() + (whole ? extra : 0), &n, &error, true);
+  hw::slowFree(whole);
   if (!code) { snprintf(problem, size, "%s: %s", name + 1, error); return false; }
   int bad = luau_load(t, name, code, n, 0);
   free(code);
   if (bad) snprintf(problem, size, "%s", lua_tostring(t, -1));
+  else if (whole) known[old].function = lua_ref(t, -1);   // the second time: there will be more of them
+  else known.add({ a, b, 0 });
   return !bad;
 }
 bool Scripts::start(BaseScript &s) {
@@ -170,6 +192,7 @@ bool Scripts::start(BaseScript &s) {
   s.started = true;
   char problem[300]; int ref;
   lua_State *t = thread(vm.L, ref);
+  lua_setthreaddata(t, (void *)(uintptr_t)s.id);
   luaL_sandboxthread(t);   // every script has its own global variables
   pushObject(t, &s); lua_setglobal(t, "script");
   if (!load(t, s, problem, sizeof problem)) { say(problem, true); lua_unref(vm.L, ref); return false; }
@@ -185,7 +208,15 @@ void Scripts::startUnder(Object &o, bool local) {
   for (int i = 0; i < all.count; i++) { if (!all[i]->destroyed) start(*all[i]); all[i]->release(); }
 }
 // Luau searches by itself, but only as fast as scripts use new memory. A removed castle should not wait for that
-void Scripts::clean() { if (world.litter && lua_gc(vm.L, LUA_GCSTEP, 6)) world.litter--; }
+void Scripts::clean() {
+  for (int i = leaving.count - 1; i >= 0; i--) {
+    if (leaving[i].due > now) continue;
+    Object *s = world.find(leaving[i].script); const uint32_t id = leaving[i].script.id; leaving.removeFast(i);
+    if (s && !s->destroyed && world.inGame(*s)) continue;   // it is back
+    halt(id); world.litter = 2;
+    if (s) ((BaseScript *)s)->started = false;              // should it come back later, it starts anew
+  }
+  if (world.litter && lua_gc(vm.L, LUA_GCSTEP, 6)) world.litter--; }
 void Scripts::startArrivals() {
   if (!world.arrivals.count) return;
   List<Object *> now; for (int i = 0; i < world.arrivals.count; i++) now.add(world.arrivals[i]);

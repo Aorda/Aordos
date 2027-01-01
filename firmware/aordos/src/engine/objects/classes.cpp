@@ -33,7 +33,7 @@ const Member BASEPART_MEMBERS[] = {
   WORKED_OUT("AssemblyLinearVelocity", VECTOR3, speedOf, setSpeed), WORKED_OUT("Velocity", VECTOR3, speedOf, setSpeed), WORKED_OUT("AssemblyAngularVelocity", VECTOR3, spinOf, setSpin), WORKED_OUT("RotVelocity", VECTOR3, spinOf, setSpin),
   READABLE("AssemblyMass", FLOAT, [](const Object &o) { const BasePart &p = part(o); o.world.findJoints(); Mover *m = p.body >= 0 ? o.world.scene[p.body].mover : nullptr; Value v = Value::of((double)(m ? m->mass : p.size.x * p.size.y * p.size.z * 0.7f)); return v; }),
   READABLE("AssemblyRootPart", OBJECT, [](const Object &o) { const BasePart &p = part(o); o.world.findJoints(); return Value::of(p.body >= 0 ? (Object *)o.world.scene[o.world.scene[p.body].root].owner : const_cast<Object *>(&o)); }),
-  UNUSED(BasePart, reflectance, "Reflectance", FLOAT), UNUSED(BasePart, castShadow, "CastShadow", BOOL), UNUSED(BasePart, massless, "Massless", BOOL), STORED(BasePart, locked, "Locked", BOOL),
+  UNUSED(BasePart, reflectance, "Reflectance", FLOAT), UNUSED(BasePart, castShadow, "CastShadow", BOOL), UNUSED(BasePart, massless, "Massless", BOOL), STORED(BasePart, locked, "Locked", BOOL), STORED(BasePart, elasticity, "Elasticity", FLOAT), STORED(BasePart, friction, "Friction", FLOAT),
   ENUMERATED(BasePart, surfaces[0], "RightSurface", E_SurfaceType), ENUMERATED(BasePart, surfaces[1], "TopSurface", E_SurfaceType), ENUMERATED(BasePart, surfaces[2], "BackSurface", E_SurfaceType),
   ENUMERATED(BasePart, surfaces[3], "LeftSurface", E_SurfaceType), ENUMERATED(BasePart, surfaces[4], "BottomSurface", E_SurfaceType), ENUMERATED(BasePart, surfaces[5], "FrontSurface", E_SurfaceType), ENUMERATED(BasePart, form, "FormFactor", E_FormFactor) };
 Class PVInstanceClass = { "PVInstance", &ObjectClass, 0, nullptr, 0, nullptr };
@@ -42,7 +42,8 @@ static const Member PART_MEMBERS[] = { ENUMERATED(Part, kind, "Shape", E_PartTyp
 CLASS(PartClass, "Part", BasePartClass, NEW, PART_MEMBERS, Part);
 PLAIN(WedgePartClass, "WedgePart", BasePartClass, NEW, WedgePart);
 PLAIN(CornerWedgeClass, "CornerWedgePart", BasePartClass, NEW, CornerWedgePart);
-static const Member SPAWN_MEMBERS[] = { STORED(SpawnLocation, enabled, "Enabled", BOOL), STORED(SpawnLocation, neutral, "Neutral", BOOL), UNUSED(SpawnLocation, duration, "Duration", INT) };
+static const Member SPAWN_MEMBERS[] = { STORED(SpawnLocation, enabled, "Enabled", BOOL), STORED(SpawnLocation, neutral, "Neutral", BOOL), UNUSED(SpawnLocation, changes, "AllowTeamChangeOnTouch", BOOL),
+  WORKED_OUT("TeamColor", BRICK, [](const Object &o) { return Value::of(brickColor(((const SpawnLocation &)o).team)); }, [](Object &o, const Value &v) { ((SpawnLocation &)o).team = v.brick->number; }), UNUSED(SpawnLocation, duration, "Duration", INT) };
 CLASS(SpawnClass, "SpawnLocation", PartClass, NEW, SPAWN_MEMBERS, SpawnLocation);
 
 static Humanoid *humanOf(const Object &o) { return o.parent && isA(o.parent->cls, ModelClass) ? ((Model *)o.parent)->human : nullptr; }
@@ -58,7 +59,7 @@ void BasePart::show() {
   world.scene.resize(body, s);
   auto c = [](float v) { return (uint8_t)(clampf(v, 0, 1) * 255 + 0.5f); };
   b.color = { c(color.x), c(color.y), c(color.z) }; b.transparency = c(transparency);
-  b.visible = transparency < 0.98f; b.solid = canCollide; b.touchable = canTouch; b.queryable = canQuery || canCollide; b.anchored = anchored; b.material = material >> 4; b.glows = material == 288;   // Neon
+  b.visible = transparency < 0.98f; b.solid = canCollide; b.touchable = canTouch; b.queryable = canQuery || canCollide; b.anchored = anchored; b.material = material >> 4; b.bounce = (uint8_t)(255 * (elasticity < 0.5f ? fmaxf(elasticity, 0) * 0.6f : 0.3f + (fminf(elasticity, 1) - 0.5f) * 1.2f)); b.slide = (uint8_t)(255 * clampf(friction * 1.5f, 0, 1)); b.glows = material == 288;   // Neon
   const Object *decal = children.count ? findChild("face") : nullptr; b.face = decal && &decal->cls == &DecalClass;
 }
 const CF &BasePart::where() const { return body >= 0 ? world.scene[body].cf : cf; }
@@ -102,7 +103,7 @@ void BasePart::left() {
 }
 
 // ==== Models ====
-static const Member MODEL_MEMBERS[] = { STORED(Model, primary, "PrimaryPart", OBJECT), WORKED_OUT("WorldPivot", CFRAME, [](const Object &o) { return Value::of(((const Model &)o).pivot()); }, [](Object &o, const Value &v) { ((Model &)o).worldPivot = v.cf; }) };
+static const Member MODEL_MEMBERS[] = { REFERENCE(Model, primary, "PrimaryPart", NEEDS_PART), WORKED_OUT("WorldPivot", CFRAME, [](const Object &o) { return Value::of(((const Model &)o).pivot()); }, [](Object &o, const Value &v) { ((Model &)o).worldPivot = v.cf; }) };
 CLASS(ModelClass, "Model", PVInstanceClass, NEW, MODEL_MEMBERS, Model);
 template <class F> static void eachPart(const Object &o, F f) { for (int i = 0; i < o.children.count; i++) { Object *c = o.children[i]; if (isA(c->cls, BasePartClass)) f(*(BasePart *)c); eachPart(*c, f); } }
 void Model::childAdded(Object *c) { if (&c->cls == &HumanoidClass) human = (Humanoid *)c; }
@@ -131,9 +132,9 @@ void Model::pivotTo(const CF &to) {
 }
 
 // ==== Joints ====
-static const Member JOINT_MEMBERS[] = { STORED(JointInstance, part0, "Part0", OBJECT), STORED(JointInstance, part1, "Part1", OBJECT), STORED(JointInstance, c0, "C0", CFRAME), STORED(JointInstance, c1, "C1", CFRAME), STORED(JointInstance, enabled, "Enabled", BOOL) };
-static const Member MOTOR_MEMBERS[] = { STORED(JointInstance, transform, "Transform", CFRAME) };
-static const Member CONSTRAINT_MEMBERS[] = { STORED(JointInstance, part0, "Part0", OBJECT), STORED(JointInstance, part1, "Part1", OBJECT), STORED(JointInstance, enabled, "Enabled", BOOL) };
+static const Member JOINT_MEMBERS[] = { REFERENCE(JointInstance, part0, "Part0", NEEDS_PART), REFERENCE(JointInstance, part1, "Part1", NEEDS_PART), STORED(JointInstance, c0, "C0", CFRAME), STORED(JointInstance, c1, "C1", CFRAME), STORED(JointInstance, enabled, "Enabled", BOOL) };
+static const Member MOTOR_MEMBERS[] = { STORED(JointInstance, transform, "Transform", CFRAME), STORED(JointInstance, desired, "DesiredAngle", FLOAT), STORED(JointInstance, fastest, "MaxVelocity", FLOAT), STORED(JointInstance, current, "CurrentAngle", FLOAT) };
+static const Member CONSTRAINT_MEMBERS[] = { REFERENCE(JointInstance, part0, "Part0", NEEDS_PART), REFERENCE(JointInstance, part1, "Part1", NEEDS_PART), STORED(JointInstance, enabled, "Enabled", BOOL) };
 Class JointClass = { "JointInstance", &ObjectClass, 0, JOINT_MEMBERS, COUNT(JOINT_MEMBERS), nullptr };
 PLAIN(WeldClass, "Weld", JointClass, NEW, JointInstance);
 CLASS(MotorClass, "Motor6D", JointClass, NEW, MOTOR_MEMBERS, JointInstance);
@@ -144,7 +145,7 @@ void JointInstance::refresh() {
   if (&cls == &WeldConstraintClass) { if (a && b && !measured) { joint.c0 = inverse(a->where()) * b->where(); joint.c1 = IDENTITY; measured = true; } }   // keeps them as they were when they were joined
   else { joint.c0 = c0; joint.c1 = c1; }
 }
-void JointInstance::changed(const Member &m) { if (&m == &MOTOR_MEMBERS[0]) { joint.transform = transform; world.physics.jointsMoved = true; } else { measured = false; world.jointsChanged = true; } }
+void JointInstance::changed(const Member &m) { if (&m == &MOTOR_MEMBERS[0]) { joint.transform = transform; world.physics.jointsMoved = true; } else if (&m > &MOTOR_MEMBERS[0] && &m < MOTOR_MEMBERS + COUNT(MOTOR_MEMBERS)) world.motors = true; else { measured = false; world.jointsChanged = true; } }
 void JointInstance::entered() { joint.a = joint.b = -1; world.physics.joints.add(&joint); world.joints.add(this); world.jointsChanged = true; }
 void JointInstance::left() { world.jointsChanged = true; int i = world.physics.joints.find(&joint); if (i >= 0) world.physics.joints.removeAt(i); i = world.joints.find(this); if (i >= 0) world.joints.removeAt(i); }
 
@@ -162,6 +163,8 @@ static Humanoid &human(Object &o) { return (Humanoid &)o; }
 const Member HUMANOID_MEMBERS[] = {
   { Member::PROPERTY, "Health", Type::FLOAT, 0, 0, 0, [](const Object &o) { return Value::of((double)((const Humanoid &)o).health); }, [](Object &o, const Value &v) { human(o).setHealth(v.n); } },
   EVENT("Died"), EVENT("HealthChanged"), EVENT("StateChanged"), EVENT("Running"), EVENT("Jumping"), EVENT("FreeFalling"), EVENT("MoveToFinished"), EVENT("Touched"),
+  EVENT("Climbing"), EVENT("Seated"), EVENT("Swimming"), EVENT("GettingUp"), EVENT("FallingDown"), EVENT("Ragdoll"), EVENT("PlatformStanding"), EVENT("Strafing"),
+  READABLE("Torso", OBJECT, [](const Object &o) { Object *t = o.parent ? o.parent->findChild("Torso") : nullptr; return Value::of(t ? t : (Object *)((const Humanoid &)o).root()); }),
   STORED(Humanoid, maxHealth, "MaxHealth", FLOAT), STORED(Humanoid, walkSpeed, "WalkSpeed", FLOAT), STORED(Humanoid, jumpPower, "JumpPower", FLOAT), STORED(Humanoid, jumpHeight, "JumpHeight", FLOAT), STORED(Humanoid, useJumpPower, "UseJumpPower", BOOL),
   STORED(Humanoid, hipHeight, "HipHeight", FLOAT), STORED(Humanoid, autoRotate, "AutoRotate", BOOL), STORED(Humanoid, jump, "Jump", BOOL), STORED(Humanoid, platformStand, "PlatformStand", BOOL), STORED(Humanoid, breaks, "BreakJointsOnDeath", BOOL), STORED(Humanoid, needsNeck, "RequiresNeck", BOOL), UNUSED(Humanoid, sit, "Sit", BOOL), STORED(Humanoid, target, "TargetPoint", VECTOR3),
   READABLE("MoveDirection", VECTOR3, [](const Object &o) { return Value::of(((const Humanoid &)o).moveDirection); }),
@@ -260,6 +263,8 @@ void Humanoid::after(float dt) {
   if (walker.jumped) { jump = false; setState(3); Value v = Value::of(true); fire(HUMANOID_MEMBERS[H_Jumping], &v, 1); }
   if (walker.landed) { jump = false; Value v = Value::of(false); fire(HUMANOID_MEMBERS[H_FreeFalling], &v, 1); setState(7); }
   else if (walker.grounded) setState(8);
+  const float pace = walker.grounded ? sqrtf(walker.velocity.x * walker.velocity.x + walker.velocity.z * walker.velocity.z) : 0;
+  if (fabsf(pace - toldPace) > 2 || (pace < 0.5f && toldPace > 0.5f)) { toldPace = pace < 0.5f ? 0 : pace; Value v = Value::of((double)toldPace); fire(HUMANOID_MEMBERS[H_Running], &v, 1); }
   else if (walker.velocity.y < -1) { if (state != 5) { setState(5); Value v = Value::of(true); fire(HUMANOID_MEMBERS[H_FreeFalling], &v, 1); } }
   if (r->where().p.y < world.workspace->bottom && world.workspace->falling && !dead) setHealth(0);
 }
@@ -281,7 +286,8 @@ void Humanoid::animate(float dt) {
 // ==== Players and their characters ====
 const Member PLAYERS_MEMBERS[] = { EVENT("PlayerAdded"), EVENT("PlayerRemoving"), { Member::PROPERTY, "LocalPlayer", Type::OBJECT, Member::READ_ONLY | Member::NO_SAVE, (uint16_t)offsetof(Players, local), 0, nullptr, nullptr }, STORED(Players, autoLoad, "CharacterAutoLoads", BOOL), STORED(Players, respawnTime, "RespawnTime", FLOAT) };
 CLASS(PlayersClass, "Players", ObjectClass, SERVICE, PLAYERS_MEMBERS, Players);
-const Member PLAYER_MEMBERS[] = { EVENT("CharacterAdded"), EVENT("CharacterRemoving"), STORED(Player, character, "Character", OBJECT), STORED(Player, userId, "UserId", NUMBER), READABLE("DisplayName", TEXT, [](const Object &o) { return Value::of(o.name()); }) };
+const Member PLAYER_MEMBERS[] = { EVENT("CharacterAdded"), EVENT("CharacterRemoving"), REFERENCE(Player, character, "Character", NEEDS_MODEL), STORED(Player, userId, "UserId", NUMBER), STORED(Player, neutral, "Neutral", BOOL),
+  WORKED_OUT("TeamColor", BRICK, [](const Object &o) { return Value::of(brickColor(((const Player &)o).side)); }, [](Object &o, const Value &v) { ((Player &)o).side = v.brick->number; }), READABLE("DisplayName", TEXT, [](const Object &o) { return Value::of(o.name()); }) };
 CLASS(PlayerClass, "Player", ObjectClass, 0, PLAYER_MEMBERS, Player);
 Player *Players::join(const char *n) {
   Player *p = (Player *)world.create(PlayerClass);
@@ -296,12 +302,16 @@ Player *Players::join(const char *n) {
   p->release();
   return p;
 }
-void Players::announce(Player &p) { Value v = Value::of((Object *)&p); fire(PLAYERS_MEMBERS[PS_PlayerAdded], &v, 1); }
+void Players::announce(Player &p) {
+  Object *teams = world.service("Teams");   // the first team that takes new players
+  for (int i = 0; teams && i < teams->children.count; i++) if (&teams->children[i]->cls == &TeamClass && ((Team *)teams->children[i])->assigns) { p.side = ((Team *)teams->children[i])->color; p.neutral = false; break; }
+  Value v = Value::of((Object *)&p); fire(PLAYERS_MEMBERS[PS_PlayerAdded], &v, 1); }
 void Players::spawn(Player &p) {
-  if (Object *old = world.find(p.character)) { Value v = Value::of(old); p.fire(PLAYER_MEMBERS[PL_CharacterRemoving], &v, 1); old->destroy(); }
+  if (Object *old = world.find(p.character)) { Value v = Value::of(old); p.fire(PLAYER_MEMBERS[PL_CharacterRemoving], &v, 1); if (world.workspace->signals == 1) old->setParent(nullptr); else old->destroy(); }   // old scripts may still look at the old one
   // Where: a random SpawnLocation, or above the middle of the world
   List<SpawnLocation *> places;
-  eachPart(*world.workspace, [&](BasePart &b) { if (&b.cls == &SpawnClass && ((SpawnLocation &)b).enabled) places.add((SpawnLocation *)&b); });
+  eachPart(*world.workspace, [&](BasePart &b) { if (&b.cls == &SpawnClass && ((SpawnLocation &)b).enabled && (p.neutral || ((SpawnLocation &)b).neutral || ((SpawnLocation &)b).team == p.side)) places.add((SpawnLocation *)&b); });
+  if (!p.neutral) { bool own = false; for (int i = 0; i < places.count; i++) own = own || !places[i]->neutral; for (int i = places.count - 1; own && i >= 0; i--) if (places[i]->neutral) places.removeFast(i); }   // his team's own places come first
   CF where = at({ 0, 10, 0 });
   if (places.count) { static uint32_t pick = 7; pick = pick * 1103515245 + 12345; SpawnLocation *s = places[(pick >> 16) % places.count]; where = s->where() * at({ 0, s->size.y / 2 + 3.1f, 0 }); }
 
@@ -319,7 +329,7 @@ void Players::spawn(Player &p) {
     b->setName(BODY[i].name, strlen(BODY[i].name)); b->size = BODY[i].size; b->color = BODY[i].color; b->transparency = BODY[i].clear; b->canCollide = BODY[i].solid; b->cf = where * at(BODY[i].at);
     b->setParent(model);
   }
-  ((Model *)model)->primary = World::link(parts[0]);
+  ((Model *)model)->primary = World::link(parts[world.workspace->signals == 1 ? 2 : 0]);   // it used to be the head
   struct { const char *name; int a, b; CF c0, c1; } const JOINTS[] = {   // the same places and turns as Roblox's R6 body
     { "RootJoint", 0, 1, IDENTITY, IDENTITY }, { "Neck", 1, 2, at({ 0, 1, 0 }), at({ 0, -0.6f, 0 }) },
     { "Right Shoulder", 1, 3, at({ 1, 0.5f, 0 }) * angles(0, (float)M_PI / 2, 0), at({ -0.5f, 0.5f, 0 }) * angles(0, (float)M_PI / 2, 0) }, { "Left Shoulder", 1, 4, at({ -1, 0.5f, 0 }) * angles(0, -(float)M_PI / 2, 0), at({ 0.5f, 0.5f, 0 }) * angles(0, -(float)M_PI / 2, 0) },
@@ -353,14 +363,14 @@ void Players::step(float dt) {
 }
 
 // ==== World settings ====
-static const Member WORKSPACE_MEMBERS[] = { STORED(Workspace, camera, "CurrentCamera", OBJECT), STORED(Workspace, gravity, "Gravity", FLOAT), STORED(Workspace, bottom, "FallenPartsDestroyHeight", FLOAT), STORED(Workspace, falling, "FallHeightEnabled", BOOL), ENUMERATED(Workspace, signals, "SignalBehavior", E_SignalBehavior), READABLE("DistributedGameTime", NUMBER, [](const Object &o) { return Value::of(o.world.time); }) };
+static const Member WORKSPACE_MEMBERS[] = { REFERENCE(Workspace, camera, "CurrentCamera", NEEDS_CAMERA), STORED(Workspace, gravity, "Gravity", FLOAT), STORED(Workspace, bottom, "FallenPartsDestroyHeight", FLOAT), STORED(Workspace, falling, "FallHeightEnabled", BOOL), ENUMERATED(Workspace, signals, "SignalBehavior", E_SignalBehavior), READABLE("DistributedGameTime", NUMBER, [](const Object &o) { return Value::of(o.world.time); }) };
 CLASS(WorkspaceClass, "Workspace", ModelClass, SERVICE, WORKSPACE_MEMBERS, Workspace);
 void Workspace::changed(const Member &) {
   if (world.physics.gravity != gravity) for (int i = 0; i < world.physics.movers.count; i++) world.physics.wake(world.physics.movers[i]->body);
   bottom = clampf(bottom, -50000, 50000);
   world.physics.gravity = gravity; world.physics.bottom = bottom;
 }
-static const Member CAMERA_MEMBERS[] = { STORED(Camera, cf, "CFrame", CFRAME), STORED(Camera, focus, "Focus", CFRAME), STORED(Camera, fov, "FieldOfView", FLOAT), ENUMERATED(Camera, type, "CameraType", E_CameraType), STORED(Camera, subject, "CameraSubject", OBJECT), READABLE("ViewportSize", VECTOR2, [](const Object &) { Value v = Value::of(V3{ 800, 480, 0 }); v.type = Type::VECTOR2; return v; }) };
+static const Member CAMERA_MEMBERS[] = { STORED(Camera, cf, "CFrame", CFRAME), STORED(Camera, cf, "CoordinateFrame", CFRAME), STORED(Camera, focus, "Focus", CFRAME), STORED(Camera, fov, "FieldOfView", FLOAT), ENUMERATED(Camera, type, "CameraType", E_CameraType), STORED(Camera, subject, "CameraSubject", OBJECT), READABLE("ViewportSize", VECTOR2, [](const Object &) { Value v = Value::of(V3{ 800, 480, 0 }); v.type = Type::VECTOR2; return v; }) };
 CLASS(CameraClass, "Camera", PVInstanceClass, NEW, CAMERA_MEMBERS, Camera);
 // "18:30:00"
 static Value timeText(const Object &o) { static char s[12]; int t = (int)(((const Lighting &)o).clock * 3600 + 0.5f) % 86400; snprintf(s, sizeof s, "%02d:%02d:%02d", t / 3600, t / 60 % 60, t % 60); return Value::of(s); }
@@ -383,7 +393,10 @@ void Lighting::apply() {
   auto shade = [&](Rgb d, Rgb n) { return Rgb{ (uint8_t)(n.r + (d.r - n.r) * day), (uint8_t)(n.g + (d.g - n.g) * day), (uint8_t)(n.b + (d.b - n.b) * day) }; };
   l.skyTop = shade({ 96, 158, 232 }, { 8, 10, 28 }); l.skyBottom = shade({ 206, 226, 246 }, { 26, 30, 58 });
 }
-PLAIN(DataModelClass, "DataModel", ObjectClass, 0, DataModel);
+static const Member GAME_MEMBERS[] = { EVENT("ServiceAdded"), EVENT("ItemChanged"), EVENT("Loaded"), EVENT("Close"), READABLE("PlaceId", NUMBER, [](const Object &) { return Value::of(0.0); }), READABLE("GameId", NUMBER, [](const Object &) { return Value::of(0.0); }), READABLE("JobId", TEXT, [](const Object &) { return Value::of(""); }) };
+CLASS(DataModelClass, "DataModel", ObjectClass, 0, GAME_MEMBERS, DataModel);
+static const Member TEAM_MEMBERS[] = { WORKED_OUT("TeamColor", BRICK, [](const Object &o) { return Value::of(brickColor(((const Team &)o).color)); }, [](Object &o, const Value &v) { ((Team &)o).color = v.brick->number; }), STORED(Team, assigns, "AutoAssignable", BOOL), STORED(Team, colors, "AutoColorCharacters", BOOL), STORED(Team, score, "Score", INT) };
+CLASS(TeamClass, "Team", ObjectClass, NEW, TEAM_MEMBERS, Team);
 
 // ==== Services ====
 const Member RUN_MEMBERS[] = { EVENT("Heartbeat"), EVENT("Stepped"), EVENT("RenderStepped"), EVENT("PreSimulation"), EVENT("PostSimulation"), EVENT("PreRender"), EVENT("PreAnimation") };
@@ -490,10 +503,10 @@ bool Tween::step(float dt) {
 // ==== The list of all classes ====
 static Class *const ALL[] = { &ObjectClass, &PVInstanceClass, &BasePartClass, &PartClass, &WedgePartClass, &CornerWedgeClass, &SpawnClass, &ModelClass, &WorkspaceClass, &JointClass, &WeldClass, &MotorClass, &WeldConstraintClass, &HumanoidClass, &CameraClass, &PlayerClass, &PlayersClass, &LightingClass,
   &DataModelClass, &RunServiceClass, &UserInputServiceClass, &InputObjectClass, &FolderClass, &ConfigurationClass, &PlayerGuiClass, &PlayerScriptsClass, &StarterPlayerScriptsClass, &StarterCharacterScriptsClass, &ValueBaseClass, &BoolValueClass, &IntValueClass, &NumberValueClass, &StringValueClass, &ObjectValueClass, &Vector3ValueClass, &CFrameValueClass, &Color3ValueClass,
-  &LuaSourceClass, &BaseScriptClass, &ScriptClass, &LocalScriptClass, &ModuleScriptClass, &BindableEventClass, &RemoteEventClass, &TweenClass,
+  &LuaSourceClass, &BaseScriptClass, &ScriptClass, &LocalScriptClass, &ModuleScriptClass, &BindableEventClass, &RemoteEventClass, &TweenClass, &TeamClass,
   &ToolClass, &HopperBinClass, &BackpackClass, &MouseClass, &ExplosionClass, &BodyMoverClass, &BodyVelocityClass, &BodyForceClass, &BodyPositionClass, &ForceFieldClass, &ClickDetectorClass, &MessageClass, &HintClass, &LooseClass,
 #define X(n) &n##Class,
-  LOOSE_CLASSES(X)
+  LOOSE_CLASSES(X) LOOSE_SERVICES(X)
 #undef X
 #define X(n) &n##Class,
   SERVICES(X)

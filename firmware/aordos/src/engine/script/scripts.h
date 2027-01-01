@@ -23,6 +23,7 @@ public:
   bool start(BaseScript &s);                               // compiles it and runs it until it waits
   void startUnder(Object &o, bool local);                  // all scripts below an object; local: LocalScripts instead of Scripts
   void clean();                                            // a small piece of the search for objects that nobody knows any more
+  void halt(uint32_t script);                              // ends its connections and everything in it that waits
   void startArrivals();                                    // scripts that came into the world since the last time
   void wake(double now);                                   // continues what waited with task.wait
   void flush();                                            // delivers deferred events
@@ -35,9 +36,10 @@ public:
   void property(Object &o, const Member &property) override;
   void gone(Object &o) override;
   void message(const char *text) override { say(text, false); }
+  void left(Object &script, bool forGood) override { leaving.add({ World::link(&script), now + (forGood ? 0 : 5) }); }   // it may come back soon
 
   // ---- For the functions that Luau calls (bind.cpp, library.cpp) ----
-  struct Ear { Object *object; const Member *event, *property; int function; lua_State *waiter; int waiterRef; bool once, on; int owners; Ear *next; };
+  struct Ear { Object *object; uint32_t script; int place; const Member *event, *property; int function; lua_State *waiter; int waiterRef; bool once, on; int owners; Ear *next; };
   struct Job { lua_State *thread; int ref; int args; Ear *ear; int depth; };
   struct Sleeper { lua_State *thread; int ref; int args; double due, since; bool tellTime; Link child; Text *name; };
   struct Render { Text name; int priority; int function; };
@@ -45,6 +47,7 @@ public:
   void say(const char *text, bool isError);
   Ear *listen(lua_State *L, Object &o, const Member *event, const Member *property, int functionIndex, bool once);   // functionIndex 0: the running thread waits
   void drop(Ear *e);
+  void forget(Ear *e);                                     // takes it off the list
   void silence(Ear *e);                                    // lets go of its function; for events that are disconnected
   void fireFromStack(Object &o, const Member &event, lua_State *L, int first, int count);
   lua_State *thread(lua_State *L, int &ref);               // a new thread; the function to run goes on top of it
@@ -58,6 +61,10 @@ public:
 
 private:
   List<Job> jobs; List<Sleeper> sleepers;
+  List<Ear *> ears;                                        // all connections, to find those of one script
+  struct Known { uint32_t a, b; int function; }; List<Known> known;   // scripts with the same text, like those in rockets, are compiled once and share the result. a and b stand for the text
+  bool load(lua_State *t, BaseScript &s, char *problem, int size);
+  struct Leaving { Link script; double due; }; List<Leaving> leaving;
   int depth = 0, eventDepth = 0;
   bool pressed[512] = {};
   int modulesRef = 0;

@@ -143,6 +143,48 @@ task.wait(0.3)
 check("explosions kill, and scripts know it first", copy.Humanoid.Health == 0 and marked)
 check("a ForceField protects", shielded.Humanoid.Health == 100)
 
+-- Copies of one script share its compiled code, but nothing else
+local text = [[
+local mine = script.Parent
+count = (count or 0) + 1
+mine.Name = "ran " .. tostring(script.Name) .. " " .. count
+mine.Touched:Connect(function() _G.touches = (_G.touches or 0) + 1 end)
+while true do task.wait(0.1) _G.beats = (_G.beats or 0) + 1 end
+]]
+local holders = {}
+for i = 1, 4 do
+	local h = Instance.new("Part")
+	h.Anchored, h.Position = true, Vector3.new(600 + i * 10, 5, 0)
+	local s = Instance.new("Script", h)
+	s.Name, s.Source = "S" .. i, text
+	h.Parent = workspace
+	holders[i] = h
+end
+task.wait(0.5)
+check("scripts that arrive later run, each with its own script and globals", holders[1].Name == "ran S1 1" and holders[2].Name == "ran S2 1" and holders[4].Name == "ran S4 1")
+check("and go on", _G.beats >= 8)
+for i = 1, 4 do holders[i]:Destroy() end
+task.wait(0.15)
+local beats = _G.beats
+task.wait(0.4)
+check("Destroy stops the scripts inside", _G.beats == beats)
+local machine = Instance.new("Model", workspace)
+local quiet = Instance.new("Script", machine)
+quiet.Source = "script.Parent = nil while true do task.wait(0.1) _G.hidden = (_G.hidden or 0) + 1 end"
+machine:Destroy()
+local hider = Instance.new("Script")
+hider.Source = quiet.Source
+hider.Parent = workspace
+task.wait(0.6)
+check("a script that takes only itself out goes on", (_G.hidden or 0) >= 3)
+
+-- References to the wrong kind of object, which would confuse the engine
+local right = workspace.CurrentCamera
+check("CurrentCamera must be a Camera", not pcall(function() workspace.CurrentCamera = floor end) and workspace.CurrentCamera == right)
+check("Part0 must be a part", not pcall(function() Instance.new("Weld").Part0 = workspace end))
+check("PrimaryPart must be a part", not pcall(function() Instance.new("Model").PrimaryPart = workspace.CurrentCamera end))
+check("EquipTool needs a tool", not pcall(function() human:EquipTool(floor) end))
+
 -- The time of day, as old levels set it
 game.Lighting.TimeOfDay = "18:30:00"
 check("TimeOfDay", math.abs(game.Lighting.ClockTime - 18.5) < 0.001 and game.Lighting.TimeOfDay == "18:30:00")

@@ -13,5 +13,5 @@ if ($LuauSource) {
   Run "cd /d `"$s\luau`"`r`ncl @`"$s\luau.rsp`"`r`nlib /nologo /OUT:luau.lib *.obj"
 }
 $e = "$r\firmware\aordos\src"; $src = @(Get-ChildItem "$e\engine" -Recurse -Filter *.cpp | Where-Object Name -ne 'bench.cpp' | ForEach-Object { "`"$($_.FullName)`"" }) + "`"$e\core\vm.cpp`"" + "`"$e\core\types.cpp`"" + "`"$here\host.cpp`""
-[IO.File]::WriteAllText("$s\engine.rsp", "/nologo /O2 /MP /EHsc /std:c++17 /w /FI`"$here\msvc.h`" /I`"$e`" /I`"$r\libraries\Luau\src`" /I`"$r\libraries\LuauCompiler\src`" $($src -join ' ') `"$s\luau\luau.lib`" /Fo`"$s\obj\\`" /Fe`"$s\pcl.exe`"", [Text.Encoding]::Default)
+[IO.File]::WriteAllText("$s\engine.rsp", "/nologo /O2 /Zi /FS /MP /EHsc /std:c++17 /w /FI`"$here\msvc.h`" /I`"$e`" /I`"$r\libraries\Luau\src`" /I`"$r\libraries\LuauCompiler\src`" $($src -join ' ') `"$s\luau\luau.lib`" /Fo`"$s\obj\\`" /Fe`"$s\pcl.exe`" /link /MAP:`"$s\pcl.map`" /DEBUG:NONE", [Text.Encoding]::Default)
 Remove-Item "$s\pcl.exe" -ErrorAction SilentlyContinue; Run "cd /d `"$s\obj`"`r`ncl @`"$s\engine.rsp`""; if (Test-Path "$s\pcl.exe") { 'built' } else { 'NOT BUILT' }

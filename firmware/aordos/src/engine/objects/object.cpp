@@ -87,7 +87,7 @@ const char *Object::setParent(Object *p) {
     old->childRemoved(this);
     Value v = Value::of(this); old->fire(OBJECT_MEMBERS[M_ChildRemoved], &v, 1);
   }
-  if (!p) world.litter = 2;
+  if (!p) { world.litter = 2; if (old && !destroyed) for (int i = 0; i < children.count; i++) world.leave(*children[i]); }   // a script that takes only itself out goes on, as in Roblox
   const char *problem = nullptr;
   if (p) {
     if (p->children.add(this)) { parent = p; hold(); } else problem = "There is not enough memory";
@@ -112,6 +112,7 @@ void Object::destroy() {
   setParent(nullptr);
   destroyed = true;
   while (children.count) children[children.count - 1]->destroy();
+  if (world.listener && isA(cls, BaseScriptClass) && ((BaseScript *)this)->started) world.listener->left(*this, true);
   if (world.listener) world.listener->gone(*this);   // disconnects its events
   release();
 }
@@ -165,7 +166,9 @@ const char *Object::set(const Member &m, const Value &v) {
     case Type::VECTOR3: case Type::COLOR: case Type::VECTOR2: { V3 &o = *(V3 *)at; if (o.x == v.v.x && o.y == v.v.y && o.z == v.v.z) return nullptr; o = v.v; break; }
     case Type::CFRAME: *(CF *)at = v.cf; break;
     case Type::ENUM: if (*(int *)at == v.item->value) return nullptr; *(int *)at = v.item->value; break;
-    case Type::OBJECT: *(Link *)at = World::link(v.type == Type::NIL ? nullptr : v.object); break;
+    case Type::OBJECT:
+      if (v.type != Type::NIL && v.object && m.enumId) { const Class *const NEED[] = { nullptr, &BasePartClass, &ModelClass, &CameraClass }; if (!isA(v.object->cls, *NEED[m.enumId])) return "it cannot hold an object of this class"; }
+      *(Link *)at = World::link(v.type == Type::NIL ? nullptr : v.object); break;
     case Type::NIL: case Type::BRICK: break;
   }
   changed(m);
@@ -177,11 +180,12 @@ void Object::changedProperty(const Member &m) { if (watched && world.listener) w
 void Object::fire(const Member &e, const Value *args, int n) { if (watched && world.listener) world.listener->event(*this, e, args, n); }
 
 // ---- Copies ----
-static Object *copyTree(const Object &from, List<Object *> &olds, List<Object *> &news) {
-  if (!from.archivable) return nullptr;
+static Object *copyTree(const Object &from, List<Object *> &olds, List<Object *> &news, bool &full) {   // full: the memory ran out
+  if (!from.archivable || full) return nullptr;
   Object *to = from.world.create(from.cls);
-  if (!to) return nullptr;
+  if (!to) { full = full || from.cls.create; return nullptr; }   // some classes cannot be made
   to->hold();
+  if (!olds.add(const_cast<Object *>(&from)) || !news.add(to)) { if (olds.count > news.count) olds.count--; full = true; return to; }
   for (const Class *c = &from.cls; c; c = c->base)
     for (int i = 0; i < c->memberCount; i++) {
       const Member &m = c->members[i];
@@ -189,14 +193,14 @@ static Object *copyTree(const Object &from, List<Object *> &olds, List<Object *>
     }
   to->setName(from.name(), strcmp(from.name(), from.cls.name) ? strlen(from.name()) : 0);
   for (int i = 0; i < from.attributes.count; i++) to->setAttribute(from.attributes[i]->name.get(), from.getAttribute(*from.attributes[i]));
-  olds.add(const_cast<Object *>(&from)); news.add(to);
   for (int i = 0; i < from.children.count; i++)
-    if (Object *c = copyTree(*from.children[i], olds, news)) { c->setParent(to); c->release(); }
+    if (Object *c = copyTree(*from.children[i], olds, news, full)) { if (c->setParent(to)) full = true; c->release(); }
   return to;
 }
 Object *Object::clone() {
   List<Object *> olds, news;
-  Object *to = copyTree(*this, olds, news);
+  bool full = false; Object *to = copyTree(*this, olds, news, full);
+  if (full) { if (to) { to->clearChildren(); to->release(); } return nullptr; }   // rather nothing than half of it
   // Links to objects inside the copy point to the copies, all others stay as they are
   for (int i = 0; i < olds.count; i++)
     for (const Class *c = &olds[i]->cls; c; c = c->base)

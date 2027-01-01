@@ -1,0 +1,17 @@
+--@game
+--@name Haunted Mansion
+--@by Shedletsky, 2007
+--@color #3B2A4D
+--@part Block 0,2,-0.6 5.6,4,3.6 #4A3022
+--@part Wedge 0,4.9,0.35 6,1.8,1.9 #241A2E
+--@part Wedge 0,4.9,-1.55 6,1.8,1.9 #241A2E 0,180,0
+--@part Block -2.4,3.2,0.6 1.9,6.4,1.9 #543828
+--@part Wedge -2.4,7.1,1.05 2.1,1.4,1 #241A2E
+--@part Wedge -2.4,7.1,0.1 2.1,1.4,1 #241A2E 0,180,0
+--@part Block 0.9,1,1.25 1.1,2,0.1 #1B1210
+--@part Block 2.2,2.6,1.25 0.8,1,0.1 #FFC63A 0,0,0 glow
+--@part Block 0.9,3.2,1.25 0.8,0.9,0.1 #FFC63A 0,0,0 glow
+--@part Block -2.4,4.8,1.6 0.8,1.1,0.1 #FFC63A 0,0,0 glow
+--@part Block -2.4,2.2,1.6 0.8,1,0.1 #E8862C 0,0,0 glow
+--@part Ball 2.9,0.5,2.3 1.1,0.95,1.1 #F07A1E
+-- The level is haunted-mansion.rbxl, from https://github.com/Roblox/Old-Open-Source-Levels (MIT licence, see CLASSIC-LEVELS.md).

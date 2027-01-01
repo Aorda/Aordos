@@ -46,7 +46,7 @@ METHOD(isDescendantOf) { Object *a = lua_isnoneornil(L, 2) ? nullptr : toObject(
 METHOD(isAncestorOf) { lua_pushboolean(L, toObject(L, 2)->isUnder(toObject(L, 1))); return 1; }
 METHOD(getFullName) { char s[200]; toObject(L, 1)->path(s, sizeof s); lua_pushstring(L, s); return 1; }
 METHOD(destroy) { toObject(L, 1)->destroy(); return 0; }
-METHOD(cloneObject) { Object *o = toObject(L, 1), *c = o->clone(); if (!c && o->archivable) { lua_gc(L, LUA_GCCOLLECT, 0); c = o->clone(); } pushObject(L, c); if (c) c->release(); return 1; }
+METHOD(cloneObject) { Object *o = toObject(L, 1), *c = o->clone(); if (!c && o->archivable) { lua_gc(L, LUA_GCCOLLECT, 0); c = o->clone(); if (!c) luaL_error(L, "There is not enough memory for a copy of %s", o->name()); } pushObject(L, c); if (c) c->release(); return 1; }
 METHOD(clearAll) { toObject(L, 1)->clearChildren(); return 0; }
 METHOD(propertySignal) {
   Object *o = toObject(L, 1); const char *n = luaL_checkstring(L, 2); const Member *m = propertyNamed(o->cls, n);
@@ -101,8 +101,13 @@ METHOD(takeAway) { if (const char *why = toObject(L, 1)->setParent(nullptr)) lua
 METHOD(makeJoints) { worldOf(L).joinSurfaces(*toObject(L, 1)); return 0; }
 METHOD(getMouse) { World &w = worldOf(L); pushObject(L, w.find(((Player *)toClass(L, 1, PlayerClass))->mouse)); return 1; }
 METHOD(activate) { Tool *t = (Tool *)toClass(L, 1, ToolClass); if (t->enabled) { t->fire(TOOL_MEMBERS[TO_Activated]); t->fire(TOOL_MEMBERS[TO_Deactivated]); } return 0; }
-METHOD(equipTool) { World &w = worldOf(L); toObject(L, 1); w.players->equip(*(Player *)w.find(w.players->local), toObject(L, 2)); return 0; }
-METHOD(unequipTools) { World &w = worldOf(L); w.players->equip(*(Player *)w.find(w.players->local), nullptr); return 0; }
+METHOD(equipTool) {   // only the player's own character has a hand for it
+  World &w = worldOf(L); toObject(L, 1); Object *t = toObject(L, 2); Player *p = (Player *)w.find(w.players->local);
+  if (&t->cls != &ToolClass && &t->cls != &HopperBinClass) luaL_error(L, "%s is not a Tool", t->name());
+  if (p) w.players->equip(*p, t);
+  return 0;
+}
+METHOD(unequipTools) { World &w = worldOf(L); if (Player *p = (Player *)w.find(w.players->local)) w.players->equip(*p, nullptr); return 0; }
 METHOD(breakAll) { breakJoints(*toObject(L, 1)); return 0; }
 
 // ==== Rays ====
@@ -231,6 +236,10 @@ METHOD(fireAll) { Object *o = toObject(L, 1); Scripts::of(L).fireFromStack(*o, R
 
 extern Class TweenServiceClass, DebrisClass;
 // Ray.new(from, direction) and Workspace:FindPartOnRay(ray, ignore), from before Raycast
+// Sizes and positions of 2D things. Nothing shows them yet, but scripts work with them
+static void pushUdim(lua_State *L, double scale, double offset) { lua_createtable(L, 0, 2); lua_pushnumber(L, scale); lua_setfield(L, -2, "Scale"); lua_pushnumber(L, offset); lua_setfield(L, -2, "Offset"); }
+METHOD(udimNew) { pushUdim(L, luaL_optnumber(L, 1, 0), luaL_optnumber(L, 2, 0)); return 1; }
+METHOD(udim2New) { const double n[4] = { luaL_optnumber(L, 1, 0), luaL_optnumber(L, 2, 0), luaL_optnumber(L, 3, 0), luaL_optnumber(L, 4, 0) }; lua_createtable(L, 0, 2); pushUdim(L, n[0], n[1]); lua_setfield(L, -2, "X"); pushUdim(L, n[2], n[3]); lua_setfield(L, -2, "Y"); return 1; }
 METHOD(rayNew) { V3 a = toVector3(L, 1), d = toVector3(L, 2); lua_createtable(L, 0, 2); push(L, a); lua_setfield(L, -2, "Origin"); push(L, d); lua_setfield(L, -2, "Direction"); return 1; }
 METHOD(oldRay) {
   World &w = worldOf(L); luaL_checktype(L, 2, LUA_TTABLE); lua_settop(L, 3);
@@ -319,8 +328,8 @@ void bindLibrary(lua_State *L) {
   META(RANDOM, "Random", { "__namecall", randomCall }) META(RAYCAST_PARAMS, "RaycastParams", { "__index", paramsGet }, { "__newindex", paramsSet }) META(RAYCAST_RESULT, "RaycastResult", { "__index", resultGet }) META(TWEEN_INFO, "TweenInfo", { "__index", tweenInfoGet })
   lua_setuserdatadtor(L, RAYCAST_RESULT, resultGone);
   static const luaL_Reg TASK[] = { { "spawn", taskSpawn }, { "defer", taskDefer }, { "delay", taskDelay }, { "wait", taskWait }, { "cancel", taskCancel }, { "synchronize", nothing }, { "desynchronize", nothing }, { nullptr, nullptr } },
-    RAND[] = { { "new", randomNew }, { nullptr, nullptr } }, PARAMS[] = { { "new", paramsNew }, { nullptr, nullptr } }, TWEEN[] = { { "new", tweenInfoNew }, { nullptr, nullptr } }, RAY[] = { { "new", rayNew }, { nullptr, nullptr } };
-  luaL_register(L, "task", TASK); luaL_register(L, "Random", RAND); luaL_register(L, "RaycastParams", PARAMS); luaL_register(L, "TweenInfo", TWEEN); luaL_register(L, "Ray", RAY);
+    RAND[] = { { "new", randomNew }, { nullptr, nullptr } }, PARAMS[] = { { "new", paramsNew }, { nullptr, nullptr } }, TWEEN[] = { { "new", tweenInfoNew }, { nullptr, nullptr } }, RAY[] = { { "new", rayNew }, { nullptr, nullptr } }, UDIM[] = { { "new", udimNew }, { nullptr, nullptr } }, UDIM2[] = { { "new", udim2New }, { nullptr, nullptr } };
+  luaL_register(L, "task", TASK); luaL_register(L, "Random", RAND); luaL_register(L, "RaycastParams", PARAMS); luaL_register(L, "TweenInfo", TWEEN); luaL_register(L, "Ray", RAY); luaL_register(L, "UDim", UDIM); luaL_register(L, "UDim2", UDIM2);
   struct { const char *n; int (*f)(lua_State *); } const G[] = { { "print", printText }, { "warn", warnText }, { "wait", oldWait }, { "Wait", oldWait }, { "spawn", taskDefer }, { "Spawn", taskDefer }, { "delay", taskDelay }, { "Delay", taskDelay }, { "time", clockTime }, { "elapsedTime", clockTime }, { "tick", tick }, { "require", require } };
   for (auto &g : G) { lua_pushcfunction(L, g.f, g.n); lua_setglobal(L, g.n); }
   lua_newtable(L); lua_setglobal(L, "_G"); lua_newtable(L); lua_setglobal(L, "shared");

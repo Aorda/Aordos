@@ -471,7 +471,7 @@ static void drawFace(const Body &b, V3 c, V3 x, V3 y, V3 z) {
 }
 
 static void drawMesh(const Body &b, V3 c, V3 x, V3 y, V3 z) {
-  const Mesh &m = b.mesh ? *b.mesh : smooth && b.shape == BALL && b.radius * 0.58f * focus < 40 * c.z ? smallBall() : meshOf(b.shape);
+  const Mesh &m = b.mesh ? *b.mesh : b.shape == BALL && b.radius * 0.58f * focus < (smooth ? 40 : 16) * c.z ? smallBall() : meshOf(b.shape);
   V3 *p = tight.points;
   for (int i = 0; i < m.cornerCount; i++) p[i] = c + x * m.corners[i].x + y * m.corners[i].y + z * m.corners[i].z;
   V3 per = { 1 / b.half.x, 1 / b.half.y, 1 / b.half.z };   // stretching a shape turns its faces the other way
@@ -564,7 +564,7 @@ static void prepare(Scene &scene) {
     V3 d = b.drawn.p - cam.p;
     float z = dot(d, ahead), r = b.radius;
     if (z < -r || fabsf(dot(d, right)) > z * sideX + r * wideX || fabsf(dot(d, up)) > z * sideY + r * wideY) continue;
-    if (z > r && r * focus < z * 0.3f) continue;   // smaller than a pixel
+    if (z > r && r * focus < z * (smooth ? 0.3f : 0.6f)) continue;   // smaller than a pixel
     closest = std::min(closest, z - r);
     items[n++] = { r > 40 || b.mesh ? 1e6f + z : z, id };    // near things first; floors last, because most of them is hidden
   }

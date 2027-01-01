@@ -194,6 +194,40 @@ end
 
 ---------------------------------------------------------------- Touch and keys
 
+-- The tools the player carries, in one or two rows along the bottom. Names of two words get two lines: "RocketLauncher"
+local toolKey, toolPlaces = "", {}
+local function placeTools(tools)
+	local key = ""
+	for _, t in tools do key ..= t.name .. "|" end
+	if key == toolKey then return toolPlaces end
+	local places, rows, width = {}, { {} }, 0
+	for i = 1, math.min(9, #tools) do
+		local name = string.gsub(tools[i].name, "^Linked", "")
+		if name == "" then name = "Tool" end
+		local first, second = string.match(name, "^(%u%l+)[ _]?(%u.*)$")
+		if not first or #name < 8 then first, second = string.sub(name, 1, 10), nil elseif second then second = string.sub(second, 1, 9) end
+		local w = math.max(#first, if second then #second else 0) * 12 + 18
+		if width + w > 424 then
+			table.insert(rows, {})
+			width = 0
+		end
+		width += w + 6
+		places[i] = { w = w, h = 46, first = first, second = second }
+		table.insert(rows[#rows], places[i])
+	end
+	for r, row in rows do
+		local all = -6
+		for _, b in row do all += b.w + 6 end
+		local x = 422 - all / 2
+		for _, b in row do
+			b.x, b.y = x, 428 - (#rows - r) * 51
+			x += b.w + 6
+		end
+	end
+	toolKey, toolPlaces = key, places
+	return places
+end
+
 local function buttonAt(x, y)
 	for _, b in buttons do
 		if x >= b.x and x < b.x + b.w and y >= b.y and y < b.y + b.h then return b end
@@ -231,15 +265,9 @@ local function menuInput(event)
 	end
 end
 
--- The tools the player carries, along the bottom. They come and go with the character, so this is worked out anew each time
-local TOOL_W, TOOL_H, TOOL_Y = 104, 56, 412
-local function toolX(i, count) return 400 + (i - 1 - count / 2) * (TOOL_W + 8) + 4 end
 local function toolAt(x, y)
-	if y < TOOL_Y - 8 then return nil end
-	local tools = engine.state().tools
-	for i = 1, math.min(4, #tools) do
-		local left = toolX(i, math.min(4, #tools))
-		if x >= left and x < left + TOOL_W then return i end
+	for i, b in placeTools(engine.state().tools) do
+		if x >= b.x - 3 and x < b.x + b.w + 3 and y >= b.y - 3 and y < b.y + b.h + 3 then return i end
 	end
 	return nil
 end
@@ -349,10 +377,9 @@ local function drawBehind(state)
 	screen.alpha(0.5)
 	if state.hint then screen.rect(400 - #state.hint * 6 - 14, 8, #state.hint * 12 + 28, 32, INK, 8) end
 	if mode == "play" then
-		local count = math.min(4, #state.tools)
-		for i = 1, count do
+		for i, b in placeTools(state.tools) do
 			screen.alpha(if state.tools[i].held then 0.85 else 0.5)
-			screen.rect(toolX(i, count), TOOL_Y, TOOL_W, TOOL_H, if state.tools[i].held then BLUE else INK, 12)
+			screen.rect(b.x, b.y, b.w, b.h, if state.tools[i].held then BLUE else INK, 10)
 		end
 		screen.alpha(0.5)
 	end
@@ -382,8 +409,10 @@ local function drawAround(state)
 	screen.rect(44, 28, 7, 24, PAPER, 2)
 	if state.hint then screen.text(state.hint, 400, 11, PAPER, "small", "center") end
 	if mode == "play" then
-		local count = math.min(4, #state.tools)
-		for i = 1, count do screen.text(string.sub(state.tools[i].name, 1, 8), toolX(i, count) + TOOL_W / 2, TOOL_Y + 15, PAPER, "small", "center") end
+		for _, b in placeTools(state.tools) do
+			screen.text(b.first, b.x + b.w / 2, b.y + (if b.second then 1 else 11), PAPER, "small", "center")
+			if b.second then screen.text(b.second, b.x + b.w / 2, b.y + 21, PAPER, "small", "center") end
+		end
 		if state.text then text(state.text, 400, 150, "large") end
 	end
 	-- the player's numbers, top right
@@ -420,7 +449,7 @@ function app.draw()
 			if near > 0 and not curtain then
 				screen.alpha(near)
 				screen.text(island.game.name, 400 + island.away * SWIPE, 392, PAPER, "large", "center")
-				screen.text("Tap to play", 400 + island.away * SWIPE, 444, SOFT, "small", "center")
+				screen.text(if island.game.by then "by " .. island.game.by else "Tap to play", 400 + island.away * SWIPE, 444, SOFT, "small", "center")
 				screen.alpha(1)
 			end
 		end

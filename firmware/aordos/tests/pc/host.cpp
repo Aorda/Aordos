@@ -17,9 +17,20 @@
 #include "engine/render/render.h"
 static size_t slow = 0, peak = 0; static uint64_t pics[24576]; static bool quiet = false;
 static double fake = 0;   // time runs with the pictures, so results are the same every time
+// With GUARD=1, every piece of memory ends right before a forbidden page, and freed memory becomes forbidden too. Slow, but
+// whoever writes where he should not is caught in the act, and the place is printed
+static bool guard = false;
+static void *guarded(size_t n) { size_t all = (n + 16 + 4095) / 4096 * 4096; char *b = (char *)VirtualAlloc(0, all + 4096, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE); if (!b) return 0; DWORD old; VirtualProtect(b + all, 4096, PAGE_NOACCESS, &old); return b + all - ((n + 7) / 8 * 8); }
+#include <unordered_map>
+static std::unordered_map<void *, size_t> sizeOf;
+static LONG WINAPI caught(EXCEPTION_POINTERS *e) {
+  printf("CAUGHT %08lx at %p, address %p\n", e->ExceptionRecord->ExceptionCode, e->ExceptionRecord->ExceptionAddress, e->ExceptionRecord->NumberParameters > 1 ? (void *)e->ExceptionRecord->ExceptionInformation[1] : 0);
+  void *s[24]; int n = RtlCaptureStackBackTrace(0, 24, s, 0); HMODULE m = GetModuleHandle(0); CONTEXT c = *e->ContextRecord; printf("base %p rip %llx", m, (unsigned long long)(c.Rip - (DWORD64)m));
+  for (int i = 0; i < 14; i++) { DWORD64 base; auto f = RtlLookupFunctionEntry(c.Rip, &base, 0); if (!f) break; void *h; DWORD64 est; RtlVirtualUnwind(0, base, c.Rip, f, &c, &h, &est, 0); if (!c.Rip) break; printf(" %llx", (unsigned long long)(c.Rip - (DWORD64)m)); }
+  printf("\n"); return EXCEPTION_EXECUTE_HANDLER; }
 namespace hw {
-void *slowAlloc(size_t n) { size_t *p = (size_t *)malloc(n + 16); if (!p) return 0; *p = n; slow += n; if (slow > peak) peak = slow; return p + 2; }
-void slowFree(void *q) { if (!q) return; size_t *p = (size_t *)q - 2; slow -= *p; free(p); }
+void *slowAlloc(size_t n) { if (guard) { void *q = guarded(n); if (q) { sizeOf[q] = n; slow += n; } return q; } size_t *p = (size_t *)malloc(n + 16); if (!p) return 0; *p = n; slow += n; if (slow > peak) peak = slow; return p + 2; }
+void slowFree(void *q) { if (!q) return; if (guard) { auto i = sizeOf.find(q); if (i == sizeOf.end()) { printf("FREED TWICE or never taken: %p\n", q); *(volatile int *)0 = 0; } slow -= i->second; sizeOf.erase(i); DWORD old; VirtualProtect((void *)((size_t)q & ~4095ull), 4096, PAGE_NOACCESS, &old); return; } size_t *p = (size_t *)q - 2; slow -= *p; free(p); }
 bool isSlow(const void *) { return true; } size_t slowUsed() { return slow; }
 void *fastAlloc(size_t n) { return malloc(n); } void fastFree(void *p) { free(p); }
 void *pictureMemory() { return pics; } void pictureMode(bool) {}
@@ -40,7 +51,7 @@ static void save(const char *name) {
 static std::vector<char> load(const char *n) { std::vector<char> v; FILE *f = fopen(n, "rb"); if (!f) return v; fseek(f, 0, SEEK_END); v.resize(ftell(f)); rewind(f); fread(v.data(), 1, v.size(), f); fclose(f); return v; }
 // pcl place.rbxl|script.luau [extra.luau|-] seconds [picture every n seconds, prefix]
 int main(int n, char **a) {
-  setvbuf(stdout, 0, _IONBF, 0);
+  setvbuf(stdout, 0, _IONBF, 0); SetUnhandledExceptionFilter(caught); guard = getenv("GUARD") != 0;
   VirtualAlloc((void *)0x20000000, 0x20000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE); VirtualAlloc((void *)0x30000000, 0x48000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
   auto place = load(a[1]), extra = n > 2 && strcmp(a[2], "-") ? load(a[2]) : std::vector<char>(); float seconds = n > 3 ? atof(a[3]) : 2, every = n > 4 ? atof(a[4]) : 0; const char *prefix = n > 5 ? a[5] : "pic";
   Vm::begin(); char error[300]; extra.push_back(0); place.push_back(0);

@@ -92,6 +92,7 @@ The Worlds app does this with the `engine` library; see `firmware/aordos/apps/wo
 | `--@part Block 0,2,0 4,4,4 #E8622C` | one part of the app's model, see below |
 | `--@fullscreen` | hides the status bar. Swipe down from the top edge to bring it back |
 | `--@hidden` | not shown on the home screen |
+| `--@by Shedletsky, 2012` | who made it; shown under the name of a game in Worlds |
 
 ## The model of an app
 Every app has a small 3D model made of parts, as in Roblox. It is the building on the home screen **and** the picture on the icon. Without one, the app gets a crate in its colour.

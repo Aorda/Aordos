@@ -16,7 +16,7 @@ int Scene::add() {
   Body &b = (*this)[id];
   b = Body();
   b.cf = b.drawn = IDENTITY; b.half = { 2, 0.5f, 1 }; b.radius = length(b.half);
-  b.color = { 163, 162, 165 }; b.root = id;
+  b.bounce = 77; b.slide = 115; b.color = { 163, 162, 165 }; b.root = id;
   b.used = b.visible = b.solid = b.touchable = b.queryable = true;
   alive++;
   return id;

@@ -1,0 +1,15 @@
+--@game
+--@name Timmy and the Killbots
+--@by Shedletsky, 2011
+--@color #F5CD30
+--@part Block 0,0.2,0 7,0.4,5.4 #F5CD30
+--@part Block -2.8,1.9,-1.6 0.9,3.4,0.9 #C87533
+--@part Block 2.8,1.9,-1.6 0.9,3.4,0.9 #C87533
+--@part Block 0,3.8,-1.6 7,0.5,1.1 #1B2A35
+--@part Ball -1.4,5.6,0.2 1.9,1.9,1.9 #1B2A35
+--@part Ball -1.3,5.6,1 0.7,0.7,0.5 #FF2A1E 0,0,0 glow
+--@part Ball 2.2,2.6,0.6 1.9,1.9,1.9 #1B2A35
+--@part Ball 2.1,2.6,1.4 0.7,0.7,0.5 #FF2A1E 0,0,0 glow
+--@part Block -1.8,0.95,1.4 0.8,1.1,0.5 #2448D8
+--@part Block -1.8,1.85,1.4 0.6,0.6,0.55 #FFCF4A
+-- The level is timmy.rbxl, from https://github.com/Roblox/Old-Open-Source-Levels (MIT licence, see CLASSIC-LEVELS.md).

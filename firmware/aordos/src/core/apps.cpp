@@ -34,7 +34,7 @@ static bool readPart(const char *line, ModelPart &p) {
   return false;
 }
 static void readHeader(App &a) {
-  snprintf(a.name, sizeof a.name, "%s", a.id);
+  snprintf(a.name, sizeof a.name, "%s", a.id); a.by[0] = 0;
   a.color = gfx::rgb(120, 120, 130); a.hidden = a.fullscreen = false;
   a.game = engine::place::isPlace((const uint8_t *)a.source, a.size);   // a place file without anything else
   static ModelPart found[MAX_PARTS]; int n = 0;
@@ -46,6 +46,7 @@ static void readHeader(App &a) {
     memcpy(line, s, len); line[len] = 0;
     while (len && (line[len - 1] == '\r' || line[len - 1] == ' ')) line[--len] = 0;
     if (!strncmp(line, "--@name ", 8)) snprintf(a.name, sizeof a.name, "%s", line + 8);
+    else if (!strncmp(line, "--@by ", 6)) snprintf(a.by, sizeof a.by, "%s", line + 6);
     else if (!strncmp(line, "--@color ", 9)) { long c = strtol(line + 9 + (line[9] == '#'), nullptr, 16); a.color = gfx::rgb(c >> 16 & 255, c >> 8 & 255, c & 255); }
     else if (!strcmp(line, "--@fullscreen")) a.fullscreen = true;
     else if (!strcmp(line, "--@hidden")) a.hidden = true;

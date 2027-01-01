@@ -1,0 +1,13 @@
+--@game
+--@name Sword Fight
+--@by Shedletsky, 2012
+--@color #1F2B52
+--@part Block -2.4,1.6,-0.3 2.2,3.2,2.2 #694028
+--@part Block 2.4,2.4,-0.6 2.2,4.8,2.2 #694028
+--@part Block 0,3.9,-0.5 3.4,0.25,0.9 #1B2A35 0,0,27
+--@part Block 0,1.1,1.8 1.6,2.2,1.6 #543A20
+--@part Block 0,4.9,1.9 0.45,4.4,0.16 #CFE3FF 0,0,-20 glow
+--@part Block -0.77,2.8,1.9 1.7,0.32,0.34 #F5CD30 0,0,-20
+--@part Block -1,2.15,1.9 0.32,1.1,0.3 #1B2A35 0,0,-20
+--@part Ball 3.2,7.2,-2.4 1.5,1.5,1.5 #F8F4D8 0,0,0 glow
+-- The level is sword-fight.rbxl, from https://github.com/Roblox/Old-Open-Source-Levels (MIT licence, see CLASSIC-LEVELS.md).

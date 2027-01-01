@@ -1,0 +1,16 @@
+--@game
+--@name Rocket Arena
+--@by Roblox, 2009
+--@color #0D69AC
+--@part Block 0,1.3,-0.4 3.2,2.6,3.2 #6E99CA
+--@part Block 0,2.7,-0.4 3.8,0.35,3.8 #0D69AC
+--@part Block 0,2.9,-0.4 3.2,0.2,3.2 #9FC3E9
+--@part Block -3,1,-0.4 1.6,2,2.2 #6E99CA
+--@part Block 3,1,-0.4 1.6,2,2.2 #6E99CA
+--@part Block -2.5,2.15,-0.4 2.2,0.25,0.9 #A4BD47 0,0,22
+--@part Block 2.5,2.15,-0.4 2.2,0.25,0.9 #A4BD47 0,0,-22
+--@part Cylinder 0.2,4.9,0.4 2.6,0.9,0.9 #C4281C 0,0,40
+--@part Ball 1.25,5.8,0.4 0.9,0.9,0.9 #F2F3F3
+--@part Ball -1,3.9,0.4 1.3,1.3,1.3 #FFB43C 0,0,0 glow
+--@part Ball -1.3,3.65,0.8 0.8,0.8,0.8 #FFF0A0 0,0,0 glow
+-- The level is rocket-arena.rbxl, from https://github.com/Roblox/Old-Open-Source-Levels (MIT licence, see CLASSIC-LEVELS.md).

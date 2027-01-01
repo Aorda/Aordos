@@ -13,6 +13,7 @@ struct Report {
   int objects = 0, parts = 0, scripts = 0;
   int skipped = 0; char skippedNames[160] = "";   // objects of classes that Aordos does not have
 };
+const char *relative(const char *name);   // the class that Aordos uses instead of this one, or the same name
 bool isPlace(const uint8_t *file, size_t size);
 // Returns nullptr when it worked, or what is wrong. What was loaded until then stays in the world.
 const char *load(World &world, const uint8_t *file, size_t size, Report &report);

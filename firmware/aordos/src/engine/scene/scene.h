@@ -28,6 +28,7 @@ struct Body {
   const Mesh *mesh;    // its own faces instead of the ones of its shape, or nullptr
   const Photo *photo;  // a flat picture on its front instead of a shape, or nullptr. Only in sharp pictures
   uint8_t material;    // kept for textures later
+  uint8_t bounce, slide; // how much speed is left after a bounce, and how much it rubs: 255 = all of it
   uint16_t group;      // bodies of one character share a group and do not collide with each other; 0 = none
   void *owner;         // for the object layer; the scene never looks at it
   V3 velocity, spin;   // studs and radians per second

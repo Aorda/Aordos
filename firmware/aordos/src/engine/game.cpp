@@ -5,6 +5,7 @@
 #include "../hw/hw.h"
 #include "objects/tools.h"
 #include "place/place.h"
+#include "place/unpack.h"
 #include "render/render.h"
 #include "script/scripts.h"
 
@@ -15,7 +16,7 @@ static bool drawing = false;      // has asked the renderer for its memory
 static World *world = nullptr; static Scripts *scripts = nullptr;
 static char stopped[300];
 static float leftover = 0, yaw = 0, pitch = -0.35f, zoom = 14;   // leftover: time not yet used by a physics step
-static float turnX = 0, turnY = 0, seen = 14;
+static float turnX = 0, turnY = 0, seen = 14; static uint32_t followed = 0;   // followed: whom the camera looks at
 static Controls shown;
 static struct { enum Job : uint8_t { NONE, STICK, JUMP, LOOK } job; int x, y; InputObject *object; float moved; double since; } fingers[5];
 static bool held[8];              // forward, back, left, right, jump, and the arrow keys
@@ -39,9 +40,19 @@ static Humanoid *human() {
   return c && isA(c->cls, ModelClass) ? ((Model *)c)->human : nullptr;
 }
 
+// Place files that are part of Aordos are packed once more as a whole: 'AORZ', the full size, and zstd
+static const char *loadPlace(const uint8_t *file, size_t size, place::Report &r) {
+  if (size < 12 || memcmp(file, "AORZ", 4)) return place::load(*world, file, size, r);
+  uint32_t full; memcpy(&full, file + 4, 4);
+  uint8_t *room = full < 4 * 1024 * 1024 ? (uint8_t *)hw::slowAlloc(full) : nullptr;
+  if (!room) return "There is not enough memory for this level";
+  const char *why = unpackZstd(file + 8, size - 8, room, full) ? place::load(*world, room, full, r) : "The file is damaged";
+  hw::slowFree(room);
+  return why;
+}
 bool open(const char *name, const char *source, size_t size, char *error, int errorSize, const uint8_t *file, size_t fileSize) {
   close();
-  stopped[0] = 0; written = 0; leftover = 0; yaw = 0; pitch = -0.35f; zoom = seen = 14; turnX = turnY = 0;
+  stopped[0] = 0; written = 0; leftover = 0; yaw = 0; pitch = -0.35f; zoom = seen = 14; turnX = turnY = 0; followed = 0;
   memset(fingers, 0, sizeof fingers); memset(held, 0, sizeof held); shown = {}; count = {};
   auto fail = [&](const char *why) { snprintf(error, errorSize, "%s", why); close(); return false; };
   render::begin(); drawing = true;
@@ -53,7 +64,7 @@ bool open(const char *name, const char *source, size_t size, char *error, int er
   if (!file && place::isPlace((const uint8_t *)source, size)) { file = (const uint8_t *)source; fileSize = size; source = ""; size = 0; }
   if (file) {
     place::Report r; world->workspace->signals = 1;   // old games expect events at once. A place that wants them deferred says so
-    if (const char *why = place::load(*world, file, fileSize, r)) return fail(why);
+    if (const char *why = loadPlace(file, fileSize, r)) return fail(why);
     world->joinSurfaces(*world->workspace);
     shell::log("[game] %d objects, %d parts, %d scripts%s%s", r.objects, r.parts, r.scripts, r.skipped ? " | left out: " : "", r.skippedNames);
   }
@@ -73,7 +84,6 @@ bool open(const char *name, const char *source, size_t size, char *error, int er
   scripts->startArrivals();
   scripts->flush();
   world->cleanUp();
-  if (Humanoid *h = human()) if (BasePart *r = h->root()) { float x, z; toAngles(r->where(), x, yaw, z); }
   return true;
 }
 void close() {
@@ -211,6 +221,7 @@ static void follow(float dt) {
   Object *s = world->find(c->subject); Body *b = nullptr; float up = 0;
   if (s && isA(s->cls, HumanoidClass)) {
     BasePart *r = ((Humanoid *)s)->root();
+    if (r && s->id != followed) { followed = s->id; const CF &w = r->where(); yaw = atan2f(w.r[2], w.r[8]); }   // somebody new: begin behind his back
     if (((Humanoid *)s)->dead && s->parent) if (Object *head = s->parent->findChild("Head")) if (isA(head->cls, BasePartClass)) r = (BasePart *)head;   // the root falls through the floor, so look at the head
     if (r && r->body >= 0) { b = &world->scene[r->body]; up = 1.5f; } }
   else if (s && isA(s->cls, BasePartClass) && ((BasePart *)s)->body >= 0) b = &world->scene[((BasePart *)s)->body];

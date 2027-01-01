@@ -43,6 +43,8 @@ bool World::open() {
   lighting->apply();
   return true;
 }
+bool World::inGame(const Object &o) const { const Object *p = &o; while (p->parent) p = p->parent; return p == (const Object *)game; }
+void World::leave(Object &o) { if (isA(o.cls, BaseScriptClass) && ((BaseScript &)o).started && listener) listener->left(o, false); for (int i = 0; i < o.children.count; i++) leave(*o.children[i]); }
 Object *World::service(const char *name) {
   const Class *c = classNamed(name);
   if (!c || !(c->flags & Class::SERVICE)) return nullptr;

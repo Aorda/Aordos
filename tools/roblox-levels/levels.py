@@ -2,7 +2,8 @@
    Needs nothing but Python 3.  Format: https://dom.rojo.space/binary.html
 
    py levels.py info level.rbxl              what is in it
-   py levels.py pack level.rbxl small.rbxl   the same level as a small binary file, also from the old text format
+   py levels.py pack level.rbxl small.rbxl   a small binary file with only what Aordos uses, also from the old text format.
+                                             It looks large, but the build packs it well: Crossroads from 290 KB to 25 KB
 """
 import math, re, struct, sys, collections
 import xml.etree.ElementTree as ET
@@ -176,16 +177,16 @@ def put_floats(v):
     for x in v: i = struct.unpack('>I', struct.pack('>f', x))[0]; out.append((i << 1 | i >> 31) & 0xFFFFFFFF)
     return put_whole(out)
 def put_ids(v): return put_signed([b - a for a, b in zip([0] + v, v)])
-def write(roots, path, defaults={}):
-    nodes = [o for r in roots for o in r.walk()]; groups = collections.OrderedDict()
+def write(roots, path, defaults={}, plain=False):   # plain: the pieces are not packed, because aordos.ps1 packs the whole file, which saves more
+    nodes = [o for r in roots for o in r.walk()]; groups = collections.OrderedDict(); there = set(nodes)
     for o in nodes: groups.setdefault(o.cls, []).append(o)
     k = 0
     for g in groups.values():
         for o in g: o.id = k; k += 1
     out = bytearray(b'<roblox!\x89\xff\x0d\x0a\x1a\x0a\0\0' + struct.pack('<ii8x', len(groups), len(nodes)))
     def piece(name, b):
-        small = pack_lz4(b); use = small if len(small) < len(b) else b
-        out.extend(name + struct.pack('<III', len(small) if use is small else 0, len(b), 0) + use)
+        small = b if plain else pack_lz4(b); use = small if len(small) < len(b) else b
+        out.extend(name + struct.pack('<III', 0 if use is b else len(small), len(b), 0) + use)
     text = lambda s: struct.pack('<I', len(s)) + s
     for i, (cls, g) in enumerate(groups.items()): piece(b'INST', struct.pack('<I', i) + text(cls.encode()) + b'\0' + struct.pack('<I', len(g)) + put_ids([o.id for o in g]))
     for i, (cls, g) in enumerate(groups.items()):
@@ -198,7 +199,7 @@ def write(roots, path, defaults={}):
             elif kind == FLOAT: b = put_floats(v)
             elif kind == NUMBER: b = struct.pack('<%dd' % len(v), *v)
             elif kind in (BRICK, ENUM): b = put_whole(v)
-            elif kind == REF: b = put_ids([x.id if x else -1 for x in v])
+            elif kind == REF: b = put_ids([x.id if x in there else -1 for x in v])   # what was left out cannot be pointed to
             elif kind in (COLOR, VECTOR2, VECTOR3): b = b''.join(put_floats([x[a] for x in v]) for a in range(len(v[0])))
             elif kind == COLOR8: b = bytes(x[a] for a in range(3) for x in v)
             elif kind == CFRAME:
@@ -211,9 +212,31 @@ def write(roots, path, defaults={}):
     open(path, 'wb').write(out)
     return len(out)
 
+# ---- Leaving out what Aordos does not use ----
+def known():
+    """The classes and properties that the engine has, read from its own source code"""
+    import os, glob
+    folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'firmware', 'aordos', 'src', 'engine'); text = ''.join(open(p, encoding='utf-8').read() for p in glob.glob(folder + '/objects/*.cpp') + glob.glob(folder + '/objects/*.h') + [folder + '/place/place.cpp'])
+    props = set(re.findall(r'(?:STORED|ENUMERATED|WORKED_OUT)\([^"]*"(\w+)"', text)) | set(re.findall(r'Member::PROPERTY, "(\w+)"', text))
+    names = re.search(r'FILE_NAMES\[\]\[2\] = \{(.*?)\};', text, re.S).group(1); props |= set(re.findall(r'\{ "(\w+)"', names))
+    classes = set(re.findall(r'(?:CLASS|PLAIN)\(\w+, "(\w+)"', text)) | set(re.findall(r'\bX\((\w+)\)', text)) | set(re.findall(r'VALUE\((\w+),', text)) | set(re.findall(r'Class \w+ = \{ "(\w+)"', text))
+    relatives = re.search(r'RELATIVES\[\]\[2\] = \{(.*?)\};', text, re.S).group(1); classes |= set(re.findall(r'\{ "(\w+)", "', relatives))
+    return props - { 'Position', 'Orientation', 'Rotation', 'AssemblyLinearVelocity', 'AssemblyAngularVelocity' }, classes
+USELESS = { 'Camera', 'Geometry', 'Debris', 'TweenService', 'RunService', 'UserInputService', 'ContextActionService', 'ContentProvider', 'InsertService', 'BadgeService', 'GamePassService', 'JointsService', 'MarketplaceService', 'TeleportService', 'PhysicsService', 'Chat', 'TestService', 'PointsService', 'GuiService', 'CollectionService', 'HttpService' }
+def strip(roots):
+    props, classes = known(); usual = { k: v for k, v in MISSING.items() }; usual.update(Anchored=False, Transparency=0.0, Disabled=False, Locked=None, Elasticity=0.5, Friction=0.3, Name=None)
+    def keep(o):
+        o.children = [c for c in o.children if keep(c)]
+        if (o.cls not in classes or o.cls in USELESS) and not (o.children and o.cls in classes): return False
+        o.props = { k: v for k, v in o.props.items() if k in props and not (k == 'Name' and v[1].decode('latin1') == o.cls) and not (k in ('Locked', 'Archivable', 'archivable', 'AttributesSerialize', 'Tags')) and not (k in usual and usual[k] is not None and v[1] == usual[k]) and not (v[0] == VECTOR3 and k in ('Velocity', 'RotVelocity') and v[1] == (0, 0, 0)) }
+        if 'CFrame' in o.props and 'CoordinateFrame' in o.props: del o.props['CoordinateFrame']
+        if 'Color3uint8' in o.props and 'BrickColor' in o.props: del o.props['Color3uint8' if o.props['BrickColor'][1] else 'BrickColor']
+        return True
+    return [r for r in roots if keep(r)]
+
 if __name__ == '__main__':
     what, path = sys.argv[1:3]; roots = read(path); nodes = [o for r in roots for o in r.walk()]
     if what == 'info':
         print(len(nodes), 'objects'); print(', '.join('%s %d' % x for x in collections.Counter(o.cls for o in nodes).most_common()))
         src = [o.props['Source'][1] for o in nodes if 'Source' in o.props and o.props['Source'][1]]; print(len(src), 'scripts,', sum(map(len, src)), 'characters, different ones:', len(set(src)))
-    elif what == 'pack': print(write(roots, sys.argv[3]), 'bytes')
+    elif what == 'pack': print(write(strip(roots), sys.argv[3], plain=True), 'bytes')

@@ -16,10 +16,12 @@ class Message : public Object { public: Text text; using Object::Object; protect
 
 extern Class ToolClass, HopperBinClass, BackpackClass, MouseClass, ExplosionClass, BodyMoverClass, BodyVelocityClass, BodyForceClass, BodyPositionClass, ForceFieldClass, ClickDetectorClass, MessageClass, HintClass, LooseClass;
 #define LOOSE_CLASSES(X) X(Decal) X(Texture) X(Sound) X(SpecialMesh) X(BlockMesh) X(CylinderMesh) X(Fire) X(Smoke) X(Sparkles) X(PointLight) X(SpotLight) X(SurfaceLight) X(Sky) X(ParticleEmitter) X(SelectionBox) \
-  X(BodyGyro) X(BodyAngularVelocity) X(BodyThrust) X(Hat) X(Accessory) X(Shirt) X(Pants) X(ShirtGraphic) X(BodyColors) X(CharacterMesh) X(Team) X(StarterGear) X(Animation) X(Animator) X(TouchTransmitter) \
+  X(BodyGyro) X(BodyAngularVelocity) X(BodyThrust) X(Hat) X(Accessory) X(Shirt) X(Pants) X(ShirtGraphic) X(BodyColors) X(CharacterMesh) X(StarterGear) X(Animation) X(Animator) X(TouchTransmitter) \
   X(ScreenGui) X(BillboardGui) X(SurfaceGui) X(Frame) X(TextLabel) X(TextButton) X(ImageLabel) X(ImageButton) X(BrickColorValue) X(IntConstrainedValue) X(DoubleConstrainedValue)
+// Services that have nothing to do here. Scripts can get them, and every call to them gives nothing
+#define LOOSE_SERVICES(X) X(ContentProvider) X(InsertService) X(BadgeService) X(GamePassService) X(JointsService) X(MarketplaceService) X(TeleportService) X(PhysicsService) X(Chat) X(TestService) X(PointsService) X(ContextActionService) X(GuiService)
 #define X(n) extern Class n##Class;
-LOOSE_CLASSES(X)
+LOOSE_CLASSES(X) LOOSE_SERVICES(X)
 #undef X
 
 extern const Member TOOL_MEMBERS[], HOPPER_MEMBERS[], MOUSE_MEMBERS[], EXPLOSION_MEMBERS[], CLICK_MEMBERS[];

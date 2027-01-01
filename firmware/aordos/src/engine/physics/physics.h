@@ -83,7 +83,7 @@ private:
   struct Link { Joint *joint; bool back; int from, to, place; };   // back: from B to A. Without a joint it is a bond: then place says where in 'places' it is
   List<CF> places;
   List<Link> chain;                                       // in the order in which the positions follow from each other
-  struct Contact { int ia, ib; Mover *a, *b; V3 at, n, ra, rb, t1, t2; float depth, wanted, massN, mass1, mass2, sumN, sum1, sum2, apart, sumA; };
+  struct Contact { int ia, ib; Mover *a, *b; V3 at, n, ra, rb, t1, t2; float depth, wanted, rub, massN, mass1, mass2, sumN, sum1, sum2, apart, sumA; };
   List<Contact> hits, lastHits; List<Pair> looseTouch; List<int> disturbed;
   void put(int body); void takeOut(int body);
   template <class F> void near(float x0, float z0, float x1, float z1, F f);

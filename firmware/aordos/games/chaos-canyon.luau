@@ -1,0 +1,17 @@
+--@game
+--@name Chaos Canyon
+--@by PilotLuke, tingc222, Yahoo, 2007
+--@color #694028
+--@part Block -3,2.6,-1 1.8,5.2,4.4 #7C4A2A
+--@part Block 3,3.1,-1 1.8,6.2,4.4 #694028
+--@part Block -2.1,1,1 0.9,2,1.6 #8F5A34
+--@part Block 0,0.1,0.2 4.4,0.2,5 #3A7D15
+--@part Block 0,0.22,0.9 1.2,0.1,3.6 #74B9D8
+--@part Block 0,4.7,-1.2 4.6,0.3,1 #F2A33C
+--@part Block -1.2,2.6,-1.2 0.2,4,0.2 #6B327C
+--@part Block 0,2.6,-1.2 0.2,4,0.2 #6B327C
+--@part Block 1.2,2.6,-1.2 0.2,4,0.2 #6B327C
+--@part Block 1.4,1,2.1 1.3,2,1.3 #A05F35
+--@part Wedge 1.4,2.4,1.75 1.6,0.8,0.8 #C4281C 0,180,0
+--@part Wedge 1.4,2.4,2.45 1.6,0.8,0.8 #C4281C
+-- The level is chaos-canyon.rbxl, from https://github.com/Roblox/Old-Open-Source-Levels (MIT licence, see CLASSIC-LEVELS.md).

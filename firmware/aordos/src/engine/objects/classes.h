@@ -11,7 +11,7 @@ class Humanoid;
 class BasePart : public Object {
 public:
   CF cf = IDENTITY; V3 size = { 4, 1, 2 }, color = { 0.6392157f, 0.6352941f, 0.6470588f };
-  float transparency = 0, reflectance = 0;
+  float transparency = 0, reflectance = 0, elasticity = 0.5f, friction = 0.3f;
   bool anchored = false, canCollide = true, canTouch = true, canQuery = true, castShadow = true, massless = false, locked = false;
   int material = 256, form = 0, surfaces[6] = {};   // surfaces: right, top, back, left, bottom, front, like NormalId
   V3 velocity = {}, spin = {};
@@ -30,7 +30,7 @@ protected:
 class Part : public BasePart { public: int kind = 1; using BasePart::BasePart; Shape shape() const override; };
 class WedgePart : public BasePart { public: using BasePart::BasePart; Shape shape() const override { return WEDGE; } };
 class CornerWedgePart : public BasePart { public: using BasePart::BasePart; Shape shape() const override { return CORNER_WEDGE; } };
-class SpawnLocation : public Part { public: bool enabled = true, neutral = true; int duration = 10; SpawnLocation(World &w, const Class &c) : Part(w, c) { size = { 12, 1, 12 }; } };
+class SpawnLocation : public Part { public: bool enabled = true, neutral = true, changes = false; int duration = 10, team = 194; SpawnLocation(World &w, const Class &c) : Part(w, c) { size = { 12, 1, 12 }; } };
 
 class Model : public Object {
 public:
@@ -45,6 +45,7 @@ protected:
 
 class JointInstance : public Object {
 public:
+  float current = 0, desired = 0, fastest = 0;  // Motor6D: CurrentAngle, DesiredAngle and MaxVelocity, which is per step of 1/30 second
   Link part0, part1; CF c0 = IDENTITY, c1 = IDENTITY, transform = IDENTITY; bool enabled = true;
   Joint joint;
   using Object::Object;
@@ -77,11 +78,12 @@ private:
   bool attach(); void detach(); void setState(int s);
   Link limbs[4], neck; bool attached = false; void fallApart();
 public:
-  V3 target = {}; bool holding = false; float swing = 0;   // where it aims, whether a tool is in its right hand, and how much is left of a blow with it, from 1 to 0
+  V3 target = {}; float toldPace = 0; bool holding = false; float swing = 0;   // where it aims, whether a tool is in its right hand, and how much is left of a blow with it, from 1 to 0
 };
 
 class Camera : public Object { public: CF cf = lookAt({ 0, 20, 30 }, { 0, 5, 0 }), focus = IDENTITY; float fov = 70; int type = 5; Link subject; using Object::Object; };
-class Player : public Object { public: Link character, team, mouse, held; double userId = 1; float respawn = -1; using Object::Object; };
+class Team : public Object { public: int color = 1, score = 0; bool assigns = true, colors = true; using Object::Object; };
+class Player : public Object { public: Link character, team, mouse, held; int side = 194; bool neutral = true; double userId = 1; float respawn = -1; using Object::Object; };   // side: the colour of their team
 class Players : public Object { public: Link local; bool autoLoad = true; float respawnTime = 5; using Object::Object; Player *join(const char *name); void announce(Player &p); void spawn(Player &p); void step(float dt); void holdTool(Player &p); void equip(Player &p, Object *tool); };
 class Workspace : public Model { public: Link camera; float gravity = 196.2f, bottom = -500; bool falling = true; int signals = 2; using Model::Model; protected: void changed(const Member &m) override; };
 class Lighting : public Object {
@@ -118,7 +120,7 @@ public:
 float ease(int style, int direction, float t);
 void breakJoints(Object &o);                  // removes all joints below an object, and those of a part
 
-extern Class StringValueClass, PVInstanceClass, BasePartClass, PartClass, WedgePartClass, CornerWedgeClass, SpawnClass, ModelClass, WorkspaceClass, JointClass, MotorClass, WeldClass, WeldConstraintClass,
+extern Class TeamClass, StringValueClass, PVInstanceClass, BasePartClass, PartClass, WedgePartClass, CornerWedgeClass, SpawnClass, ModelClass, WorkspaceClass, JointClass, MotorClass, WeldClass, WeldConstraintClass,
   HumanoidClass, CameraClass, PlayerClass, PlayersClass, LightingClass, DataModelClass, BaseScriptClass, ScriptClass, LocalScriptClass, ModuleScriptClass, InputObjectClass, TweenClass,
   RunServiceClass, UserInputServiceClass, BindableEventClass, RemoteEventClass, ValueBaseClass, LuaSourceClass;
 // Events that the engine itself fires

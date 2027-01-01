@@ -1,0 +1,19 @@
+--@game
+--@name Crossroads
+--@by Roblox
+--@color #287F47
+--@part Block 0,0.12,0.4 7.4,0.22,1.2 #D7D3C4
+--@part Block 0,0.14,0.2 1.2,0.22,6.4 #D7D3C4
+--@part Block -2.5,1.9,-1.8 1.9,3.8,1.9 #1B2A35
+--@part Block -2.5,4,-1.8 2.4,0.4,2.4 #0D69AC
+--@part Block -1.2,1.1,-1.5 0.9,2.2,0.9 #F5CD30
+--@part Block 2.4,1.1,-2 2.6,2.2,2.2 #6D6E6C
+--@part Block 1.4,2.6,-1.2 0.6,0.8,0.6 #6D6E6C
+--@part Block 3.4,2.6,-1.2 0.6,0.8,0.6 #6D6E6C
+--@part Block 3.4,2.6,-2.8 0.6,0.8,0.6 #6D6E6C
+--@part Block 1.4,2.6,-2.8 0.6,0.8,0.6 #6D6E6C
+--@part Block 2.5,0.9,2.3 1.9,1.6,1.5 #A05F35
+--@part Block 2.5,1.8,2.3 2.3,0.3,1.9 #C4281C
+--@part Cylinder -2.5,0.9,2.3 1.8,0.5,0.5 #694028 0,0,90
+--@part Ball -2.5,2.4,2.3 2,2,2 #4B974B
+-- The level is crossroads.rbxl, from https://github.com/Roblox/Old-Open-Source-Levels (MIT licence, see CLASSIC-LEVELS.md).

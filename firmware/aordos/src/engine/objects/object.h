@@ -98,6 +98,9 @@ enum { M_ClassName, M_Name, M_Parent, M_Archivable, M_Changed, M_ChildAdded, M_C
 #define STORED(cls, field, name, type) { Member::PROPERTY, name, Type::type, 0, (uint16_t)offsetof(cls, field), 0, nullptr, nullptr }
 #define UNUSED(cls, field, name, type) { Member::PROPERTY, name, Type::type, Member::NO_EFFECT, (uint16_t)offsetof(cls, field), 0, nullptr, nullptr }
 #define ENUMERATED(cls, field, name, e) { Member::PROPERTY, name, Type::ENUM, 0, (uint16_t)offsetof(cls, field), e, nullptr, nullptr }
+// A property that holds another object, which must be of this class. Others are refused, so that the engine can rely on it
+enum Needed { ANY_OBJECT, NEEDS_PART, NEEDS_MODEL, NEEDS_CAMERA };
+#define REFERENCE(cls, field, name, needed) { Member::PROPERTY, name, Type::OBJECT, 0, (uint16_t)offsetof(cls, field), needed, nullptr, nullptr }
 #define WORKED_OUT(name, type, get, set) { Member::PROPERTY, name, Type::type, Member::NO_SAVE, 0, 0, get, set }
 #define READABLE(name, type, get) { Member::PROPERTY, name, Type::type, Member::READ_ONLY | Member::NO_SAVE, 0, 0, get, nullptr }
 #define EVENT(name) { Member::EVENT, name, Type::NIL, 0, 0, 0, nullptr, nullptr }
