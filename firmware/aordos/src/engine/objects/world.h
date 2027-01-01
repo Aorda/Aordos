@@ -15,6 +15,7 @@ public:
   virtual void gone(Object &o) = 0;                       // the object is about to be deleted
   virtual void message(const char *text) = 0;             // something the maker of the game should know
   virtual void left(Object &script, bool forGood) = 0;    // a script that runs is no longer part of the game
+  virtual void clearOut() = 0;                            // lets go of all garbage at once, because something needs the memory
 };
 
 class World : public ContactListener {
@@ -27,7 +28,7 @@ public:
   Players *players = nullptr;
   Lighting *lighting = nullptr;
   List<JointInstance *> joints; bool jointsChanged = false;  // set when parts or joints come, go or change
-  double waitUntil = 0;                                   // there was no memory to work out the joints: not again before this time
+  double waitUntil = 0, placeAgain = 0;                   // there was no memory to work out the joints, or for the grid: not again before this time
   void findJoints();                                      // call before a physics step
   List<Humanoid *> humanoids;                             // all that are in the Workspace
   double time = 0;                                        // seconds since the game started

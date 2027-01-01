@@ -32,6 +32,7 @@ struct Body {
   bool face : 1;       // two eyes and a smile on its front. Only on boxes
   bool tied : 1;       // a joint or a bond holds it, or did when Physics::arrange last looked
   bool fresh : 1;      // it is on the list of Physics::settleFresh
+  bool lost : 1;       // it moved, and there was no memory for its new place in the grid. See Physics::findPlaces
   uint16_t group;      // bodies of one character share a group and do not collide with each other; 0 = none
   Rgb color;
   uint8_t transparency; // 0 = solid, 255 = invisible

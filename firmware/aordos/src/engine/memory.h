@@ -9,6 +9,7 @@ void *take(size_t size);        // zeroed; nullptr when a limit is reached
 void giveBack(void *p, size_t size);
 size_t memoryUsed();            // with the 8 bytes that the slow memory needs for every piece
 extern size_t memoryLimit;      // the tests on the PC lift it
+extern bool refused;            // take() had to say no. Whoever can make room does so, and sets it back
 extern bool (*luauAgrees)(size_t used);   // may the engine use so much, next to the game's Luau? nullptr without a game
 template <class T, class... A> T *make(A &... a) { void *p = take(sizeof(T)); return p ? ::new (p) T(a...) : nullptr; }
 template <class T> void drop(T *p) { if (p) { p->~T(); giveBack(p, sizeof(T)); } }

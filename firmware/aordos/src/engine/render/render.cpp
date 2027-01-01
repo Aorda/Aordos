@@ -60,25 +60,31 @@ struct Mean {
   void add(float now, bool anew) { const float x = fminf(now, before); before = now; n = anew || fabsf(x - value) > value * 0.15f ? 1 : std::min(n + 1, 128); value += (x - value) / n; }
 };
 struct Detail {
-  int shown = 0, late = 0, early = 0, barred = -1, rest = 0;   // shown: the smallest step that is drawn. barred: this step took too long here. rest: for how many pictures nothing has changed
+  int shown = 0, late = 0, early = 0, barred = -1, tried = -1, rest = 0;   // tried: the step it went to last when it had time to spare. shown: the smallest step that is drawn. barred: this step took too long here. rest: for how many pictures nothing has changed
   float many[LARGE + 1];                                  // how many small parts can be seen that have at least this step. Hidden ones count a little
+  int seen = 0; float cost = 0, rough = 0;                // for how many pictures it has been barred, up to 5; and how long it would have taken then, and the large ones alone
   Mean took = { 0, 1e9f, 0 }, each = { SMALL_US, 1e9f, 0 };    // microseconds for all but the small parts, and for each of those
   V3 eye = {}, way = {};
   float time(int step) const { return took.value + each.value * many[step]; }
   int least(float aim) const { int k = 0; while (k < LARGE && time(k) > aim) k++; return k; }
+  float timed = 0;                                        // microseconds for a small part in this picture, or 0 if there were too few
   void choose(float us, V3 eye, V3 way);
 };
 static Detail detail;
 void Detail::choose(float us, V3 e, V3 w) {
   const bool still = length(e - eye) < 0.05f && dot(w, way) > 0.99999f; eye = e; way = w;
-  took.add(us, !still);
-  if (!still || (barred >= 0 && time(barred) < AIM * 0.95f)) barred = -1;   // another view, or there is less to do in this one
+  if (timed > 0) each.add(timed, false); else if (barred < 0) each.value += (SMALL_US - each.value) * 0.02f;   // nothing to go by: slowly back to the guess. But if that was just seen to be wrong here, trying again would only flicker
+  took.add(us - each.value * many[shown], !still);
+  // What was too slow once stays barred until there is another view, or clearly less to do in this one. To work out its time
+  // is not enough: what came back in front of the rest may have cost more than usual
+  if (!still) barred = tried = -1;
+  if (barred >= 0) { if (seen < 5) { seen++; cost = time(barred); rough = took.value; } else if (time(barred) < cost * 0.9f || took.value < rough * 0.75f) barred = -1; }
   if (took.n == 1) rest = 0; else rest++;
   const float slack = rest > 250 ? 0.02f : 0;             // what has settled stays, even if it is just at the limit
   const int fits = least(AIM * (1 + slack)), surely = least(AIM * (still ? 1 - slack : 0.9f));
   late = fits > shown ? late + 1 : 0; early = surely < shown && shown - 1 > barred ? early + 1 : 0;
-  if (late >= 12 || time(shown) > AIM * 1.15f) { if (late >= 12) barred = shown; shown = std::max(shown, fits); late = rest = 0; }
-  if (early >= 25) { shown--; early = 20; rest = 0; }
+  if (late >= 12 || (fits > shown && time(shown) > AIM * 1.15f)) { if (late >= 12 || shown == tried) { barred = shown; seen = 0; } shown = fits; tried = -1; late = rest = 0; }
+  if (early >= 25) { tried = --shown; early = 20; rest = 0; }
 }
 float pace = 0;
 static uint32_t clockAt(int parts) { return pace > 0 ? (uint32_t)(pace * (parts - stats.hidden * (1 - COVERED)) + stats.pixels * 0.02f) : hw::micros(); }   // parts: how many were drawn until now
@@ -629,7 +635,7 @@ static void drawItems(Scene &scene) {
   const V3 eye = scene.view.cf.p;
   walls = false;
   const bool many = !smooth && count >= 60;   // looking for walls takes 0.3 ms
-  // Reading the clock takes as long as drawing a tenth of a part. So only long rows of small things are timed
+  // Reading the clock takes as long as drawing a tenth of a part. So only rows of small things are timed, not single ones
   int rowEnd = 0, hiddenThen = 0; uint32_t rowBegan = 0; float us = 0, parts = 0;
   auto endRow = [&](int i) { if (!rowBegan) return; us += clockAt(i) - rowBegan + 1; parts -= (stats.hidden - hiddenThen) * (1 - COVERED); rowBegan = 0; };
   for (int i = 0; i < count; i++) {
@@ -637,7 +643,7 @@ static void drawItems(Scene &scene) {
     if (look || (many && i >= rowEnd)) {
       endRow(i); if (look) findWalls();
       rowEnd = i; while (rowEnd < count && items[rowEnd].step < LARGE) rowEnd++;
-      if (rowEnd - i >= 16) { rowBegan = clockAt(i) + 1; hiddenThen = stats.hidden; parts += rowEnd - i; } else if (rowEnd == i) rowEnd++;
+      if (rowEnd - i >= 8) { rowBegan = clockAt(i) + 1; hiddenThen = stats.hidden; parts += rowEnd - i; } else if (rowEnd == i) rowEnd++;
     }
     const Body &b = scene[items[i].id];
     const CF &at = b.shownAt(); V3 d = at.p - eye;
@@ -649,7 +655,7 @@ static void drawItems(Scene &scene) {
     else if (b.shape == BOX && !b.special) { drawBox(b, c, x, y, z); if (b.face) drawFace(b, c, x, y, z); } else drawMesh(b, c, x, y, z);
   }
   endRow(count);
-  if (parts >= 50) detail.each.add(us / parts, false); else if (!smooth) detail.each = { pace > 0 ? pace : SMALL_US, 1e9f, 0 };
+  if (!smooth) detail.timed = parts >= 24 ? us / parts : 0;
 }
 // What will there be time for in the next picture?
 static void plan(const Scene &scene, uint32_t began) {
@@ -661,7 +667,7 @@ static void plan(const Scene &scene, uint32_t began) {
   }
   for (int k = LARGE; k > 0; k--) detail.many[k - 1] += detail.many[k];
   const float us = pace > 0 ? (float)clockAt(count) : (float)(hw::micros() - began);
-  detail.choose(us - detail.each.value * detail.many[detail.shown], scene.view.cf.p, ahead);
+  detail.choose(us, scene.view.cf.p, ahead);
 }
 
 void draw(Scene &scene) {

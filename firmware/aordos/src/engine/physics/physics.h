@@ -35,7 +35,10 @@ struct Mover {
   float turned[9] = {};           // the same as it lies now, worked out at the beginning of each step
   V3 velocity = {}, spin = {};    // of the centre of mass
   V3 shift = {}, twist = {};      // moves overlapping parts apart in this step only, without giving them speed
-  float calm = 0; bool asleep = false, keep = false, squeezed = false, waits = false;   // waits: there is too much going on, and it is not its turn in this step. For all others it stands still
+  float calm = 0; bool asleep = false, keep = false, squeezed = false;
+  bool waits = false, busy = false;   // waits: there is too much going on, and it is not its turn in this step. For all others it stands still. busy: it was close to something when it last moved. What flies freely makes no work, and never waits
+  bool changed = false;           // its parts do not lie any more as they did when it was weighed
+  int first = 0, links = 0;       // the part of Physics::chain that holds it together
   bool moves() const { return !asleep && !waits; }
   CF before = IDENTITY;
 };
@@ -73,7 +76,11 @@ public:
   bool open();                    // call it first. false: no memory
   bool added(int body);           // call after any of these changed the scene. false: no memory, and it has no place in the grid
   void moved(int body);
+  void carry(int body);           // it leads others and was placed somewhere else: they go there at once. moved() is called for them
+  void disturb(int body);         // whatever sleeps next to it must wake up. moved() and removed() do it by themselves
   void removed(int body);
+  bool lost = false;              // some bodies that moved are not in the grid everywhere, because there was no memory
+  bool findPlaces();              // tries it again for them. false: still not enough
   // A part that nothing holds can come, go, start or stop falling without all others being looked at again
   bool settles(int body);         // call when that happened. false: joints or bonds hold it, so call arrange(). Otherwise settleFresh() does the rest
   bool settleFresh();             // call before a step, unless arrange() is called. false: no memory for some; they hang in the air until the next time
@@ -102,7 +109,7 @@ private:
   static const int CELL = 16, CELLS = 32;                 // the world is folded onto 32 x 32 columns of 16 studs
   List<int> *grid = nullptr, large;
   uint32_t stamp = 0; List<uint32_t> seen;
-  struct Pair { int a, b; bool still; };
+  struct Pair { int a, b; bool still, sleeps; uint8_t missed; };
   List<Pair> touching;
   struct Link { Joint *joint; bool back; int from, to, place; };   // back: from b to a. Without a joint, 'place' says where in 'places' it is
   List<CF> places;
@@ -110,16 +117,19 @@ private:
   struct Contact { int ia, ib; Mover *a, *b; V3 at, n, ra, rb, t1, t2; float depth, wanted, rub, massN, mass1, mass2, sumN, sum1, sum2, apart, sumA; };
   struct Found { int ia, ib; V3 at, n; float depth; }; List<Found> found;   // all points where something touches, before choosing
   struct Old { int ia, ib; V3 at, rub; float sumN; }; List<Old> old;   // the answers of the last step
-  List<Contact> hits; List<Pair> looseTouch; List<int> disturbed;
+  List<Contact> hits; List<Pair> looseTouch;
   int atOnce = 1 << 20, whose = 0, pairs = 0;             // how many pieces may move in one step, whose turn it is, and how often two bodies were looked at closely
   List<int> fresh; bool staleBonds = false;               // staleBonds: some belong to bodies that are gone
   bool put(int body); void takeOut(int body); bool freeze(); bool alone(int body); void dropMover(int body); void tidyBonds();
   struct Box { float x0, y0, z0, x1, y1, z1; }; List<Box> boxes;   // the upright box around every body, in one small table: looking at the bodies themselves takes ten times as long
   Box boxOf(int id) const;
+  static uint32_t both(int a, int b) { return a < b ? (uint32_t)a << 16 | b : (uint32_t)b << 16 | a; }   // one number for two bodies, whichever comes first
+  List<Box> disturbed; void disturb(const Box &b);        // where something has changed since the last step
+  CF along(const Link &link, const CF &from) const { if (!link.joint) return from * places[link.place]; const CF own = link.joint->between(); return from * (link.back ? inverse(own) : own); }   // where it puts the second body
   struct Cells { int x0, z0, x1, z1; bool large; }; static Cells cellsOf(const Box &b);   // where it is in the grid follows from its box
   template <class F> void near(float x0, float z0, float x1, float z1, F f, float y0 = -1e9f, float y1 = 1e9f);
   void walk(Walker &w); void collide(Walker &w, V3 &p); void contacts();
-  void moveLoose(); bool takeTurns(); void findHits(int part, int other); void choose(); void solve(); void weigh(Mover &m);
+  void moveLoose(); void wakeDisturbed(); void remember(); void takeTurns(); void findHits(int part, int other); void choose(); void solve(); void weigh(Mover &m);
   void holdJoints(bool drawn);
 };
 

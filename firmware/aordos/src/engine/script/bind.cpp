@@ -183,7 +183,7 @@ static int objectCall(lua_State *L) {
   luaL_error(L, "%s is not a valid member of %s \"%s\"", key, o->cls.name, path);
 }
 static int objectText(lua_State *L) { lua_pushstring(L, toObject(L, 1)->name()); return 1; }
-void makeRoom(lua_State *L) { lua_gc(L, LUA_GCCOLLECT, 0); Scripts::of(L).world.cleanUp(); }   // objects that no script knows any more can go at once
+void makeRoom(lua_State *L) { Scripts::of(L).clearOut(); }   // objects that no script knows any more can go at once
 static int instanceNew(lua_State *L) {
   lua_settop(L, 2);
   const char *name = luaL_checkstring(L, 1); const Class *c = classNamed(place::relative(name));

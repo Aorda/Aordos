@@ -25,7 +25,7 @@ void Scripts::say(const char *text, bool isError) { if (output) output(text, isE
 
 bool Scripts::open() {
   if (!prepareNames() || !vm.open(this)) return false;
-  world.listener = this; current = this; luauAgrees = agrees;
+  world.listener = this; current = this; luauAgrees = agrees; refused = false;
   lua_State *L = vm.L;
   bindObjects(L); bindLibrary(L);
   lua_callbacks(L)->userthread = [](lua_State *from, lua_State *t) { if (from) lua_setthreaddata(t, lua_getthreaddata(from)); };   // what a script starts belongs to it
@@ -166,9 +166,12 @@ template <class F> void Scripts::deliver(Object &o, F wanted, int count, const V
 void Scripts::event(Object &o, const Member &e, const Value *args, int n) { deliver(o, [&](Ear &x) { return x.event == &e; }, n, args, nullptr, 0); }
 void Scripts::fireFromStack(Object &o, const Member &e, lua_State *L, int first, int n) { if (o.watched) deliver(o, [&](Ear &x) { return x.event == &e; }, n, nullptr, L, first); }
 void Scripts::property(Object &o, const Member &m) {
+  Held alive(&o);
   deliver(o, [&](Ear &x) { return x.property == &m; }, 0, nullptr, nullptr, 0);
   if (!isA(o.cls, ValueBaseClass)) { Value v = Value::of(m.name); deliver(o, [&](Ear &x) { return x.event == &OBJECT_MEMBERS[M_Changed]; }, 1, &v, nullptr, 0); }
-  else if (!strcmp(m.name, "Value")) { Value v = o.get(m); deliver(o, [&](Ear &x) { return x.event == &OBJECT_MEMBERS[M_Changed]; }, 1, &v, nullptr, 0); }
+  else if (!strcmp(m.name, "Value")) {
+    Value v = o.get(m); Held thing(v.type == Type::OBJECT ? v.object : nullptr); Text words; if (v.type == Type::TEXT) words.set(v.text, v.length);   // the first handler may write a new value, and then nobody else would keep the old one for the second. Cannot fail: there is such a text already
+    deliver(o, [&](Ear &x) { return x.event == &OBJECT_MEMBERS[M_Changed]; }, 1, &v, nullptr, 0); }
 }
 void Scripts::gone(Object &o) {
   Ear *e = (Ear *)o.listeners; o.listeners = nullptr; o.watched = false;
@@ -222,6 +225,7 @@ void Scripts::startUnder(Object &o, bool local) {
   Walk::go(o, local, all);
   for (int i = 0; i < all.count; i++) { if (!all[i]->destroyed) start(*all[i]); all[i]->release(); }
 }
+void Scripts::clearOut() { lua_gc(vm.L, LUA_GCCOLLECT, 0); world.cleanUp(); refused = false; }
 // Luau searches by itself, but only as fast as scripts use new memory. A removed castle should not wait for that
 void Scripts::clean() {
   for (int i = leaving.count - 1; i >= 0; i--) {
@@ -231,7 +235,14 @@ void Scripts::clean() {
     halt(id); world.litter = 2;
     if (s) ((BaseScript *)s)->started = false;              // should it come back later, it starts anew
   }
-  if (world.litter && lua_gc(vm.L, LUA_GCSTEP, 6)) world.litter--; }
+  // Luau lets its garbage grow to twice what it needs, and that counts as used. When the engine got nothing because of it,
+  // everything must go at once. If that does not help, trying again and again would only cost time
+  if (refused && now >= nextClean) {
+    const size_t had = memoryUsed() + vm.memoryUsed(); clearOut();
+    nextClean = now + (memoryUsed() + vm.memoryUsed() + 64 * 1024 < had ? 0.5 : 5);
+  }
+  if (world.litter && lua_gc(vm.L, LUA_GCSTEP, 6)) world.litter--;
+}
 void Scripts::startArrivals() {
   if (!world.arrivals.count) return;
   List<Object *> now; now.swap(world.arrivals);

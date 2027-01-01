@@ -52,21 +52,21 @@ void Players::holdTool(Player &p) {
   Tool *t = c && c->parent ? (Tool *)c->findClass(ToolClass) : nullptr;
   if ((Object *)t == old && (t || !p.held.id)) return;
   Held now(t);
-  Humanoid *h = c && isA(c->cls, ModelClass) ? ((Model *)c)->human : nullptr;
+  auto human = [&] { return c && isA(c->cls, ModelClass) ? ((Model *)c)->human : nullptr; };   // asked anew after every event, because its handlers may have removed him
   Object *arm = c ? c->findChild("Right Arm") : nullptr;
   if (arm) if (Object *grip = arm->findChild("RightGrip")) grip->destroy();
-  if (h) h->holding = false;
+  if (Humanoid *h = human()) h->holding = false;
   p.held = World::link(t);
   if (old && !old->destroyed) old->fire(TOOL_MEMBERS[TO_Unequipped]);
   endMouse(world, p);
   if (!t || t->parent != c) { p.held = Link(); return; }   // an event may have changed everything
-  arm = c->findChild("Right Arm"); h = isA(c->cls, ModelClass) ? ((Model *)c)->human : nullptr;
+  arm = c->findChild("Right Arm");
   Object *handle = t->findChild("Handle");
   if (arm && handle && isA(handle->cls, BasePartClass)) if (JointInstance *w = (JointInstance *)world.create(WeldClass)) {
     w->hold(); w->setName("RightGrip", 9); w->part0 = World::link(arm); w->part1 = World::link(handle); w->moves = true;
     if (!w->c0.set(at({ 0, -1, 0 }) * angles(-(float)M_PI / 2, 0, 0)) || !w->c1.set(t->grip) || w->setParent(arm)) world.full();
     w->release();
-    if (h) {
+    if (Humanoid *h = t->parent == c ? human() : nullptr) {
       h->holding = true;
       struct Walk { static void go(Object &o, uint16_t group) { for (int i = 0; i < o.children.n(); i++) { Object *k = o.children[i]; if (isA(k->cls, BasePartClass) && ((BasePart *)k)->body >= 0) { Body &b = o.world.scene[((BasePart *)k)->body]; b.group = group; b.solid = false; } go(*k, group); } } };
       Walk::go(*t, h->walker.group);
@@ -156,6 +156,7 @@ void BodyMover::push(float dt) {
   if (!parent || !isA(parent->cls, BasePartClass) || ((BasePart *)parent)->body < 0) return;
   Mover *m = world.scene[((BasePart *)parent)->body].mover;
   if (!m) { pushPlayer(dt); return; }
+  if (m->waits) return;   // it does not fall in this step either
   const float most = dt / m->mass;
   if (&cls == &BodyForceClass) { m->velocity += goal * most; if (dot(goal, goal) > 0) m->asleep = false; return; }
   const V3 ask = &cls == &BodyVelocityClass ? goal : goal - ((BasePart *)parent)->where().p; auto asks = [](float a, float l) { return l != 0 && fabsf(a) > 0.02f; };
@@ -189,6 +190,7 @@ LOOSE_SERVICES(X)
 
 // ==== The world's part in all this ====
 void World::beforeStep(float dt) {
+  if (physics.lost && time >= placeAgain && !physics.findPlaces()) { full(); placeAgain = time + 0.2; }
   if (explosions.count) {
     List<Object *> now; now.swap(explosions);
     for (int i = 0; i < now.count; i++) { Explosion &e = *(Explosion *)now[i]; if (e.parent) explode(e.position, e.radius, e.pressure, &e, e.breaks); e.setParent(nullptr); e.release(); }

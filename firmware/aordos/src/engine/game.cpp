@@ -76,14 +76,15 @@ bool open(const char *name, const char *source, size_t size, char *error, int er
   if (!player || !main || !main->source.set(source, size)) return fail("There is not enough memory for this game.");
   main->hold(); main->setName(name, strlen(name)); const bool ready = !main->setParent(world->service("ServerScriptService")); main->release();
   if (!ready || world->missing) return fail("There is not enough memory for this game.");
-  // The same order as in Roblox: the server's scripts build the world, then the player arrives
+  // The same order as in Roblox: the server's scripts build the world, then the player arrives. Each of them may remove him
+  Held alive(player); auto there = [&] { return player->parent != nullptr; };
   scripts->startUnder(*world->service("ServerScriptService"), false);
   scripts->startUnder(*world->workspace, false);
   scripts->flush();
-  world->players->announce(*player);
+  if (there()) world->players->announce(*player);
   scripts->flush();
-  if (world->players->autoLoad) world->players->spawn(*player);
-  { Value v = Value::of((Object *)player); world->players->fire(OBJECT_MEMBERS[M_ChildAdded], &v, 1); }   // leaderboards from the first years wait for this, and then expect the character to be there
+  if (there() && world->players->autoLoad) world->players->spawn(*player);
+  if (there()) { Value v = Value::of((Object *)player); world->players->fire(OBJECT_MEMBERS[M_ChildAdded], &v, 1); }   // leaderboards from the first years wait for this, and then expect the character to be there
   scripts->flush();
   scripts->startUnder(*world->game, true);
   scripts->startArrivals();

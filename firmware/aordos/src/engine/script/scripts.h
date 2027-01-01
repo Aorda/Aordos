@@ -39,6 +39,8 @@ public:
   void message(const char *text) override { say(text, false); }
   void left(Object &script, bool forGood) override { if (!leaving.add({ World::link(&script), now + (forGood ? 0 : 5) })) world.full(); }   // it may come back soon
 
+  void clearOut() override;
+
   // ---- For the functions that Luau calls (bind.cpp, library.cpp) ----
   struct Ear { Object *object; uint32_t script; int place; const Member *event, *property; int function; lua_State *waiter; int waiterRef; bool once, on; int owners; Ear *next; };
   struct Job { lua_State *thread; int ref; int args; Ear *ear; int depth; };
@@ -68,7 +70,7 @@ private:
   struct Known { uint32_t a, b; int function; }; List<Known> known;   // scripts with the same text, like those in rockets, are compiled once and share the result. a and b stand for the text
   bool load(lua_State *t, BaseScript &s, char *problem, int size);
   struct Leaving { Link script; double due; }; List<Leaving> leaving;
-  int depth = 0, eventDepth = 0;
+  int depth = 0, eventDepth = 0; double nextClean = 0;     // see clean()
   bool pressed[512] = {};
   int modulesRef = 0;
   bool immediate() const { return world.workspace->signals == 1 || world.workspace->signals == 0; }

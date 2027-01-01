@@ -74,18 +74,26 @@ void BasePart::place(const CF &c, bool tell) {
   if (body < 0) { if (!keep(c)) world.full(); }
   else {
     Scene &s = world.scene;
-    if (s[body].root != body || (jointed && world.jointsChanged)) world.findJoints();   // it may just have been joined to something
-    int root = s[body].root;
-    if (root >= 0 && root != body && s[root].used && !s[root].anchored) {   // it hangs on something that can move: everything goes along
+    if (s[body].mover) world.physics.disturb(body);   // what lies on it would hang in the air
+    const int root = leader();
+    if (root >= 0 && root != body) {   // it hangs on something that can move: everything goes along
+      if (world.physics.jointsMoved) world.physics.carry(root);   // it was joined only now, and is not where its joint holds it yet
       BasePart *lead = (BasePart *)s[root].owner; CF to = c * inverse(s[body].cf) * s[root].cf;
       s.place(body, c);
       if (lead) lead->place(to, false);
     }
-    world.scene.place(body, c); world.physics.moved(body); world.physics.wake(body);
+    world.scene.place(body, c); world.physics.moved(body); world.physics.wake(body); world.physics.carry(body);
     if (Mover *m = s[body].mover) if (m->body == body) m->before = c;
     if (Humanoid *h = humanOf(*this)) if (h->walker.body == body) h->walker.before = c;   // a teleport is not drawn in between
   }
-  if (tell) { changedProperty(BASEPART_MEMBERS[P_CFrame]); changedProperty(BASEPART_MEMBERS[P_Position]); }
+  if (tell) tellPlace();
+}
+void BasePart::tellPlace() { changedProperty(BASEPART_MEMBERS[P_CFrame]); changedProperty(BASEPART_MEMBERS[P_Position]); }
+int BasePart::leader() {
+  if (body < 0) return -1;
+  const Body &b = world.scene[body];
+  if (b.root != body || ((jointed || b.tied) && world.jointsChanged)) world.findJoints();   // it may just have been joined to something, or come loose
+  const Body &r = world.scene[b.root]; return r.used && !r.anchored ? b.root : -1;
 }
 void BasePart::changed(const Member &m) {
   if (body < 0) return;
@@ -94,7 +102,7 @@ void BasePart::changed(const Member &m) {
   show();
   if (other && (jointed || !world.physics.settles(body))) world.jointsChanged = true;
   static const char *const MATTERS[] = { "Size", "Shape", "Anchored", "CanCollide" };   // a new colour moves nothing: once, lightning in a level woke up all its furniture
-  for (const char *n : MATTERS) if (!strcmp(m.name, n)) { world.physics.moved(body); world.physics.wake(body); break; }
+  for (const char *n : MATTERS) if (!strcmp(m.name, n)) { world.physics.disturb(body); world.physics.moved(body); world.physics.wake(body); break; }
 }
 void BasePart::entered() {
   const CF c = where();
@@ -139,7 +147,12 @@ bool Model::pivotTo(const CF &to) {
   CF move = to * inverse(pivot());
   struct Goal { BasePart *part; CF cf; }; List<Goal> goals; bool all = true;   // first work out all places: moving one part may take joined ones along
   eachPart(*this, [&](BasePart &p) { if (goals.add({ &p, move * p.where() })) p.hold(); else all = false; });
-  for (int i = 0; i < goals.count; i++) { BasePart &p = *goals[i].part; if (all && !p.destroyed) p.place(goals[i].cf); p.release(); }   // the events may destroy others
+  Marks placed;   // what is joined goes along with the first of its parts
+  for (int i = 0; i < goals.count; i++) {
+    BasePart &p = *goals[i].part;
+    if (all && !p.destroyed) { const int lead = p.leader(); if (placed.has(lead)) p.tellPlace(); else { if (lead >= 0) placed.set(lead); p.place(goals[i].cf); } }   // the events may destroy others
+    p.release();
+  }
   if (all && !worldPivot.set(to)) world.full();
   return all;
 }
@@ -164,7 +177,7 @@ void JointInstance::changed(const Member &m) {
   measured = false;
   if (!inWorkspace) return;
   if (m.flags & Member::FRAME) {   // a new C0 or C1 only moves what is joined already. A script that turns a door does that again and again, so from now on the joint counts as one that moves
-    if (b >= 0) world.physics.wake(b);
+    if (b >= 0) { world.physics.wake(b); if (Mover *p = world.scene[b].mover) p->changed = true; }
     if (moves) { world.physics.jointsMoved = true; return; }
     moves = !world.jointsChanged;
   }
@@ -176,15 +189,19 @@ void JointInstance::left() { world.jointsChanged = true; int i = world.physics.j
 
 // ==== Humanoid ====
 void breakJoints(Object *const *of, int n) {
-  World &w = Object::world; Marks torn; bool parts = false;
-  auto mark = [&](const BasePart &p) { if (p.body >= 0) { torn.set(p.body); parts = true; } };
+  World &w = Object::world; Marks torn; bool parts = false, outside = false;   // outside: some are not in the Workspace, and have no number
+  auto mark = [&](const BasePart &p) { if (p.body >= 0) { torn.set(p.body); parts = true; } else outside = true; };
   for (int i = 0; i < n; i++) if (isA(of[i]->cls, BasePartClass)) mark(*(BasePart *)of[i]); else eachPart(*of[i], mark);
   if (parts && w.physics.breakBonds(torn)) w.jointsChanged = true;
   auto under = [&](const Object &j) {
     for (const Object *o = j.parent; o; o = o->parent) if (isA(o->cls, BasePartClass) ? torn.has(((const BasePart *)o)->body) : n == 1 && o == of[0]) return true;
     return false;
   };
-  auto named = [&](Link l) { const BasePart *p = parts ? (const BasePart *)w.find(l) : nullptr; return p && torn.has(p->body); };
+  auto named = [&](Link l) {
+    const BasePart *p = parts || outside ? (const BasePart *)w.find(l) : nullptr;
+    if (p && p->body < 0 && outside) for (int i = 0; i < n; i++) if (p == of[i] || p->isUnder(of[i])) return true;
+    return p && torn.has(p->body);
+  };
   for (int i = 0, left = w.joints.count; left > 0 && i < w.joints.count; left--) {
     JointInstance *j = w.joints[i];
     if (!named(j->part0) && !named(j->part1) && !under(*j)) { i++; continue; }
@@ -375,11 +392,14 @@ void Players::spawn(Player &p) {
   put(world.create(DecalClass), "face", parts[2]);
   put(world.create(HumanoidClass), nullptr, model);
   if (!all || model->setParent(world.workspace)) { later(); return; }
-  for (BasePart *b : parts) if (b->body < 0) { model->destroy(); later(); return; }   // there was no room for it in the scene
+  // From here on, handlers may have taken apart or removed anything
+  if (!model->isUnder(world.workspace)) { p.respawn = respawnTime; return; }   // old scripts send people away like that
+  bool room = true; eachPart(*model, [&](BasePart &b) { room &= b.body >= 0; });
+  if (!room) { model->destroy(); later(); return; }   // there was none for it in the scene
   p.respawn = -1;
   // Everybody starts with copies of what is in StarterPack
-  Object *pack = p.findClass(BackpackClass), *starter = world.service("StarterPack");
-  if (pack && starter) { pack->clearChildren(); for (int i = 0; i < starter->children.n(); i++) if (Object *c = starter->children[i]->clone()) { if (c->setParent(pack)) world.full(); else world.arrived(*c); c->release(); } else if (starter->children[i]->canBeCopied()) world.full(); }
+  Object *pack = p.findClass(BackpackClass), *starter = world.service("StarterPack"); Held bag(pack);
+  if (pack && starter) { pack->clearChildren(); for (int i = 0; i < starter->children.n() && !pack->destroyed; i++) if (Object *c = starter->children[i]->clone()) { if (c->setParent(pack)) world.full(); else world.arrived(*c); c->release(); } else if (starter->children[i]->canBeCopied()) world.full(); }
   p.held = Link(); endMouse(world, p);
   p.set(PLAYER_MEMBERS[PL_Character], Value::of(model));
   if (Object *c = world.find(world.workspace->camera)) ((Camera *)c)->subject = World::link(model->findClass(HumanoidClass));
@@ -387,11 +407,11 @@ void Players::spawn(Player &p) {
 }
 void Players::step(float dt) {
   Player *p = (Player *)world.find(local);
-  if (!p) return;
+  if (!p || !p->parent) return;   // a script has removed him, but still knows him
   Held alive(p); holdTool(*p);
   Object *c = world.find(p->character); Humanoid *h = c ? (Humanoid *)c->findClass(HumanoidClass) : nullptr;
   if (p->respawn < 0 && autoLoad && (!c || !c->parent || !h || h->dead)) p->respawn = c ? respawnTime : 0;
-  if (p->respawn >= 0 && (p->respawn -= dt) < 0) { p->respawn = -1; if (autoLoad) spawn(*p); }
+  if (p->respawn >= 0 && (p->respawn -= dt) < 0) { p->respawn = -1; if (!autoLoad) return; if (refused && world.listener) world.listener->clearOut(); spawn(*p); }   // for somebody new there should be room, whatever the scripts have left lying about
 }
 
 // ==== World settings ====

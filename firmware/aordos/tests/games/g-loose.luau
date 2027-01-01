@@ -87,6 +87,55 @@ block:BreakJoints()
 d.Position += Vector3.new(10, 0, 0)
 check("a model lets go of others", near(c.Position.X, 110) and near(d.Position.X, 120))
 
+-- joined and then placed, one after the other, all in the same moment: nobody is moved twice
+local e, f = part(0, 101, 60), part(0, 103, 60)
+weld(e, f, CFrame.new(0, 2, 0))
+e.CFrame, f.CFrame = CFrame.new(30, 101, 60), CFrame.new(30, 103, 60)
+check("placed once", near(e.Position.X, 30) and near(f.Position.X, 30))
+local car, wheels = Instance.new("Model", workspace), {}
+for i = 1, 4 do wheels[i] = part(i * 2, 101, 80) wheels[i].Parent = car if i > 1 then weld(wheels[1], wheels[i]) end end
+for round = 1, 2 do
+	car:PivotTo(CFrame.new(50 * round, 101, 80))
+	check("a car " .. round, near(wheels[1].Position.X, 50 * round - 3) and near(wheels[4].Position.X, 50 * round + 3))
+	wait(0.2)
+end
+local who = game.Players.LocalPlayer.Character
+who:MoveTo(Vector3.new(-50, 104, 0))
+check("teleport", near(who.Torso.Position.X, -50) and math.abs(who.Torso.Position.Y - 103) < 2 and near(who["Left Leg"].Position.X, -50.5))
+
+-- joints break even if the part is not in the Workspace at that moment
+local g, h = part(-20, 101, 60), part(-20, 103, 60)
+weld(g, h)
+wait(0.1)
+h.Parent = nil
+h:BreakJoints()
+h.Parent = workspace
+check("broken outside", not g:FindFirstChild("Weld"))
+
+-- an arm that a script pushes out over the edge pulls everything over
+local foot, long = part(-80, 101, 0, false, Vector3.new(6, 2, 6)), part(-80, 104, 0, false, Vector3.new(4, 4, 4))
+long.CanCollide = false
+w = weld(foot, long)
+wait(1)
+for i = 1, 10 do w.C0 = CFrame.new(i * 2, 3, 0) wait(0.05) end
+wait(0.5)
+check("tips over", foot.CFrame.UpVector.Y < 0.8)
+
+-- what lies on something wakes up when that goes, even if it lies at the far end, or on others
+local post, post2, plank = part(-100, 105, 50, true), part(-60, 105, 50, true), part(-80, 106.5, 50, false, Vector3.new(44, 1, 4))
+local plate, on = part(-100, 105, 80, true, Vector3.new(8, 1, 8)), part(-100, 106.5, 80)
+local tower = {}
+for i = 1, 5 do tower[i] = part(-60, 99 + i * 2, 80, false, Vector3.new(4, 2, 4)) end
+wait(1)
+check("lies there", near(plank.Position.Y, 106.5) and near(on.Position.Y, 106.5) and near(tower[5].Position.Y, 109))
+post2:Destroy()
+plate.Position += Vector3.new(0, 0, 50)
+tower[1]:Destroy()
+wait(2)
+check("plank", plank.Position.Y < 105)
+check("plate", near(on.Position.Y, 101))
+check("tower", tower[5].Position.Y < 107.5)
+
 -- a character without its root, and then many new parts: each must get a place of its own
 local me = game.Players.LocalPlayer.Character
 me.Head:Destroy()

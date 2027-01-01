@@ -23,6 +23,8 @@ public:
   template <class F> bool restyle(F f) { Look l = *look; f(l); return wear(l); }   // the same, and f changes what it should
   virtual Shape shape() const { return BOX; }
   void place(const CF &c, bool tell = true);  // moves it
+  void tellPlace();                           // scripts hear that it was moved
+  int leader();                               // the body that leads it and everything it is joined to; -1 if that cannot move, or it is not in the Workspace
   static void add(Class &c);
 protected:
   void changed(const Member &m) override;
