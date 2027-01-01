@@ -66,7 +66,7 @@ void Players::holdTool(Player &p) {
     w->release();
     if (h) {
       h->holding = true;
-      struct Walk { static void go(Object &o, uint16_t group) { for (int i = 0; i < o.children.count; i++) { Object *k = o.children[i]; if (isA(k->cls, BasePartClass) && ((BasePart *)k)->body >= 0) { Body &b = o.world.scene[((BasePart *)k)->body]; b.group = group; b.solid = false; } go(*k, group); } } };
+      struct Walk { static void go(Object &o, uint16_t group) { for (int i = 0; i < o.children.n(); i++) { Object *k = o.children[i]; if (isA(k->cls, BasePartClass) && ((BasePart *)k)->body >= 0) { Body &b = o.world.scene[((BasePart *)k)->body]; b.group = group; b.solid = false; } go(*k, group); } } };
       Walk::go(*t, h->walker.group);
     }
   }
@@ -77,7 +77,7 @@ void Players::equip(Player &p, Object *tool) {
   if (!c || !pack) return;
   Held alive(&p), character(c), bag(pack), before(now), wanted(tool);
   if (now && &now->cls == &HopperBinClass) { p.held = Link(); now->fire(HOPPER_MEMBERS[HB_Deselected]); endMouse(world, p); }
-  for (int i = c->children.count - 1; i >= 0; i--) if (i < c->children.count && &c->children[i]->cls == &ToolClass) c->children[i]->setParent(pack);
+  for (int i = c->children.n() - 1; i >= 0; i--) if (i < c->children.n() && &c->children[i]->cls == &ToolClass) c->children[i]->setParent(pack);
   if (tool && tool != now && !tool->destroyed) {
     if (&tool->cls == &HopperBinClass) { holdTool(p); p.held = World::link(tool); Object *m = newMouse(world, p); Held mouse(m); Value v = Value::of(m); tool->fire(HOPPER_MEMBERS[HB_Selected], &v, 1); return; }
     tool->setParent(c);
@@ -236,7 +236,7 @@ static bool sticks(int a, int b, V3 n, void *data) {
 }
 bool World::joinSurfaces(Object &under) {
   Joining j = { this, &under, true };
-  struct Walk { static void go(Object &o, Joining &j) { if (isA(o.cls, BasePartClass) && ((BasePart &)o).body >= 0) j.all &= j.w->physics.bond(((BasePart &)o).body, sticks, &j); for (int i = 0; i < o.children.count; i++) go(*o.children[i], j); } };
+  struct Walk { static void go(Object &o, Joining &j) { if (isA(o.cls, BasePartClass) && ((BasePart &)o).body >= 0) j.all &= j.w->physics.bond(((BasePart &)o).body, sticks, &j); for (int i = 0; i < o.children.n(); i++) go(*o.children[i], j); } };
   Walk::go(under, j); jointsChanged = true;
   return j.all;
 }

@@ -55,6 +55,7 @@ public:
 
   Physics(Scene &s);
   ~Physics();
+  bool open();                    // call it first. false: no memory
   bool added(int body);           // call after any of these changed the scene. false: no memory, and it has no place in the grid
   void moved(int body);
   void removed(int body);
@@ -78,7 +79,7 @@ public:
 
 private:
   static const int CELL = 16, CELLS = 32;                 // the world is folded onto 32 x 32 columns of 16 studs
-  List<int> grid[CELLS * CELLS], large;
+  List<int> *grid = nullptr, large;
   uint32_t stamp = 0; List<uint32_t> seen;
   struct Pair { int a, b; bool still; };
   List<Pair> touching;

@@ -57,8 +57,8 @@ bool open(const char *name, const char *source, size_t size, char *error, int er
   memset(fingers, 0, sizeof fingers); memset(held, 0, sizeof held); shown = {}; count = {};
   auto fail = [&](const char *why) { snprintf(error, errorSize, "%s", why); close(); return false; };
   render::begin(); drawing = true;
-  world = make<World>();
-  if (!world || !world->open()) return fail("There is not enough memory for this game.");
+  world = World::begin();
+  if (!world->open()) return fail("There is not enough memory for this game.");
   scripts = make<Scripts>(*world);
   if (!scripts || !scripts->open()) return fail("There is not enough memory for this game.");
   scripts->output = output;
@@ -94,7 +94,7 @@ bool open(const char *name, const char *source, size_t size, char *error, int er
 void close() {
   const bool ran = world || scripts;   // without a game, the memory may belong to a stage
   if (scripts) { scripts->close(); drop(scripts); scripts = nullptr; }
-  if (world) { world->cleanUp(); drop(world); world = nullptr; }
+  if (world) { world->cleanUp(); world->~World(); world = nullptr; }
   forgetNames();
   if (drawing) { render::end(); drawing = false; }
   if (ran && memoryUsed()) shell::log("the engine left %u bytes behind", (unsigned)memoryUsed());
@@ -170,7 +170,7 @@ static Object *toolAt(int i) {
   for (;; i--) {
     Object *best = nullptr;
     Object *const places[2] = { pack, c };
-    for (Object *o : places) if (o) for (int k = 0; k < o->children.count; k++) { Object *t = o->children[k]; if ((&t->cls == &ToolClass || &t->cls == &HopperBinClass) && born(t) > last && (!best || born(t) < born(best))) best = t; }
+    for (Object *o : places) if (o) for (int k = 0; k < o->children.n(); k++) { Object *t = o->children[k]; if ((&t->cls == &ToolClass || &t->cls == &HopperBinClass) && born(t) > last && (!best || born(t) < born(best))) best = t; }
     if (!best || i == 0) return best;
     last = born(best);
   }
@@ -307,7 +307,7 @@ void update(float dt) {
   w.cleanUp();
   uint32_t t3 = hw::micros();
   smooth(count.scriptMs, t1 - t0 + t3 - t2); smooth(count.physicsMs, t2 - t1);
-  if (s.outOfMemory) snprintf(stopped, sizeof stopped, "The game needs more than its %u MB of memory for scripts.", (unsigned)(Scripts::memoryLimit >> 20));
+  if (s.outOfMemory) snprintf(stopped, sizeof stopped, "The game needs more than its %.2g MB of memory for scripts.", s.room() / 1048576.0);
 }
 
 void render() {
@@ -315,7 +315,7 @@ void render() {
   if (Camera *c = (Camera *)world->find(world->workspace->camera)) { world->scene.view.cf = c->cf; world->scene.view.fov = clampf(c->fov, 1, 120); }
   // Seen from inside the character's head, its own body would only be in the way
   Humanoid *h = human(); bool close = seen < 1.5f; Camera *cam = (Camera *)world->find(world->workspace->camera);
-  if (h && h->parent) for (int i = 0; i < h->parent->children.count; i++) { Object *o = h->parent->children[i]; if (isA(o->cls, BasePartClass) && ((BasePart *)o)->body >= 0) world->scene[((BasePart *)o)->body].visible = ((BasePart *)o)->transparency < 0.98f && !(close && cam && cam->type == 5); }
+  if (h && h->parent) for (int i = 0; i < h->parent->children.n(); i++) { Object *o = h->parent->children[i]; if (isA(o->cls, BasePartClass) && ((BasePart *)o)->body >= 0) world->scene[((BasePart *)o)->body].visible = ((BasePart *)o)->transparency < 0.98f && !(close && cam && cam->type == 5); }
   uint32_t t0 = hw::micros();
   render::draw(world->scene);
   smooth(count.renderMs, hw::micros() - t0);
@@ -333,13 +333,13 @@ float health(float &most) { Humanoid *h = human(); if (!h) return -1; most = h->
 int stats(int i, char *name, int nameSize, char *value, int valueSize) {
   Object *p = world ? world->find(world->players->local) : nullptr, *l = p ? p->findChild("leaderstats") : nullptr;
   if (!l) return 0;
-  if (i < l->children.count) {
+  if (i < l->children.n()) {
     Object *o = l->children[i]; snprintf(name, nameSize, "%s", o->name()); value[0] = 0;
     if (&o->cls == classNamed("IntValue")) snprintf(value, valueSize, "%d", ((IntValue *)o)->value);
     else if (&o->cls == classNamed("NumberValue")) snprintf(value, valueSize, "%g", ((NumberValue *)o)->value);
     else if (&o->cls == classNamed("StringValue")) snprintf(value, valueSize, "%s", ((StringValue *)o)->value.get());
   }
-  return l->children.count;
+  return l->children.n();
 }
 Numbers numbers() {
   Numbers n = count;

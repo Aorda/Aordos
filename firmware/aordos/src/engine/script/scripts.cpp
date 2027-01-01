@@ -3,18 +3,29 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <algorithm>
 #include "../../core/compiler.h"
 #include "../../hw/hw.h"
 
 namespace engine {
 
-size_t Scripts::memoryLimit = 2 * 1024 * 1024;
+// Of the 6,692 KB of slow memory behind the two screen pictures, 512 are the stack, and the app around the game needs some
+// of the rest. So the two share: what the engine has taken, Luau cannot have, and the other way round
+size_t Scripts::memoryLimit = 2 * 1024 * 1024, Scripts::memoryTogether = 5325 * 1024;
+static Scripts *current = nullptr;
+size_t Scripts::room() const { const size_t used = memoryUsed(); return used >= memoryTogether ? 1 : std::min(memoryLimit, memoryTogether - used); }
+static bool agrees(size_t engine) {
+  Vm &v = current->vm;
+  if (engine + v.memoryUsed() + 512 * 1024 > Scripts::memoryTogether) return false;   // without room for its next steps, Luau would have to stop the whole game
+  if (v.memoryLimit()) v.limitMemory(std::min(Scripts::memoryLimit, Scripts::memoryTogether - engine));   // a script runs at this moment: it gets less from now on
+  return true;
+}
 Scripts &Scripts::of(lua_State *L) { return *(Scripts *)Vm::of(L).owner; }
 void Scripts::say(const char *text, bool isError) { if (output) output(text, isError); }
 
 bool Scripts::open() {
   if (!prepareNames() || !vm.open(this)) return false;
-  world.listener = this;
+  world.listener = this; current = this; luauAgrees = agrees;
   lua_State *L = vm.L;
   bindObjects(L); bindLibrary(L);
   lua_callbacks(L)->userthread = [](lua_State *from, lua_State *t) { if (from) lua_setthreaddata(t, lua_getthreaddata(from)); };   // what a script starts belongs to it
@@ -37,7 +48,7 @@ void Scripts::close() {
   jobs.clear();
   for (int i = 0; i < tweens.count; i++) tweens[i]->releaseLater();
   tweens.clear(); leaving.clear(); known.clear();
-  vm.close();   // also lets go of all objects that scripts held
+  luauAgrees = nullptr; vm.close();   // also lets go of all objects that scripts held
 }
 
 // ---- Threads. Every script and every event handler runs in its own ----
@@ -50,15 +61,15 @@ void Scripts::run(lua_State *t, int ref, int args, Ear *ear) {
   lua_State *L = vm.L;
   if (depth >= 24) { say("Too many events that cause each other", true); lua_unref(L, ref); return; }
   if (depth++ == 0) vm.startClock(TIME_LIMIT);
-  size_t old = vm.memoryLimit(); vm.limitMemory(memoryLimit);
+  const bool limited = vm.memoryLimit(); vm.limitMemory(room());
   int status = lua_resume(t, nullptr, args);
-  vm.limitMemory(old);
+  vm.limitMemory(limited ? room() : 0);
   bool late = vm.ranOutOfTime();
   if (--depth == 0) vm.stopClock();
   if (status == LUA_ERRMEM) outOfMemory = true;
   if (status != LUA_OK && status != LUA_YIELD) {
     char text[600];
-    if (status == LUA_ERRMEM) snprintf(text, sizeof text, "The game needs more than its %u MB of memory", (unsigned)(memoryLimit >> 20));
+    if (status == LUA_ERRMEM) snprintf(text, sizeof text, "The game needs more than its %.2g MB of memory", room() / 1048576.0);
     else Vm::describe(t, lua_tostring(t, -1), text, sizeof text);
     say(text, true);
     if (late && ear && ear->on) { ear->on = false; say("This event handler will not be called again", true); }
@@ -139,7 +150,7 @@ void Scripts::deliverTo(Ear *e, int count, const Value *args, lua_State *from, i
 }
 template <class F> void Scripts::deliver(Object &o, F wanted, int count, const Value *args, lua_State *from, int first) {
   if (!vm.L) return;
-  NoLimit free(vm);
+  NoLimit free(*this);
   List<Ear *> ears;   // a copy, because handlers may connect and disconnect
   Ear **at = (Ear **)&o.listeners;
   while (Ear *e = *at) {
@@ -207,7 +218,7 @@ void Scripts::startUnder(Object &o, bool local) {
   List<BaseScript *> all;   // first collect them: scripts may change the tree
   struct Walk { static void go(Object &o, bool local, List<BaseScript *> &all) {
     if ((local && &o.cls == &LocalScriptClass) || (!local && &o.cls == &ScriptClass)) { if (all.add((BaseScript *)&o)) o.hold(); else o.world.full(); }
-    for (int i = 0; i < o.children.count; i++) go(*o.children[i], local, all); } };
+    for (int i = 0; i < o.children.n(); i++) go(*o.children[i], local, all); } };
   Walk::go(o, local, all);
   for (int i = 0; i < all.count; i++) { if (!all[i]->destroyed) start(*all[i]); all[i]->release(); }
 }

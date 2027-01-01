@@ -47,9 +47,9 @@ static void newList(lua_State *L, int n) {
   if (owed >= 1024) { lua_gc(L, LUA_GCSTEP, owed / 1024); owed %= 1024; }
   lua_createtable(L, n, 0);
 }
-METHOD(getChildren) { Object *o = toObject(L, 1); newList(L, o->children.count); for (int i = 0; i < o->children.count; i++) { pushObject(L, o->children[i]); lua_rawseti(L, -2, i + 1); } return 1; }
-static void descendants(lua_State *L, Object *o, int &n) { luaL_checkstack(L, 4, "too deep"); for (int i = 0; i < o->children.count; i++) { pushObject(L, o->children[i]); lua_rawseti(L, -2, ++n); descendants(L, o->children[i], n); } }
-static int countBelow(const Object &o) { int n = o.children.count; for (int i = 0; i < o.children.count; i++) n += countBelow(*o.children[i]); return n; }
+METHOD(getChildren) { Object *o = toObject(L, 1); newList(L, o->children.n()); for (int i = 0; i < o->children.n(); i++) { pushObject(L, o->children[i]); lua_rawseti(L, -2, i + 1); } return 1; }
+static void descendants(lua_State *L, Object *o, int &n) { luaL_checkstack(L, 4, "too deep"); for (int i = 0; i < o->children.n(); i++) { pushObject(L, o->children[i]); lua_rawseti(L, -2, ++n); descendants(L, o->children[i], n); } }
+static int countBelow(const Object &o) { int n = o.children.n(); for (int i = 0; i < o.children.n(); i++) n += countBelow(*o.children[i]); return n; }
 METHOD(getDescendants) { Object *o = toObject(L, 1); int n = 0; newList(L, countBelow(*o)); descendants(L, o, n); return 1; }
 METHOD(isAMethod) { lua_pushboolean(L, isA(toObject(L, 1)->cls, classArg(L, 2))); return 1; }
 METHOD(isDescendantOf) { Object *a = lua_isnoneornil(L, 2) ? nullptr : toObject(L, 2), *o = toObject(L, 1); lua_pushboolean(L, a ? o->isUnder(a) : true); return 1; }
@@ -81,10 +81,10 @@ METHOD(setAttribute) {
 }
 METHOD(getAttribute) {
   Object *o = toObject(L, 1); const char *n = luaL_checkstring(L, 2);
-  for (int i = 0; i < o->attributes.count; i++) if (!strcmp(o->attributes[i]->name.get(), n)) { pushValue(L, o->getAttribute(*o->attributes[i])); return 1; }
+  for (int i = 0; i < o->attributes.n(); i++) if (!strcmp(o->attributes[i]->name.get(), n)) { pushValue(L, o->getAttribute(*o->attributes[i])); return 1; }
   lua_pushnil(L); return 1;
 }
-METHOD(getAttributes) { Object *o = toObject(L, 1); lua_newtable(L); for (int i = 0; i < o->attributes.count; i++) { pushValue(L, o->getAttribute(*o->attributes[i])); lua_setfield(L, -2, o->attributes[i]->name.get()); } return 1; }
+METHOD(getAttributes) { Object *o = toObject(L, 1); lua_newtable(L); for (int i = 0; i < o->attributes.n(); i++) { pushValue(L, o->getAttribute(*o->attributes[i])); lua_setfield(L, -2, o->attributes[i]->name.get()); } return 1; }
 
 // ==== DataModel, parts and models ====
 METHOD(getService) {
@@ -182,7 +182,7 @@ METHOD(humanMoveTo) { Humanoid *h = (Humanoid *)toObject(L, 1); h->goal = toVect
 METHOD(getState) { pushItem(L, findItem(ENUMS[E_HumanoidStateType], ((Humanoid *)toObject(L, 1))->state)); return 1; }
 METHOD(changeState) { Humanoid *h = (Humanoid *)toObject(L, 1); int s = toItem(L, 2, E_HumanoidStateType)->value; if (s == 3) h->jump = true; else if (s == 15) h->setHealth(0); else luaL_error(L, "Aordos can only change the state to Jumping or Dead"); return 0; }
 METHOD(getPlayers) { return getChildren(L); }
-METHOD(playerFrom) { World &w = worldOf(L); Object *c = lua_isnoneornil(L, 2) ? nullptr : toObject(L, 2); for (int i = 0; c && i < w.players->children.count; i++) { Object *p = w.players->children[i]; if (&p->cls == &PlayerClass && w.find(((Player *)p)->character) == c) { pushObject(L, p); return 1; } } lua_pushnil(L); return 1; }
+METHOD(playerFrom) { World &w = worldOf(L); Object *c = lua_isnoneornil(L, 2) ? nullptr : toObject(L, 2); for (int i = 0; c && i < w.players->children.n(); i++) { Object *p = w.players->children[i]; if (&p->cls == &PlayerClass && w.find(((Player *)p)->character) == c) { pushObject(L, p); return 1; } } lua_pushnil(L); return 1; }
 METHOD(loadCharacter) { worldOf(L).players->spawn(*(Player *)toObject(L, 1)); return 0; }
 METHOD(worldToScreen) { Camera *c = (Camera *)toObject(L, 1); View v; v.cf = c->cf; v.fov = c->fov; float x = 0, y = 0, d = 0; bool in = render::project(v, toVector3(L, 2), x, y, d) && x >= 0 && y >= 0 && x < hw::W && y < hw::H; lua_pushvector(L, x, y, d); lua_pushboolean(L, in); return 2; }
 

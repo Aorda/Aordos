@@ -61,7 +61,7 @@ void BasePart::show() {
   auto c = [](float v) { return (uint8_t)(clampf(v, 0, 1) * 255 + 0.5f); };
   b.color = { c(color.x), c(color.y), c(color.z) }; b.transparency = c(transparency);
   b.visible = transparency < 0.98f; b.solid = canCollide; b.touchable = canTouch; b.queryable = canQuery || canCollide; b.anchored = anchored; b.material = material >> 4; b.bounce = (uint8_t)(255 * (elasticity < 0.5f ? fmaxf(elasticity, 0) * 0.6f : 0.3f + (fminf(elasticity, 1) - 0.5f) * 1.2f)); b.slide = (uint8_t)(255 * clampf(friction * 1.5f, 0, 1)); b.glows = material == 288;   // Neon
-  const Object *decal = children.count ? findChild("face") : nullptr; b.face = decal && &decal->cls == &DecalClass;
+  const Object *decal = children.n() ? findChild("face") : nullptr; b.face = decal && &decal->cls == &DecalClass;
 }
 const CF &BasePart::where() const { return body >= 0 ? world.scene[body].cf : cf; }
 void BasePart::place(const CF &c, bool tell) {
@@ -107,7 +107,7 @@ void BasePart::left() {
 // ==== Models ====
 static const Member MODEL_MEMBERS[] = { REFERENCE(Model, primary, "PrimaryPart", NEEDS_PART), WORKED_OUT("WorldPivot", CFRAME, [](const Object &o) { return Value::of(((const Model &)o).pivot()); }, [](Object &o, const Value &v) { ((Model &)o).worldPivot = v.cf; }) };
 CLASS(ModelClass, "Model", PVInstanceClass, NEW, MODEL_MEMBERS, Model);
-template <class F> static void eachPart(const Object &o, F f) { for (int i = 0; i < o.children.count; i++) { Object *c = o.children[i]; if (isA(c->cls, BasePartClass)) f(*(BasePart *)c); eachPart(*c, f); } }
+template <class F> static void eachPart(const Object &o, F f) { for (int i = 0; i < o.children.n(); i++) { Object *c = o.children[i]; if (isA(c->cls, BasePartClass)) f(*(BasePart *)c); eachPart(*c, f); } }
 void Model::childAdded(Object *c) { if (&c->cls == &HumanoidClass) human = (Humanoid *)c; }
 void Model::childRemoved(Object *c) { if ((Object *)human == c) human = (Humanoid *)findClass(HumanoidClass); }
 bool Model::bounds(CF &cf, V3 &size) const {
@@ -186,7 +186,7 @@ bool Humanoid::attach() {
   static uint16_t next = 1;
   if (!walker.group) { walker.group = next++; if (!next) next = 1; }
   walker.body = r->body; walker.before = r->where(); world.jointsChanged = true;
-  for (int i = 0; i < parent->children.count; i++) if (isA(parent->children[i]->cls, BasePartClass)) { int b = ((BasePart *)parent->children[i])->body; if (b >= 0) world.scene[b].group = walker.group; }
+  for (int i = 0; i < parent->children.n(); i++) if (isA(parent->children[i]->cls, BasePartClass)) { int b = ((BasePart *)parent->children[i])->body; if (b >= 0) world.scene[b].group = walker.group; }
   static const char *const JOINTS[4] = { "Right Shoulder", "Left Shoulder", "Right Hip", "Left Hip" };
   auto joint = [&](const char *name, const Class &c) { Object *o = parent->findChild(name, true); return World::link(o && isA(o->cls, c) ? o : nullptr); };   // other things may have the same names
   for (int i = 0; i < 4; i++) limbs[i] = joint(JOINTS[i], MotorClass);
@@ -225,7 +225,7 @@ void Humanoid::fallApart() {
   detach();
   breakJoints(*model);
   int n = 0;
-  for (int i = 0; i < model->children.count; i++) {
+  for (int i = 0; i < model->children.n(); i++) {
     if (!isA(model->children[i]->cls, BasePartClass)) continue;
     BasePart &p = *(BasePart *)model->children[i];
     if (p.body < 0) continue;
@@ -306,7 +306,7 @@ Player *Players::join(const char *n) {
 }
 void Players::announce(Player &p) {
   Object *teams = world.service("Teams");   // the first team that takes new players
-  for (int i = 0; teams && i < teams->children.count; i++) if (&teams->children[i]->cls == &TeamClass && ((Team *)teams->children[i])->assigns) { p.side = ((Team *)teams->children[i])->color; p.neutral = false; break; }
+  for (int i = 0; teams && i < teams->children.n(); i++) if (&teams->children[i]->cls == &TeamClass && ((Team *)teams->children[i])->assigns) { p.side = ((Team *)teams->children[i])->color; p.neutral = false; break; }
   Value v = Value::of((Object *)&p); fire(PLAYERS_MEMBERS[PS_PlayerAdded], &v, 1); }
 void Players::spawn(Player &p) {
   Held alive(&p);
@@ -351,7 +351,7 @@ void Players::spawn(Player &p) {
   p.respawn = -1;
   // Everybody starts with copies of what is in StarterPack
   Object *pack = p.findClass(BackpackClass), *starter = world.service("StarterPack");
-  if (pack && starter) { pack->clearChildren(); for (int i = 0; i < starter->children.count; i++) if (Object *c = starter->children[i]->clone()) { if (c->setParent(pack)) world.full(); else world.arrived(*c); c->release(); } else if (starter->children[i]->canBeCopied()) world.full(); }
+  if (pack && starter) { pack->clearChildren(); for (int i = 0; i < starter->children.n(); i++) if (Object *c = starter->children[i]->clone()) { if (c->setParent(pack)) world.full(); else world.arrived(*c); c->release(); } else if (starter->children[i]->canBeCopied()) world.full(); }
   p.held = Link(); endMouse(world, p);
   p.set(PLAYER_MEMBERS[PL_Character], Value::of(model));
   if (Object *c = world.find(world.workspace->camera)) ((Camera *)c)->subject = World::link(model->findClass(HumanoidClass));

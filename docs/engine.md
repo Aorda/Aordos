@@ -62,6 +62,14 @@ The compiler is told which names can change in a game (`workspace`, `script`, ..
 - **Resting**: a piece that is quiet for half a second sleeps, until something bumps it or moves next to it.
 - `tests/physics` runs the same code on the PC. Use it for every change to the physics; most mistakes show there within seconds.
 
+## What is kept only once
+Levels repeat themselves, so what many objects have in common is kept once and counted (`objects/shared.cpp`).
+
+- **Texts** (`Text`): names, script sources, values. In Martian Invasion, 579 KB of scripts shrink to 85.
+- The tables that find them again belong to the one `World`, and are the last thing it gives back.
+- There is only ever one game, so `World` lies in a fixed place (`World::begin`), and objects need no pointer to it.
+- `Few` in `memory.h` is a list of pointers that costs 4 bytes while it holds none or one. Most objects have no child or just one.
+
 ## When the memory is full
 The GIGA has room for a few thousand parts, so every request for memory can get nothing. `tests/pc/memory-test.ps1` tries that for every single one.
 
@@ -71,6 +79,7 @@ The GIGA has room for a few thousand parts, so every request for memory can get 
 - `Physics::arrange` needs some memory for a moment. Without it, everything loose stands still where it is, and Aordos tries again 0.2 seconds later. Half a result would tear pieces apart.
 - A character that cannot be built completely is not built at all. The next try comes a second later.
 - **Luau's own 2 MB:** a list of objects (`GetChildren`, `GetDescendants`) costs about 100 bytes for each object, and old scripts ask for all parts again and again. Before such a list, Luau has to clean up as much as the list takes (`newList` in `library.cpp`). With that, Martian Invasion needs 0.85 MB at most instead of 1.6, and the vacation simulator 1.0 instead of 2.5.
+- **The engine and Luau share 5.2 MB:** what one has taken, the other cannot have (`agrees` in `scripts.cpp`). The engine always leaves Luau 512 KB for its next steps, because an object that cannot be made is an error that a script can handle, but without memory for Luau the whole game has to stop.
 - Luau may stop a function in the middle for lack of memory. So a new object goes to `World::passOn` before Luau gets it, and `lua_ref` comes before `take`.
 
 ## Numbers and handlers
@@ -115,8 +124,9 @@ The home screen and the icons use the same scenes and the same renderer, but ano
 | Picture; or the noted faces of a sharp picture | second fast bank, 0x30000000 | 188 KB; up to 250 KB |
 | Depth; or two strips of a sharp picture | main fast memory, reserved for good (`hw::pictureMemory`) | 192 KB |
 | Depth, corners and lists of a sharp picture, and the stack while drawing it | tight memory (DTCM), beside the processor | 126 KB |
-| Bodies, objects, collision grid | slow memory | up to 3 MB |
+| Bodies, objects, collision grid | slow memory | up to 4 MB, with the 8 bytes that every piece needs |
 | The game's Luau | slow memory | up to 2 MB |
+| Both together | slow memory | up to 5.2 MB. The app around the game and compiling a script need the rest |
 
 Closing a game gives everything back. That is tested the same way as for apps.
 

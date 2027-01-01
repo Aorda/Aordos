@@ -116,7 +116,7 @@ int main(int n, char **a) {
   if (n < 3) { puts("see build.ps1"); return 2; }
   if (!VirtualAlloc((void *)0x20000000, 0x20000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) || !VirtualAlloc((void *)0x30000000, 0x48000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE)) { puts("the places of the GIGA's fast memory are taken"); return 2; }
   if (getenv("GUARD")) { arena = (char *)VirtualAlloc(0, PAGES * PAGE, MEM_RESERVE, PAGE_NOACCESS); if (!arena) { puts("no room for GUARD"); return 2; } pageSize.resize(PAGES); pageBusy.resize(PAGES); }
-  engine::memoryLimit = kb("LIMIT", engine::memoryLimit >> 10) * 1024; engine::Scripts::memoryLimit = kb("LUAU", engine::Scripts::memoryLimit >> 10) * 1024;
+  engine::memoryLimit = kb("LIMIT", engine::memoryLimit >> 10) * 1024; engine::Scripts::memoryLimit = kb("LUAU", engine::Scripts::memoryLimit >> 10) * 1024; if (getenv("LIMIT") || getenv("LUAU")) engine::Scripts::memoryTogether = engine::memoryLimit + engine::Scripts::memoryLimit;
   const std::string mode = n > 3 && !strcmp(a[3], "memory") ? a[3] : a[2]; place = load(a[1]); if (strcmp(a[2], "-") && mode != "fuzz") extra = load(a[2]); extra.push_back(0); place.push_back(0);
   Vm::begin();
   if (mode == "fuzz") {   // damaged files: must never crash, never lose memory

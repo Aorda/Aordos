@@ -3,14 +3,17 @@
 #include "../hw/hw.h"
 
 namespace engine {
-size_t memoryLimit = 3 * 1024 * 1024;   // from the memory budget in docs/roblox-plan.md
+size_t memoryLimit = 4096 * 1024;
+bool (*luauAgrees)(size_t) = nullptr;
 static size_t used = 0;
+static size_t whole(size_t size) { return ((size + 7) & ~(size_t)7) + 8; }   // what the heap needs for it, see hw/heap.cpp
 void *take(size_t size) {
-  if (used + size > memoryLimit) return nullptr;
+  const size_t then = used + whole(size);
+  if (then > memoryLimit || (luauAgrees && !luauAgrees(then))) return nullptr;
   void *p = hw::slowAlloc(size);
-  if (p) { used += size; memset(p, 0, size); }
+  if (p) { used = then; memset(p, 0, size); }
   return p;
 }
-void giveBack(void *p, size_t size) { if (p) { used -= size; hw::slowFree(p); } }
+void giveBack(void *p, size_t size) { if (p) { used -= whole(size); hw::slowFree(p); } }
 size_t memoryUsed() { return used; }
 }

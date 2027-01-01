@@ -9,7 +9,7 @@ namespace engine {
 
 class Scripts : public Listener {
 public:
-  static size_t memoryLimit;                               // for Luau. The tests on the PC change it
+  static size_t memoryLimit, memoryTogether;               // for Luau; and for Luau and the engine together. The tests on the PC change them
   static const uint32_t TIME_LIMIT = 2000;                 // milliseconds for one piece of script without waiting
   World &world;
   Vm vm;
@@ -30,6 +30,7 @@ public:
   void renderStep(float dt);                               // BindToRenderStep
   void keys(int key, bool down) { if (key >= 0 && key < 512) pressed[key] = down; }
   bool outOfMemory = false;                                // the game cannot go on
+  size_t room() const;                                     // how much Luau may have now
   bool isDown(int key) const { return key >= 0 && key < 512 && pressed[key]; }
 
   void event(Object &o, const Member &event, const Value *args, int count) override;
@@ -73,7 +74,7 @@ private:
   bool immediate() const { return world.workspace->signals == 1 || world.workspace->signals == 0; }
   // The memory limit counts only while scripts run. The engine's own work must never fail halfway, because a
   // Luau error would jump over C++ code that has to finish.
-  struct NoLimit { Vm &vm; size_t old; NoLimit(Vm &v) : vm(v), old(v.memoryLimit()) { v.limitMemory(0); } ~NoLimit() { vm.limitMemory(old); } };
+  struct NoLimit { Scripts &s; const bool had; NoLimit(Scripts &x) : s(x), had(x.vm.memoryLimit()) { s.vm.limitMemory(0); } ~NoLimit() { if (had) s.vm.limitMemory(s.room()); } };
   template <class F> void deliver(Object &o, F wanted, int count, const Value *args, lua_State *from, int first);
   void deliverTo(Ear *e, int count, const Value *args, lua_State *from, int first);
 };

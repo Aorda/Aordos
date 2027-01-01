@@ -1,8 +1,12 @@
 #include "world.h"
 #include <stdarg.h>
 #include <stdio.h>
+#include "shared.h"
 
 namespace engine {
+
+alignas(World) static uint8_t room[sizeof(World)];
+World &Object::world = *(World *)room;
 
 // Every object has a number: its place in the list, and how often that place was used. An old number finds nothing.
 uint32_t World::enter(Object *o) {
@@ -33,6 +37,7 @@ Object *World::create(const Class &c) {
 }
 bool World::open() {
   prepareClasses();
+  if (!openTables() || !physics.open()) return false;
   game = (DataModel *)create(DataModelClass);
   if (!game) return false;
   game->hold(); game->setName("game", 4);
@@ -50,7 +55,7 @@ bool World::open() {
   return true;
 }
 bool World::inGame(const Object &o) const { const Object *p = &o; while (p->parent) p = p->parent; return p == (const Object *)game; }
-void World::leave(Object &o) { if (isA(o.cls, BaseScriptClass) && ((BaseScript &)o).started && listener) listener->left(o, false); for (int i = 0; i < o.children.count; i++) leave(*o.children[i]); }
+void World::leave(Object &o) { if (isA(o.cls, BaseScriptClass) && ((BaseScript &)o).started && listener) listener->left(o, false); for (int i = 0; i < o.children.n(); i++) leave(*o.children[i]); }
 Object *World::service(const char *name) {
   const Class *c = classNamed(name);
   if (!c || !(c->flags & Class::SERVICE)) return nullptr;
@@ -69,6 +74,7 @@ bool World::prepareServices() {
 World::~World() {
   closing = true;   // no object is asked to clean up after others any more
   for (int i = 0; i < slots.count; i++) if (slots[i].object) { Object *o = slots[i].object; slots[i].object = nullptr; delete o; }
+  closeTables();
 }
 void World::findJoints() {
   if (!jointsChanged || time < waitUntil) return;

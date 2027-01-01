@@ -36,13 +36,14 @@ struct Attribute { Text name, text; Value value; Link link; };
 class Object {
 public:
   const Class &cls;
-  World &world;
+  static World &world;                                          // there is only ever one game
   const uint32_t id;
   Object *parent = nullptr;
-  List<Object *> children;
-  bool archivable = true, destroyed = false, watched = false, late = false;   // watched: a script listens to one of its events. late: see releaseLater
+  Few<Object *> children;
+  bool archivable = true;                                       // not a single bit like the others: the class table points to it
+  bool destroyed : 1, watched : 1, late : 1, inWorkspace : 1;   // watched: a script listens to one of its events. late: see releaseLater
   void *listeners = nullptr;                                    // belongs to the script layer
-  List<Attribute *> attributes;
+  Few<Attribute *> attributes;
 
   Object(World &w, const Class &c);
   virtual ~Object();
@@ -86,7 +87,6 @@ protected:
 private:
   int owners = 0;
   Text ownName;
-  bool inWorkspace = false;
   void tell(bool nowIn);
   const char *move(Object *p);
   void finish();

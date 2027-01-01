@@ -34,6 +34,7 @@ public:
 
   World() : physics(scene) { physics.listener = this; }
   ~World();
+  static World *begin() { return ::new ((void *)&Object::world) World(); }   // there is only one at a time, always in the same place. End it with ~World
   bool open();                                            // false when there is no memory
   Object *create(const Class &c);                         // nullptr when there is no memory
   Object *service(const char *name);                      // makes it the first time. Cannot fail for those of prepareServices

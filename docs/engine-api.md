@@ -85,7 +85,7 @@ Aordos says so when a script uses something it does not have: unknown classes, s
 | | |
 |---|---|
 | Luau memory | 2 MB per game |
-| Objects and parts | 3 MB together: about 7,600 plain parts |
+| Objects and parts | 4 MB together, and 5.2 MB together with Luau |
 | One script without waiting | 2 seconds, then it is stopped |
 | Events that cause each other | 10 deep |
 

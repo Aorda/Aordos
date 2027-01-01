@@ -6,7 +6,12 @@
 namespace engine {
 
 Physics::Physics(Scene &s) : scene(s) { prepareShapes(); }
-Physics::~Physics() { for (int i = 0; i < movers.count; i++) drop(movers[i]); }
+Physics::~Physics() {
+  for (int i = 0; i < movers.count; i++) drop(movers[i]);
+  if (grid) for (int i = 0; i < CELLS * CELLS; i++) grid[i].clear();
+  giveBack(grid, CELLS * CELLS * sizeof *grid);
+}
+bool Physics::open() { return grid = (List<int> *)take(CELLS * CELLS * sizeof *grid); }   // all zeros is an empty list
 
 // ---- Finding what is near: a grid of columns ----
 static V3 reach(const Body &b) {   // half the size of the upright box around it

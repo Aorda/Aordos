@@ -150,7 +150,7 @@ static int objectIndex(lua_State *L) {
   }
   if (!child && o == Scripts::of(L).world.game) child = Scripts::of(L).world.service(key);   // game.Lighting and the like, also before anybody used them
   if (child) { pushObject(L, child); return 1; }
-  if (o->cls.flags & Class::LOOSE) { for (int i = 0; i < o->attributes.count; i++) if (!strcmp(o->attributes[i]->name.get(), key)) { pushValue(L, o->getAttribute(*o->attributes[i])); return 1; } lua_pushnil(L); return 1; }
+  if (o->cls.flags & Class::LOOSE) { for (int i = 0; i < o->attributes.n(); i++) if (!strcmp(o->attributes[i]->name.get(), key)) { pushValue(L, o->getAttribute(*o->attributes[i])); return 1; } lua_pushnil(L); return 1; }
   char path[120]; o->path(path, sizeof path);
   luaL_error(L, "%s is not a valid member of %s \"%s\"", key, o->cls.name, path);
 }

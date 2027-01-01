@@ -43,21 +43,19 @@ struct Value {
   static Value of(const char *x) { Value v; v.type = Type::TEXT; v.text = x; v.length = strlen(x); return v; }
 };
 
-// A piece of text that belongs to an object
+// A piece of text that belongs to an object. Equal ones are kept only once: a level has hundreds of parts with the same name,
+// and every robot has the same scripts
+struct SharedText { SharedText *next; uint32_t hash; int users, length; char chars[4]; };
 class Text {
 public:
+  Text() {}
+  Text(const Text &) = delete;
   ~Text() { set(nullptr, 0); }
-  bool set(const char *s, int n) {
-    char *copy = nullptr;
-    if (n) { copy = (char *)take(n + 1); if (!copy) return false; memcpy(copy, s, n); }
-    giveBack(chars, length + 1);
-    chars = copy; length = n;
-    return true;
-  }
-  const char *get() const { return chars ? chars : ""; }
-  int size() const { return length; }
+  bool set(const char *s, int n);   // false: no memory, and the old text stays
+  const char *get() const { return shared ? shared->chars : ""; }
+  int size() const { return shared ? shared->length : 0; }
 private:
-  char *chars = nullptr; int length = 0;
+  SharedText *shared = nullptr;
 };
 
 }
