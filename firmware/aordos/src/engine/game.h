@@ -31,6 +31,8 @@ int messages();                   // how many were ever written
 const char *message(int number, bool &isError);   // only the last few are kept
 struct Numbers { int parts, objects, drawn; float scriptMs, physicsMs, renderMs, copyMs; size_t luauMemory, engineMemory; };
 Numbers numbers();
+struct Costs { float arrange, prepare, draw; };   // milliseconds: to work out what moves together, to choose and sort what is drawn, to draw it
+Costs costs();                    // measures it now, for "aordos.ps1 do costs"
 
 }
 }

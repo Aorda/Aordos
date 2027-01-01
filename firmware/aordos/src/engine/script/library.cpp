@@ -299,7 +299,7 @@ METHOD(nothing) { return 0; }
 // ==== Random ====
 struct Dice { uint64_t state; };
 static uint32_t roll(Dice &d) { uint64_t o = d.state; d.state = o * 6364136223846793005ULL + 105; uint32_t x = (uint32_t)(((o >> 18) ^ o) >> 27), r = (uint32_t)(o >> 59); return x >> r | x << (-r & 31); }
-METHOD(randomNew) { Dice &d = *(Dice *)lua_newuserdatataggedwithmetatable(L, sizeof(Dice), RANDOM); d.state = 0; roll(d); d.state += lua_isnoneornil(L, 1) ? hw::micros() : (uint64_t)(int64_t)luaL_checknumber(L, 1); roll(d); return 1; }
+METHOD(randomNew) { Dice &d = *(Dice *)lua_newuserdatataggedwithmetatable(L, sizeof(Dice), RANDOM); d.state = 0; roll(d); d.state += lua_isnoneornil(L, 1) ? Scripts::of(L).seed++ : (uint64_t)(int64_t)luaL_checknumber(L, 1); roll(d); return 1; }
 METHOD(randomCall) {
   Dice &d = *(Dice *)check(L, 1, RANDOM, "Random"); const char *k = lua_namecallatom(L, nullptr);
   auto part = [&] { return ((uint64_t)roll(d) << 21 ^ roll(d) >> 11) * (1.0 / 9007199254740992.0); };

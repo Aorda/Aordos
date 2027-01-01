@@ -8,6 +8,7 @@
 
 namespace engine {
 
+size_t Scripts::memoryLimit = 2 * 1024 * 1024;
 Scripts &Scripts::of(lua_State *L) { return *(Scripts *)Vm::of(L).owner; }
 void Scripts::say(const char *text, bool isError) { if (output) output(text, isError); }
 
@@ -19,6 +20,8 @@ bool Scripts::open() {
   bindObjects(L); bindLibrary(L);
   lua_callbacks(L)->userthread = [](lua_State *from, lua_State *t) { if (from) lua_setthreaddata(t, lua_getthreaddata(from)); };   // what a script starts belongs to it
   lua_newtable(L); modulesRef = lua_ref(L, -1); lua_pop(L, 1);
+  seed = (uint64_t)(hw::seconds() * 1e6);   // chance depends on when the game was opened, and on nothing else, so that tests can repeat a game
+  lua_getglobal(L, "math"); lua_getfield(L, -1, "randomseed"); lua_pushinteger(L, (int)(seed & 0x7FFFFFFF)); lua_call(L, 1, 0); lua_pop(L, 1);
   luaL_sandbox(L);
   static const char *const SHARED[] = { "_G", "shared" };   // these two are for scripts to share things
   for (const char *n : SHARED) { lua_getglobal(L, n); lua_setreadonly(L, -1, false); lua_pop(L, 1); }
@@ -48,7 +51,7 @@ void Scripts::run(lua_State *t, int ref, int args, Ear *ear) {
   lua_State *L = vm.L;
   if (depth >= 24) { say("Too many events that cause each other", true); lua_unref(L, ref); return; }
   if (depth++ == 0) vm.startClock(TIME_LIMIT);
-  size_t old = vm.memoryLimit(); vm.limitMemory(MEMORY_LIMIT);
+  size_t old = vm.memoryLimit(); vm.limitMemory(memoryLimit);
   int status = lua_resume(t, nullptr, args);
   vm.limitMemory(old);
   bool late = vm.ranOutOfTime();
@@ -56,7 +59,7 @@ void Scripts::run(lua_State *t, int ref, int args, Ear *ear) {
   if (status == LUA_ERRMEM) outOfMemory = true;
   if (status != LUA_OK && status != LUA_YIELD) {
     char text[600];
-    if (status == LUA_ERRMEM) snprintf(text, sizeof text, "The game needs more than its %u MB of memory", (unsigned)(MEMORY_LIMIT >> 20));
+    if (status == LUA_ERRMEM) snprintf(text, sizeof text, "The game needs more than its %u MB of memory", (unsigned)(memoryLimit >> 20));
     else Vm::describe(t, lua_tostring(t, -1), text, sizeof text);
     say(text, true);
     if (late && ear && ear->on) { ear->on = false; say("This event handler will not be called again", true); }

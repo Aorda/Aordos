@@ -9,7 +9,7 @@ namespace engine {
 
 class Scripts : public Listener {
 public:
-  static const size_t MEMORY_LIMIT = 2 * 1024 * 1024;
+  static size_t memoryLimit;                               // for Luau. The tests on the PC change it
   static const uint32_t TIME_LIMIT = 2000;                 // milliseconds for one piece of script without waiting
   World &world;
   Vm vm;
@@ -58,6 +58,7 @@ public:
   int require(lua_State *L, BaseScript &module);
   List<Render *> renders; List<Tween *> tweens;
   double now = 0;
+  uint64_t seed = 0;                                       // for Random.new() without a number
 
 private:
   List<Job> jobs; List<Sleeper> sleepers;

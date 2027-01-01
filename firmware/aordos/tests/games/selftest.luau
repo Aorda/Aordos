@@ -305,7 +305,7 @@ local still = Instance.new("Part")
 still.Anchored = true
 still.Position = far + Vector3.new(0, 12, 0)
 still.Parent = workspace
-task.wait(0.2)
+task.wait(0.15)
 check("loose parts fall", crate.Position.Y < 5.9 and crate.AssemblyLinearVelocity.Y < -10)
 task.wait(2)
 check("and land on the floor", near(crate.Position.Y, 1) and crate.AssemblyLinearVelocity.Magnitude < 0.01)

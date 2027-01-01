@@ -1,5 +1,7 @@
-// The world around the engine, for tests on the PC: memory, time, a picture, and the log
+// The world around the engine, for tests on the PC: memory, time, a picture, and the log. Built for 32 bits, so that every
+// structure is as large as on the GIGA
 #include <windows.h>
+#include <dbghelp.h>
 #undef small
 #undef near
 #undef far
@@ -8,6 +10,7 @@
 #include <stdarg.h>
 #include <chrono>
 #include <string>
+#include <thread>
 #include <vector>
 #include "luacode.h"
 #include "hw/hw.h"
@@ -16,67 +19,121 @@
 #include "engine/game.h"
 #include "core/events.h"
 #include "engine/render/render.h"
-static size_t slow = 0, peak = 0; static uint64_t pics[24576]; static bool quiet = false;
+#include "engine/script/scripts.h"
+static bool quiet = false;
 static double fake = 0;   // time runs with the pictures, so results are the same every time
-// With GUARD=1, every piece of memory ends right before a forbidden page, and freed memory becomes forbidden too. Slow, but
-// whoever writes where he should not is caught in the act, and the place is printed
-static bool guard = false;
-static void *guarded(size_t n) { size_t all = (n + 16 + 4095) / 4096 * 4096; char *b = (char *)VirtualAlloc(0, all + 4096, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE); if (!b) return 0; DWORD old; VirtualProtect(b + all, 4096, PAGE_NOACCESS, &old); return b + all - ((n + 7) / 8 * 8); }
-#include <unordered_map>
-static std::unordered_map<void *, size_t> sizeOf;
+
+// ---- Crashes: says where, with the names of the functions ----
 static LONG WINAPI caught(EXCEPTION_POINTERS *e) {
-  printf("CAUGHT %08lx at %p, address %p\n", e->ExceptionRecord->ExceptionCode, e->ExceptionRecord->ExceptionAddress, e->ExceptionRecord->NumberParameters > 1 ? (void *)e->ExceptionRecord->ExceptionInformation[1] : 0);
-  void *s[24]; int n = RtlCaptureStackBackTrace(0, 24, s, 0); HMODULE m = GetModuleHandle(0); CONTEXT c = *e->ContextRecord; printf("base %p rip %llx", m, (unsigned long long)(c.Rip - (DWORD64)m));
-  for (int i = 0; i < 14; i++) { DWORD64 base; auto f = RtlLookupFunctionEntry(c.Rip, &base, 0); if (!f) break; void *h; DWORD64 est; RtlVirtualUnwind(0, base, c.Rip, f, &c, &h, &est, 0); if (!c.Rip) break; printf(" %llx", (unsigned long long)(c.Rip - (DWORD64)m)); }
-  printf("\n"); return EXCEPTION_EXECUTE_HANDLER; }
+  const EXCEPTION_RECORD &r = *e->ExceptionRecord; printf("\nCRASH %08lx, address %p\n", r.ExceptionCode, r.NumberParameters > 1 ? (void *)r.ExceptionInformation[1] : 0);
+  HANDLE p = GetCurrentProcess(); SymSetOptions(SYMOPT_LOAD_LINES | SYMOPT_UNDNAME); SymInitialize(p, 0, TRUE);
+  CONTEXT c = *e->ContextRecord; STACKFRAME64 s = {}; s.AddrPC.Offset = c.Eip; s.AddrFrame.Offset = c.Ebp; s.AddrStack.Offset = c.Esp; s.AddrPC.Mode = s.AddrFrame.Mode = s.AddrStack.Mode = AddrModeFlat;
+  for (int i = 0; i < 20 && StackWalk64(IMAGE_FILE_MACHINE_I386, p, GetCurrentThread(), &s, &c, 0, SymFunctionTableAccess64, SymGetModuleBase64, 0); i++) {
+    const DWORD64 at = s.AddrPC.Offset - (i ? 1 : 0); DWORD64 in = 0; DWORD col = 0; static union { SYMBOL_INFO info; char room[sizeof(SYMBOL_INFO) + 400]; } y; y.info.SizeOfStruct = sizeof(SYMBOL_INFO); y.info.MaxNameLen = 399; IMAGEHLP_LINE64 l = { sizeof l };
+    const bool named = SymFromAddr(p, at, &in, &y.info), lined = SymGetLineFromAddr64(p, at, &col, &l); const char *file = lined ? strrchr(l.FileName, '\\') : 0;
+    printf("  %s %s:%lu\n", named ? y.info.Name : "?", file ? file + 1 : "?", lined ? l.LineNumber : 0);
+  }
+  fflush(stdout); ExitProcess(3);
+}
+
+// ---- Memory ----
+// With GUARD=1, every piece ends right before a forbidden page, and freed memory becomes forbidden too. Slow, but whoever
+// reads or writes where he should not is caught in the act. Places are used again as late as possible
+static const size_t PAGE = 4096; static const int PAGES = 480000; static char *arena = nullptr; static std::vector<uint32_t> pageSize, pageBusy;
+static void *guarded(size_t n) {
+  static int next = 0; const int k = (int)((n + PAGE - 1) / PAGE); int run = 0;
+  for (int looked = 0; looked < 2 * PAGES; looked++, next++) {
+    if (next == PAGES) next = run = 0;
+    if (pageBusy[next]) { run = 0; continue; }
+    if (++run <= k) continue;   // one more than it needs, for the forbidden page
+    const int at = next - k; if (!VirtualAlloc(arena + at * PAGE, k * PAGE, MEM_COMMIT, PAGE_READWRITE)) return nullptr;
+    for (int i = at; i <= next; i++) pageBusy[i] = 1;
+    pageSize[at] = n; next++; return arena + (at + k) * PAGE - (n + 7) / 8 * 8;
+  }
+  puts("GUARD: no more room"); return nullptr;
+}
+static void freeGuarded(void *q) {
+  const int at = (int)(((char *)q - arena) / PAGE), k = (int)((pageSize[at] + PAGE - 1) / PAGE);
+  VirtualFree(arena + at * PAGE, k * PAGE, MEM_DECOMMIT); for (int i = at; i <= at + k; i++) pageBusy[i] = 0;
+}
+struct Use { size_t now = 0, most = 0, pieces = 0; void add(size_t n) { now += n; pieces++; if (now > most) most = now; } void take(size_t n) { now -= n; pieces--; } };
+static Use all, engineUse, rest;   // rest: nearly all of it is Luau's
+static bool forEngine = false; static long calls = 0, failAt = -1; static bool failOn = false;   // the request that gets nothing, and perhaps all after it
 namespace hw {
-void *slowAlloc(size_t n) { if (guard) { void *q = guarded(n); if (q) { sizeOf[q] = n; slow += n; } return q; } size_t *p = (size_t *)malloc(n + 16); if (!p) return 0; *p = n; slow += n; if (slow > peak) peak = slow; return p + 2; }
-void slowFree(void *q) { if (!q) return; if (guard) { auto i = sizeOf.find(q); if (i == sizeOf.end()) { printf("FREED TWICE or never taken: %p\n", q); *(volatile int *)0 = 0; } slow -= i->second; sizeOf.erase(i); DWORD old; VirtualProtect((void *)((size_t)q & ~4095ull), 4096, PAGE_NOACCESS, &old); return; } size_t *p = (size_t *)q - 2; slow -= *p; free(p); }
-bool isSlow(const void *) { return true; } size_t slowUsed() { return slow; }
+void *slowAlloc(size_t n) {   // in front of every piece: its size, and who has it
+  size_t *p = (size_t *)(arena ? guarded(n + 8) : malloc(n + 8)); if (!p) return 0;
+  p[0] = n; p[1] = forEngine; all.add(n); (forEngine ? engineUse : rest).add(n); if (!arena) memset(p + 2, 0xCD, n); return p + 2;
+}
+void slowFree(void *q) { if (!q) return; size_t *p = (size_t *)q - 2; const size_t n = p[0]; all.take(n); (p[1] ? engineUse : rest).take(n); if (arena) { freeGuarded(p); return; } memset(p, 0xDD, n + 8); free(p); }
+bool isSlow(const void *) { return true; } size_t slowUsed() { return all.now; }
 void *fastAlloc(size_t n) { return malloc(n); } void fastFree(void *p) { free(p); }
-void *pictureMemory() { return pics; } void pictureMode(bool) {}
+void *pictureMemory() { static uint64_t pics[24576]; return pics; } void pictureMode(bool) {}
 uint16_t *picture3d() { return (uint16_t *)0x30000000; } uint16_t *frame() { static uint16_t f[384000]; return f; } void show3d() {} uint32_t waited() { return 0; }
 void sendStrip(int, const uint16_t *) {} void sendWideStrip(int, const uint16_t *) {} void carryOn() {} void finishStrips() {} void runTight(void (*t)()) { t(); }
 uint32_t micros() { return (uint32_t)std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 uint32_t millis() { return micros() / 1000; } double seconds() { return fake; } int64_t clock() { return 1798800000 + (int64_t)fake; }
-void alive() {} void every100ms(void (*)()) {} void setPace(int) {} void show() {}
+void alive() {} void every100ms(void (*task)()) { std::thread([task] { for (;;) { Sleep(100); task(); } }).detach(); } void setPace(int) {} void show() {}
 }
+// The engine's own memory.cpp, with a take() in front that can fail on purpose
+#define take realTake
+#include "engine/memory.cpp"
+#undef take
+namespace engine { void *take(size_t n) { const long k = calls++; if (failAt >= 0 && (k == failAt || (failOn && k > failAt))) return nullptr; forEngine = true; void *p = realTake(n); forEngine = false; return p; } }
+
 namespace shell { void log(const char *f, ...) { if (quiet) return; va_list a; va_start(a, f); vprintf(f, a); va_end(a); puts(""); } }
 namespace compiler {
 char *compile(const char *s, size_t n, size_t *out, const char **, bool g) { lua_CompileOptions o = {}; o.optimizationLevel = 1; o.debugLevel = 1; static const char *const CHANGING[] = { "Game", "Workspace", "_G", "game", "plugin", "script", "shared", "workspace", nullptr }; if (g) { o.mutableGlobals = CHANGING; o.vectorLib = "Vector3"; o.vectorCtor = "new"; o.vectorType = "Vector3"; } return luau_compile(s, n, &o, out); }
 }
 static void save(const char *name) {
-  const uint16_t *p = hw::picture3d(); const int w = 400, h = 240; FILE *f = fopen(name, "wb"); uint8_t head[54] = { 'B', 'M' }; int row = w * 3; *(int *)(head + 2) = 54 + row * h; *(int *)(head + 10) = 54; *(int *)(head + 14) = 40; *(int *)(head + 18) = w; *(int *)(head + 22) = h; *(short *)(head + 26) = 1; *(short *)(head + 28) = 24; fwrite(head, 1, 54, f);
+  const uint16_t *p = hw::picture3d(); const int w = 400, h = 240; FILE *f = fopen(name, "wb"); if (!f) { printf("cannot write %s\n", name); return; } uint8_t head[54] = { 'B', 'M' }; int row = w * 3; *(int *)(head + 2) = 54 + row * h; *(int *)(head + 10) = 54; *(int *)(head + 14) = 40; *(int *)(head + 18) = w; *(int *)(head + 22) = h; *(short *)(head + 26) = 1; *(short *)(head + 28) = 24; fwrite(head, 1, 54, f);
   for (int y = h - 1; y >= 0; y--) for (int x = 0; x < w; x++) { uint16_t c = p[x * h + h - 1 - y]; fputc((c & 31) * 255 / 31, f); fputc((c >> 5 & 63) * 255 / 63, f); fputc((c >> 11) * 255 / 31, f); } fclose(f);
 }
-static std::vector<char> load(const char *n) { std::vector<char> v; FILE *f = fopen(n, "rb"); if (!f) return v; fseek(f, 0, SEEK_END); v.resize(ftell(f)); rewind(f); fread(v.data(), 1, v.size(), f); fclose(f); return v; }
-// pcl place.rbxl|script.luau [extra.luau|-] seconds [picture every n seconds, prefix]
+static std::vector<char> load(const char *n) { std::vector<char> v; FILE *f = fopen(n, "rb"); if (!f) { printf("there is no %s\n", n); exit(2); } fseek(f, 0, SEEK_END); v.resize(ftell(f)); rewind(f); fread(v.data(), 1, v.size(), f); fclose(f); return v; }
+static int kb(const char *name, int other) { const char *s = getenv(name); return s ? atoi(s) : other; }
+
+static std::vector<char> place, extra; static char error[300];
+static bool open() {
+  const bool isPlace = place.size() > 8 && !memcmp(place.data(), "<roblox!", 8);
+  return isPlace ? engine::game::open("test", extra.data(), extra.size() - 1, error, sizeof error, (const uint8_t *)place.data(), place.size() - 1) : engine::game::open("test", place.data(), place.size() - 1, error, sizeof error);
+}
+// See build.ps1 for what can be written behind pcl
 int main(int n, char **a) {
-  setvbuf(stdout, 0, _IONBF, 0); SetUnhandledExceptionFilter(caught); guard = getenv("GUARD") != 0;
-  VirtualAlloc((void *)0x20000000, 0x20000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE); VirtualAlloc((void *)0x30000000, 0x48000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
-  auto place = load(a[1]), extra = n > 2 && strcmp(a[2], "-") ? load(a[2]) : std::vector<char>(); float seconds = n > 3 ? atof(a[3]) : 2, every = n > 4 ? atof(a[4]) : 0; const char *prefix = n > 5 ? a[5] : "pic";
-  Vm::begin(); char error[300]; extra.push_back(0); place.push_back(0);
-  if (n > 2 && !strcmp(a[2], "fuzz")) {   // damaged files: must never crash, never lose memory
-    quiet = true; int opened = 0, tries = atoi(a[3]); uint32_t seed = n > 4 ? atoi(a[4]) : 1; auto r = [&] { seed = seed * 1664525 + 1013904223; return seed >> 8; };
+  setvbuf(stdout, 0, _IONBF, 0); ULONG spare = 65536; SetThreadStackGuarantee(&spare); SetUnhandledExceptionFilter(caught);
+  if (n < 3) { puts("see build.ps1"); return 2; }
+  if (!VirtualAlloc((void *)0x20000000, 0x20000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) || !VirtualAlloc((void *)0x30000000, 0x48000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE)) { puts("the places of the GIGA's fast memory are taken"); return 2; }
+  if (getenv("GUARD")) { arena = (char *)VirtualAlloc(0, PAGES * PAGE, MEM_RESERVE, PAGE_NOACCESS); if (!arena) { puts("no room for GUARD"); return 2; } pageSize.resize(PAGES); pageBusy.resize(PAGES); }
+  engine::memoryLimit = kb("LIMIT", engine::memoryLimit >> 10) * 1024; engine::Scripts::memoryLimit = kb("LUAU", engine::Scripts::memoryLimit >> 10) * 1024;
+  const std::string mode = a[2]; place = load(a[1]); if (mode != "-" && mode != "fuzz" && mode != "memory") extra = load(a[2]); extra.push_back(0); place.push_back(0);
+  Vm::begin();
+  if (mode == "fuzz") {   // damaged files: must never crash, never lose memory
+    quiet = true; int opened = 0, tries = n > 3 ? atoi(a[3]) : 800; uint32_t seed = n > 4 ? atoi(a[4]) : 1; auto r = [&] { seed = seed * 1664525 + 1013904223; return seed >> 8; };
     for (int i = 0; i < tries; i++) {
       std::vector<char> v(place.begin(), place.end() - 1); int kind = i % 3;
       if (kind == 0) v.resize(40 + r() % (v.size() - 40)); else for (int k = 0, m = 1 + r() % (kind == 1 ? 3 : 40); k < m; k++) v[32 + r() % (v.size() - 32)] = (char)r();
-      size_t was = slow; char *own = (char *)malloc(v.size()); memcpy(own, v.data(), v.size());   // its own piece, so that reading behind it is noticed
+      size_t was = all.now; char *own = (char *)malloc(v.size()); memcpy(own, v.data(), v.size());   // its own piece, so that reading behind it is noticed
       if (engine::game::open("test", "", 0, error, sizeof error, (const uint8_t *)own, v.size())) { opened++; for (int k = 0; k < 10; k++) { fake += 0.02; engine::game::update(0.02f); } engine::game::render(); }
       engine::game::close(); free(own);
-      if (slow != was) { printf("try %d: %zu bytes lost (%s)\n", i, slow - was, error); return 1; }
+      if (all.now != was) { printf("try %d: %zu bytes lost (%s)\n", i, all.now - was, error); return 1; }
     }
     printf("%d damaged files, %d still opened, none crashed\n", tries, opened); return 0;
   }
-  bool isPlace = place.size() > 8 && !memcmp(place.data(), "<roblox!", 8);
-  uint32_t t0 = hw::micros();
-  bool ok = isPlace ? engine::game::open("test", extra.data(), extra.size() - 1, error, sizeof error, (const uint8_t *)place.data(), place.size() - 1) : engine::game::open("test", place.data(), place.size() - 1, error, sizeof error);
-  printf("open: %s, %.1f ms, slow memory %zu KB (most %zu)\n", ok ? "ok" : error, (hw::micros() - t0) / 1000.0, slow / 1024, peak / 1024);
-  if (!ok) return 1;
-  uint32_t most = 0; double sum = 0; int count = 0, shot = 0;
+  if (mode == "memory") {   // plays again and again, and each time another request for memory gets nothing. memory-test.ps1 goes through all of them
+    quiet = true; const long first = n > 3 ? atol(a[3]) : 0, step = n > 4 ? atol(a[4]) : 1; const int pictures = n > 5 ? atoi(a[5]) : 10; failOn = n > 6 && !strcmp(a[6], "on"); int runs = 0, opened = 0, lost = 0;
+    for (long i = first;; i += step) {
+      const size_t was = all.now; fake = 0; calls = 0; failAt = i; printf("%ld ", i);
+      if (open()) { opened++; for (int k = 0; k < pictures; k++) { fake += 0.02; engine::game::update(0.02f); } engine::game::render(); }
+      const long used = calls; failAt = -1; engine::game::close(); runs++;
+      if (all.now != was) { lost++; printf("LOST %d bytes at request %ld (%s)\n", (int)(all.now - was), i, error); }
+      if (used <= i) { printf("\nEND %ld requests, %d runs, %d opened, %d lost memory\n", used, runs, opened, lost); return lost != 0; }
+    }
+  }
+  const float seconds = n > 3 ? atof(a[3]) : 2, every = n > 4 ? atof(a[4]) : 0; const char *prefix = n > 5 ? a[5] : "pic";
+  uint32_t t0 = hw::micros(); const bool ok = open();
+  printf("open: %s, %.1f ms, engine %zu KB (most %zu), Luau and others %zu KB (most %zu)\n", ok ? "ok" : error, (hw::micros() - t0) / 1000.0, engineUse.now / 1024, engineUse.most / 1024, rest.now / 1024, rest.most / 1024);
+  uint32_t most = 0; double sum = 0; int count = 0, shot = 0; bool stopped = false;
   // With WEAPONS=1: takes every tool in turn and taps into the middle of the screen with it, as a finger would
   int weapon = -1; float nextTap = 1; const bool weapons = getenv("WEAPONS") != 0; int taps = 0; float holdUntil = 0; bool onlyHold = false;   // jet boots need seconds to recover from a short tap
-  for (float t = 0; t < seconds; t += 1 / 50.0f, count++) {
+  if (ok) for (float t = 0; t < seconds; t += 1 / 50.0f, count++) {
     if (holdUntil > 0 && t >= holdUntil) { holdUntil = 0; Event e = {}; e.kind = Event::TOUCH_UP; e.finger = 1; e.x = 400; e.y = 196; engine::game::input(e); }
     if (weapons && t >= nextTap) {
       if (taps == 0) { char name[40]; bool held; if (engine::game::tool(++weapon, name, sizeof name, held)) { printf("WEAPON %s\n", name); engine::game::equip(weapon); onlyHold = strstr(name, "Boots") || strstr(name, "Ghost"); } else if (weapon < 50) { puts("WEAPON none"); weapon = 50; } }
@@ -84,10 +141,14 @@ int main(int n, char **a) {
       taps = (taps + 1) % 4; nextTap = t + (taps == 0 ? 3.2f : 0.7f);
     }
     fake = t; uint32_t b = hw::micros(); engine::game::update(1 / 50.0f); if (weapons) engine::game::render();   /* a tap aims through the camera of the last picture */ uint32_t d = hw::micros() - b; sum += d; if (d > most) most = d;
-    if (engine::game::failure()) { printf("stopped: %s\n", engine::game::failure()); break; }
+    if (engine::game::failure()) { printf("stopped: %s\n", engine::game::failure()); stopped = true; break; }
     if (every < 0 && count % 100 == 0) { auto k = engine::game::numbers(); printf("  %.0f s: parts %d, objects %d, luau %zu KB, engine %zu KB\n", t, k.parts, k.objects, k.luauMemory / 1024, k.engineMemory / 1024); }
-    if (every > 0 && t >= shot * every) { engine::game::render(); if (getenv("STATS")) printf("  drawn %d hidden %d faces %d pixels %u\n", engine::render::stats.drawn, engine::render::stats.hidden, engine::render::stats.faces, engine::render::stats.pixels); char name[200]; sprintf(name, "%s%02d.bmp", prefix, shot++); save(name); }
+    if (every > 0 && t >= shot * every) { engine::game::render(); if (getenv("STATS")) printf("  drawn %d hidden %d faces %d pixels %u\n", engine::render::stats.drawn, engine::render::stats.hidden, engine::render::stats.faces, engine::render::stats.pixels); char name[300]; snprintf(name, sizeof name, "%s%02d.bmp", prefix, shot++); save(name); }
   }
-  engine::game::render(); auto k = engine::game::numbers(); printf("parts %d, objects %d, drawn %d | one step on the PC %.2f ms, most %.1f | luau %zu KB, engine %zu KB\n", k.parts, k.objects, k.drawn, sum / count / 1000, most / 1000.0, k.luauMemory / 1024, k.engineMemory / 1024);
-  engine::game::close(); printf("closed, slow memory left %zu bytes\n", slow);
+  if (ok) {
+    engine::game::render(); auto k = engine::game::numbers(); printf("parts %d, objects %d, drawn %d | one step on the PC %.2f ms, most %.1f\n", k.parts, k.objects, k.drawn, sum / (count ? count : 1) / 1000, most / 1000.0);
+    printf("engine now %zu KB, most %zu, %zu pieces (8 bytes more for each on the GIGA) | Luau now %zu KB, most %zu\n", engineUse.now / 1024, engineUse.most / 1024, engineUse.pieces, rest.now / 1024, rest.most / 1024);
+  }
+  engine::game::close(); printf("closed, memory left %zu bytes\n", all.now);
+  return !ok || stopped || all.now ? 1 : 0;
 }

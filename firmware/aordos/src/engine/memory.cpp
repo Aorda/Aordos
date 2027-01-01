@@ -3,10 +3,10 @@
 #include "../hw/hw.h"
 
 namespace engine {
-static const size_t LIMIT = 3 * 1024 * 1024;   // from the memory budget in docs/roblox-plan.md
+size_t memoryLimit = 3 * 1024 * 1024;   // from the memory budget in docs/roblox-plan.md
 static size_t used = 0;
 void *take(size_t size) {
-  if (used + size > LIMIT) return nullptr;
+  if (used + size > memoryLimit) return nullptr;
   void *p = hw::slowAlloc(size);
   if (p) { used += size; memset(p, 0, size); }
   return p;

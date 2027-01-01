@@ -62,6 +62,19 @@ The compiler is told which names can change in a game (`workspace`, `script`, ..
 - **Resting**: a piece that is quiet for half a second sleeps, until something bumps it or moves next to it.
 - `tests/physics` runs the same code on the PC. Use it for every change to the physics; most mistakes show there within seconds.
 
+## Tests on the PC
+`firmware/aordos/tests/pc` builds the engine as a 32-bit program, so that every object is as large as on the GIGA. Time and chance are the same in every run. The first lines of each script say more.
+
+| Script | What for |
+|---|---|
+| `build.ps1` | builds `build/pc/pcl.exe`. It plays a level or a game, saves pictures and prints the memory. After a crash it names the functions |
+| `games.ps1` | plays everything in `tests/games`. Memory that was given back must not be touched |
+| `compare.ps1 OLD NEW` | plays many levels with two versions: equal pictures, equal messages? |
+| `memory-test.ps1` | what happens when a request for memory gets nothing, for every single request |
+| `pcl.exe LEVEL fuzz 800` | 800 damaged copies of a level |
+
+On the GIGA, `aordos.ps1 do costs` measures the running game: working out what moves together, choosing what is drawn, drawing it.
+
 ## The picture
 - 400x240, 16-bit colour, stored **in the screen's order**: one line in memory is one column of the picture, from bottom to top. That makes the copy 5.5 ms instead of 15.7, with the processor busy for only 1.2 ms (`prototypes/copy-test`).
 - Depth is 16 bits per pixel, in the main fast memory. Near things are drawn first, so hidden pixels cost little.

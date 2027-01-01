@@ -302,7 +302,7 @@ void update(float dt) {
   w.cleanUp();
   uint32_t t3 = hw::micros();
   smooth(count.scriptMs, t1 - t0 + t3 - t2); smooth(count.physicsMs, t2 - t1);
-  if (s.outOfMemory) snprintf(stopped, sizeof stopped, "The game needs more than its %u MB of memory for scripts.", (unsigned)(Scripts::MEMORY_LIMIT >> 20));
+  if (s.outOfMemory) snprintf(stopped, sizeof stopped, "The game needs more than its %u MB of memory for scripts.", (unsigned)(Scripts::memoryLimit >> 20));
 }
 
 void render() {
@@ -341,6 +341,11 @@ Numbers numbers() {
   if (world) { n.parts = world->scene.count(); n.objects = world->objectCount(); n.drawn = render::stats.drawn; n.luauMemory = scripts->vm.memoryUsed(); }
   n.engineMemory = memoryUsed();
   return n;
+}
+Costs costs() {
+  Costs c = { 0, render::stats.sortUs / 1000.0f, render::stats.drawUs / 1000.0f };
+  if (world) { const uint32_t t = hw::micros(); world->physics.arrange(); c.arrange = (hw::micros() - t) / 1000.0f; }
+  return c;
 }
 
 }

@@ -47,7 +47,7 @@ struct View { CF cf = IDENTITY; float fov = 70; };       // vertical, in degrees
 
 class Scene {
 public:
-  static const int BLOCK = 128, MAX_BLOCKS = 64;         // up to 8192 bodies
+  static const int BLOCK = 128, MAX_BLOCKS = 128;        // up to 16384 bodies
   Light light; View view;
 
   int add();                                             // -1 when full

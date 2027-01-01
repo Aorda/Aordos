@@ -268,7 +268,7 @@ void Physics::moveLoose() {
       near(b.cf.p.x - r, b.cf.p.z - r, b.cf.p.x + r, b.cf.p.z + r, [&](int o) {
         Body &q = scene[o];
         if (o == id || n == 40 || q.root == b.root || (!q.anchored && !q.group && (m.flying > 0 || (q.mover && q.mover->flying > 0)))) return;
-        if (q.mover && !q.mover->asleep && q.mover < &m) return;   // that pair was already looked at from the other side
+        if (q.mover && !q.mover->asleep && q.mover->body < m.body) return;   // that pair was already looked at from the other side. By their numbers: where they lie in memory is chance
         V3 d = q.cf.p - b.cf.p; float s = q.radius + r;
         if (dot(d, d) < s * s) close[n++] = o;
       }, b.cf.p.y - r, b.cf.p.y + r);
