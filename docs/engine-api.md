@@ -107,7 +107,6 @@ Measured on the GIGA, 29 December 2026:
 | Loose parts tumbling at the same time | about 25 at the full 50.9 pictures; 45 took 18 ms, so 25 pictures a second. Parts at rest cost almost nothing |
 | Hundreds of loose parts at once | they take turns, so a large collapse runs in slow motion |
 | Very many small things in view | the smallest on the screen are left out when a picture would take longer than 39 ms with everything. Large and near things and characters always stay |
-| Large classic levels | see the table below |
 | Drawing 300 parts, with the way to the screen | 11.4 ms |
 | Drawing 1000 parts, with the way to the screen | 19.7 ms |
 | `Instance.new("Part")` | 15 to 37 microseconds |
@@ -116,6 +115,29 @@ Measured on the GIGA, 29 December 2026:
 | Reading `part.Position.X` | 3 |
 | Adding and multiplying `Vector3` | 0.6 |
 | `CFrame * CFrame.Angles(...)` | 11 |
+
+### The classic levels
+Measured on the GIGA on 2 January 2027 with `aordos.ps1 test levels`: 26 seconds of walking in circles, jumping and using every tool. Memory is the most that was needed.
+
+| Level | Parts | Opens in | Pictures a second | At the slowest | Engine | Luau |
+|---|---|---|---|---|---|---|
+| Pirates Heaven | 12,974 | 1.1 s | 25.5 | 25.5 | 3825 KB | 99 KB |
+| Lost Thoughts Fortress | 9,577 | 1.0 s | 25.5 | 25.5 | 3031 KB | 134 KB |
+| Ninjas vs. Samurai | 8,205 | 1.5 s | 20.9 | 17.0 | 2148 KB | 210 KB |
+| Wishing Castle | 8,204 | 1.1 s | 22.5 | 16.6 | 2843 KB | 175 KB |
+| World Headquarters | 8,083 | 2.3 s | 25.4 | 24.4 | 2402 KB | 336 KB |
+| Four Towers | 7,913 | 1.1 s | 16.9 | 16.6 | 2443 KB | 205 KB |
+| Eagles Castle | 7,820 | 0.7 s | 25.0 | 19.4 | 2193 KB | 96 KB |
+| Vacation Sim | 7,769 | 2.6 s | 25.4 | 25.0 | 2858 KB | 1140 KB |
+| Roblox HQ 2.0 | 6,643 | 0.8 s | 25.5 | 25.5 | 1668 KB | 531 KB |
+| Elemental Lake | 4,968 | 1.1 s | 37.4 | 14.9 | 1880 KB | 479 KB |
+| Haunted Mansion | 2,738 | 0.6 s | 25.2 | 20.6 | 1103 KB | 319 KB |
+| Chaos Canyon | 2,101 | 0.7 s | 25.5 | 25.5 | 957 KB | 252 KB |
+| Crossroads | 1,766 | 0.8 s | 23.4 | 17.0 | 844 KB | 286 KB |
+| Timmy and the Killbots | 1,000 | 0.3 s | 25.5 | 25.5 | 499 KB | 458 KB |
+
+- After an explosion in a large level one picture comes late: working out what still holds together takes 35 to 75 ms.
+- World Headquarters has 936 loose parts. It needs about 10 seconds until they lie still, and is slower until then.
 
 ## Tests
 `aordos.ps1 test games` runs `tests/games/selftest.luau`, which checks 88 things against Roblox's behaviour, `tests/games/classics.luau` with 39 for old levels, and nine games that misbehave on purpose. Add a check to the self-test for everything new.
