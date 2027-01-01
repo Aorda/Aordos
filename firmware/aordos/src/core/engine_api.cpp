@@ -2,8 +2,10 @@
 #include <Luau.h>
 #include <string.h>
 #include "../engine/game.h"
+#include "../hw/hw.h"
 #include "apps.h"
 #include "gfx.h"
+#include "shell.h"
 
 namespace engine_api {
 using namespace engine;
@@ -11,8 +13,12 @@ using namespace engine;
 static int open(lua_State *L) {
   App *a = apps::find(luaL_checkstring(L, 1));
   if (!a || !a->game) luaL_error(L, "there is no game called '%s'", lua_tostring(L, 1));
-  char error[300];
-  bool ok = game::open(a->name, a->source, a->size, error, sizeof error, a->place, a->placeSize);
+  char error[300]; Content c;
+  uint32_t began = hw::millis();
+  bool ok = apps::load(*a, c, error, sizeof error);
+  uint32_t loaded = hw::millis() - began;
+  if (ok) { ok = game::open(a->name, c.source, c.size, error, sizeof error, c.level, c.levelSize); apps::giveBack(c); }
+  shell::log("[game] opened in %u ms, %u of them for reading the chip", (unsigned)(hw::millis() - began), (unsigned)loaded);
   lua_pushboolean(L, ok);
   if (ok) return 1;
   lua_pushstring(L, error);

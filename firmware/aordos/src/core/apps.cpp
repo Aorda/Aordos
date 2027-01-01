@@ -4,8 +4,10 @@
 #include <string.h>
 #include "../hw/hw.h"
 #include "../engine/place/place.h"
+#include "files.h"
 #include "icons.h"
-#include "apps_data.h"   // made from firmware/aordos/apps and games by tools/aordos.ps1
+#include "shell.h"
+#include "apps_data.h"   // home and system, made from firmware/aordos/apps by tools/aordos.ps1
 
 namespace apps {
 
@@ -33,12 +35,12 @@ static bool readPart(const char *line, ModelPart &p) {
   for (int i = 0; i < 5; i++) if (!strcmp(name, NAMES[i])) { p.shape = (engine::Shape)i; return true; }
   return false;
 }
-static void readHeader(App &a) {
-  snprintf(a.name, sizeof a.name, "%s", a.id); a.by[0] = 0;
+static void readHeader(App &a, const char *text, size_t size) {
+  snprintf(a.name, sizeof a.name, "%s", a.id);
   a.color = gfx::rgb(120, 120, 130); a.hidden = a.fullscreen = false;
-  a.game = engine::place::isPlace((const uint8_t *)a.source, a.size);   // a place file without anything else
+  a.game = a.hasLevel || engine::place::isPlace((const uint8_t *)text, size);   // a place file without anything else
   static ModelPart found[MAX_PARTS]; int n = 0;
-  for (const char *s = a.source, *end = s + a.size; s < end && s[0] == '-' && s + 1 < end && s[1] == '-';) {
+  for (const char *s = text, *end = s + size; s < end && s[0] == '-' && s + 1 < end && s[1] == '-';) {
     const char *e = (const char *)memchr(s, '\n', end - s);
     if (!e) e = end;
     char line[112]; int len = e - s;
@@ -64,24 +66,76 @@ static void readHeader(App &a) {
   if (a.parts) memcpy(a.parts, found, n * sizeof(ModelPart));
 }
 
-static App *add(const char *id, const char *source, size_t size) {
+static App *make(const char *id, App::From from) {   // a new one, or an old one made empty
   App *a = find(id);
   if (!a) { if (n == MAX) return nullptr; a = &list[n++]; memset(a, 0, sizeof *a); }
-  icons::forget(*a); hw::slowFree(a->parts); a->parts = nullptr;
-  if (hw::isSlow(a->source)) hw::slowFree((void *)a->source);
-  snprintf(a->id, sizeof a->id, "%s", id);
-  a->source = source; a->size = size; a->place = nullptr; a->placeSize = 0;
-  readHeader(*a);
+  icons::forget(*a); hw::slowFree(a->parts);
+  if (a->from == App::PUSHED) hw::slowFree((void *)a->source);
+  memset(a, 0, sizeof *a);
+  snprintf(a->id, sizeof a->id, "%s", id); a->from = from;
   return a;
 }
 
-void begin() { for (auto &b : BUILT_IN) if (App *a = add(b.id, b.source, b.size)) { a->place = b.place; a->placeSize = b.placeSize; } }
+// ---- Apps on the chip: NAME.luau, and NAME.rbxl for a level. Each can also stand alone ----
+static const char *folder(App::From from) { return from == App::MINE ? "mine" : "system"; }
+static void addFolder(App::From from) {
+  files::Item items[300]; char top[8192];   // more than 60 parts need
+  const int count = files::list(folder(from), items, 300);
+  for (int pass = 0; pass < 2; pass++) for (int i = 0; i < count; i++) {   // first the texts, then the levels
+    char id[40], name[files::LONGEST]; strcpy(id, items[i].name);
+    char *dot = strrchr(id, '.');
+    if (items[i].isFolder || !dot || strcmp(dot, pass ? ".rbxl" : ".luau")) continue;
+    *dot = 0;
+    App *old = find(id);
+    if (old && (old->from == App::PROGRAM || old->from == App::PUSHED)) { if (old->from == App::PROGRAM) shell::log("%s/%s is left out: this name belongs to Aordos", folder(from), items[i].name); continue; }
+    if (strlen(id) >= sizeof list->id) { shell::log("%s/%s is left out: the name may have up to 15 characters", folder(from), items[i].name); continue; }
+    if (pass && old && old->from == from && old->hasText) { old->hasLevel = old->game = true; continue; }
+    App *a = make(id, from);
+    if (!a) { shell::log("too many apps"); return; }
+    a->hasText = !pass; a->hasLevel = pass;
+    snprintf(name, sizeof name, "%s/%s", folder(from), items[i].name);
+    readHeader(*a, top, pass ? 0 : files::readStart(name, top, sizeof top));
+  }
+}
+bool load(const App &a, Content &c, char *error, int errorSize) {
+  c = { a.source, a.size, nullptr, 0, {} };
+  if (a.source) return true;
+  auto get = [&](int i, const char *ending, size_t &size) {
+    char name[files::LONGEST]; snprintf(name, sizeof name, "%s/%s%s", folder(a.from), a.id, ending);
+    if ((c.loaded[i] = files::load(name, size))) return true;
+    snprintf(error, errorSize, "%s could not be read from the chip: %s.%s", a.name, files::why(), a.from == App::MINE ? "" : "\nIf this stays, connect Aordos to the PC and run: aordos.ps1 sync");
+    return false;
+  };
+  c.source = "";
+  if ((a.hasText && !get(0, ".luau", c.size)) || (a.hasLevel && !get(1, ".rbxl", c.levelSize))) { giveBack(c); return false; }
+  if (a.hasText) c.source = c.loaded[0];
+  c.level = (const uint8_t *)c.loaded[1];
+  return true;
+}
+void giveBack(Content &c) { for (char *&p : c.loaded) { hw::slowFree(p); p = nullptr; } }
+
+// ---- The list ----
+void begin() {
+  int kept = 0;
+  for (int i = 0; i < n; i++) {   // only the pushed ones stay
+    if (list[i].from == App::PUSHED) { if (kept != i) list[kept] = list[i]; kept++; }
+    else { icons::forget(list[i]); hw::slowFree(list[i].parts); }
+  }
+  n = kept;
+  for (auto &b : BUILT_IN) { App *old = find(b.id); if (old && old->from == App::PUSHED) continue; if (App *a = make(b.id, App::PROGRAM)) { a->source = b.source; a->size = b.size; readHeader(*a, b.source, b.size); } }
+  addFolder(App::SYSTEM); addFolder(App::MINE);
+  qsort(list, n, sizeof *list, [](const void *a, const void *b) { return strcmp(((const App *)a)->id, ((const App *)b)->id); });
+}
 int count() { return n; }
 App *at(int i) { return &list[i]; }
 App *find(const char *id) {
   for (int i = 0; i < n; i++) if (!strcmp(list[i].id, id)) return &list[i];
   return nullptr;
 }
-App *install(const char *id, char *source, size_t size) { return add(id, source, size); }
+App *install(const char *id, char *source, size_t size) {
+  App *a = make(id, App::PUSHED);
+  if (a) { a->source = source; a->size = size; readHeader(*a, source, size); }
+  return a;
+}
 
 }

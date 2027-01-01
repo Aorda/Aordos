@@ -1,4 +1,5 @@
-// The list of installed apps. For now they are built into the firmware; the SD card comes later.
+// The list of installed apps and games. Home and System are built into the program, so that Aordos always starts; all others
+// are files on the chip (see files.h). Of those, only the lines at the top are read at the start.
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
@@ -16,16 +17,21 @@ struct App {
   ModelPart *parts; int partCount;   // its model: a building on the home screen, and the picture on its icon
   Icon icons[4];                     // drawn when they are needed, one for every size, see icons.h
   bool hidden, fullscreen, game;   // game: runs in the 3D engine, not by itself
-  const char *source;
-  size_t size;
-  const uint8_t *place; size_t placeSize;   // for games: a Roblox place file that belongs to it, or nullptr
+  enum From : uint8_t { PROGRAM, SYSTEM, MINE, PUSHED } from;   // where it lies: in the program, in one of the two folders, or in the memory until the next restart
+  bool hasText, hasLevel;            // on the chip: is there a .luau, and a .rbxl (a Roblox place file)?
+  const char *source; size_t size;   // nullptr for what lies on the chip
 };
 
+// The text and the level of an app, in the memory for a short time
+struct Content { const char *source; size_t size; const uint8_t *level; size_t levelSize; char *loaded[2]; };
+
 namespace apps {
-void begin();
+void begin();                 // makes the list, also again after the files have changed. Old App pointers are not valid after that
 int count();
 App *at(int i);
 App *find(const char *id);
+bool load(const App &a, Content &c, char *error, int errorSize);   // gets its text and level. error is a text for the user
+void giveBack(Content &c);    // right after they were used
 // Adds an app, or replaces the one with the same id, until the next restart. Takes over the source,
 // which must come from hw::slowAlloc. Returns nullptr when the list is full.
 App *install(const char *id, char *source, size_t size);

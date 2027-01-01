@@ -9,6 +9,7 @@ void runSafely();                // after repeated crashes: no apps, only a mess
 // Switches app before the next picture; false if there is no such app. The argument goes to app.start.
 bool open(const char *id, const char *argument = nullptr);
 void home();
+void reload();                   // closes the app, makes the list of apps again and goes home: after files have changed
 const char *appId();             // the app on the screen, or about to be
 bool hasFailed();                // true while the error screen shows
 // Nobody touches it? Then the screen turns black, its light goes off, and the app waits. A finger or key wakes it.

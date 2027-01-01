@@ -8,6 +8,7 @@
 #include "apps.h"
 #include "dev.h"
 #include "events.h"
+#include "files.h"
 #include "gfx.h"
 #include "host.h"
 #include "storage.h"
@@ -49,6 +50,7 @@ bool open(const char *id, const char *arg) {
   return a != nullptr;
 }
 void home() { open("home"); }   // the home screen learns in switchApp where you come from
+void reload() { host::close(); current = next = nullptr; failed = false; openingSince = closingSince = 0; hasArgument = false; apps::begin(); home(); }
 const char *appId() { return next ? next->id : current ? current->id : ""; }
 bool hasFailed() { return failed && !next; }
 
@@ -264,6 +266,8 @@ void run() {
   if (!hw::touchWorks()) log("The touch chip does not answer");
   if (hw::secondCoreStarts()) log("Warning: the second processor runs by itself. Use the command 'm4 off' once");
   storage::begin();
+  files::begin();
+  if (files::problem()) log("%s", files::problem());
   apps::begin();
   host::begin();
   home();

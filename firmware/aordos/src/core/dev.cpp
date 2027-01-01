@@ -10,6 +10,7 @@
 #include "../hw/hw.h"
 #include "apps.h"
 #include "events.h"
+#include "files.h"
 #include "host.h"
 #include "shell.h"
 #include "storage.h"
@@ -53,25 +54,128 @@ static void screenshot() {
   hw::usbWrite(out, k * 2);
 }
 
-// Receives an app and opens it. The PC sends 128 bytes at a time and waits for a dot after each part.
-static void receive(const char *id, size_t size) {
-  char *source = size && size < 512 * 1024 ? (char *)hw::slowAlloc(size + 1) : nullptr;
-  if (!source) { say("ERR no room"); return; }
-  say("READY");
+// Gets bytes from the PC. It sends 128 at a time and waits for a dot after each part. False when it stops sending
+static bool fetch(uint8_t *to, size_t size) {
   uint32_t start = hw::millis();
   for (size_t n = 0; n < size;) {
     int c = hw::usbRead();
     hw::alive();
-    if (c < 0) { if (hw::millis() - start > 3000) { hw::slowFree(source); say("ERR timeout"); return; } continue; }
-    source[n++] = c; start = hw::millis();
+    if (c < 0) { if (hw::millis() - start > 3000) return false; continue; }
+    to[n++] = c; start = hw::millis();
     if (n % 128 == 0 || n == size) hw::usbWrite(".", 1);
   }
+  return true;
+}
+// Receives an app and opens it
+static void receive(const char *id, size_t size) {
+  char *source = size ? (char *)hw::slowAlloc(size + 1) : nullptr;
+  if (!source) { say("ERR no room"); return; }
+  say("READY");
+  if (!fetch((uint8_t *)source, size)) { hw::slowFree(source); say("ERR timeout"); return; }
   source[size] = 0;
   if (apps::find(id)) host::close();   // it may be the app or game on the screen
   App *app = apps::install(id, source, size);
   if (!app) { hw::slowFree(source); shell::home(); say("\nERR the app list is full"); return; }
-  if (app->game) shell::open("worlds", id); else shell::open(id);
+  if (!app->game) shell::open(id);
+  else if (!shell::open("worlds", id)) { shell::home(); say("\nERR games need the app Worlds, and it is not on the chip"); return; }
   say("\nOK");
+}
+
+// ---- Files on the chip ----
+static void sayFiles() { if (files::problem()) say("%s", files::problem()); else say("The files work. %u of %u KB used", (unsigned)(files::used() / 1024), (unsigned)(files::total() / 1024)); }
+static void receiveFile(const char *name, size_t size, uint32_t expected) {
+  if (files::inUse(name)) shell::reload();
+  if (files::work() && size + 64 * 1024 > files::total() - files::used()) { say("ERR there is not enough room on the chip"); return; }
+  files::File *f = files::create(name);
+  if (!f) { say("ERR %s", files::why()); return; }
+  say("READY");
+  static uint8_t room[1024]; bool ok = true;
+  for (size_t n = 0; n < size; n += sizeof room) {
+    const size_t part = size - n < sizeof room ? size - n : sizeof room;
+    if (!fetch(room, part)) { files::abandon(f); say("\nERR timeout"); return; }
+    ok = ok && files::write(f, room, part);   // after a mistake, still listen to the rest
+  }
+  if (ok && files::checksum(f) != expected) { files::abandon(f); say("\nERR it did not arrive well"); return; }
+  if (!ok) { const char *why = files::why(); files::abandon(f); say("\nERR %s", why); return; }
+  uint32_t sum;
+  if (!files::close(f) || !files::check(name, sum) || sum != expected) say("\nERR it could not be stored: %s", files::why()); else say("\nOK");
+}
+static void listFiles(const char *folder) {   // reads every file as a whole, to see whether it is damaged
+  files::Item *items = (files::Item *)hw::slowAlloc(300 * sizeof(files::Item));
+  for (int i = 0, n = items ? files::list(folder, items, 300) : 0; i < n; i++) {
+    char name[files::LONGEST]; uint32_t sum;
+    if (snprintf(name, sizeof name, "%s/%s", folder, items[i].name) >= (int)sizeof name) continue;
+    if (items[i].isFolder) { listFiles(name); continue; }
+    bool good = files::check(name, sum); say("%s %u %08x %s", name, (unsigned)items[i].size, (unsigned)sum, good ? "good" : "damaged");
+  }
+  hw::slowFree(items);
+}
+// Does a restart in the middle of writing ever harm a file? Step after step, this saves A, saves B and removes B, until
+// the restart comes. The number of the step survives, so afterwards it is clear what must be there.
+static const char A[] = "mine/trial-a.bin", B[] = "mine/trial-b.bin";
+static uint32_t trialWord(uint32_t step, size_t i) { return (step * 2654435761u) ^ (i * 40503u + step); }
+static size_t trialWords(uint32_t step) { return 5 + step * 7919 % 9000; }   // up to 36 KB
+static uint32_t stepOf(const char *name) {   // 0 = not there, 1 = damaged or mixed
+  size_t size; bool good = true; uint32_t step = 1;
+  if (!files::sizeOf(name, size)) return 0;
+  uint32_t *p = (uint32_t *)files::load(name, size);
+  if (!p) return 1;
+  for (uint32_t s = hw::kept(hw::TRIAL), k = 0; k < 8 && s > 2; k++, s--) if (p[0] == trialWord(s, 0)) step = s;
+  if (size != trialWords(step) * 4) good = false; else for (size_t i = 0; i < size / 4; i++) good &= p[i] == trialWord(step, i);
+  hw::slowFree(p);
+  return good ? step : 1;
+}
+static void tryRestart(uint32_t us) {
+  uint32_t *p = (uint32_t *)hw::slowAlloc(9005 * 4);
+  if (!p) return;
+  hw::restartIn(us);
+  for (uint32_t step = hw::kept(hw::TRIAL) + 1; ; step++) {
+    const size_t n = trialWords(step); for (size_t i = 0; i < n; i++) p[i] = trialWord(step, i);
+    hw::keep(hw::TRIAL, step);
+    if (step % 3 == 2) files::remove(B); else files::save(step % 3 ? B : A, p, n * 4);
+  }
+}
+static void checkTrial() {   // was: the newest step that was finished before the restart; now: the one that it may have cut
+  const uint32_t now = hw::kept(hw::TRIAL), a = stepOf(A), b = stepOf(B), lastA = now / 3 * 3; size_t n;
+  const bool goodA = a == lastA || (now % 3 == 0 && a == now - 3), goodB = now % 3 == 1 ? b == now || !b : now % 3 == 2 ? b == now - 1 || !b : !b, clean = !files::sizeOf("mine/~", n);
+  say("%s step %u cut %s | A is from step %u, B from %u%s", goodA && goodB && clean && files::work() ? "good" : "BAD", (unsigned)now, now % 3 == 2 ? "removing B" : now % 3 ? "saving B" : "saving A", (unsigned)a, (unsigned)b, clean ? "" : " | something unfinished stayed");
+}
+static void measureFiles() {
+  const size_t SIZE = 1024 * 1024; uint32_t seed = 7, t, sum; const char *name = "mine/trial-a.bin";
+  uint8_t *p = (uint8_t *)hw::slowAlloc(SIZE); size_t n;
+  if (!p) { say("ERR no memory"); return; }
+  for (size_t i = 0; i < SIZE; i++) { seed = seed * 1103515245 + 12345; p[i] = seed >> 16; }
+  files::times = {};
+  t = hw::millis(); bool ok = files::save(name, p, SIZE); t = hw::millis() - t; hw::slowFree(p);
+  if (!ok) { say("ERR %s", files::why()); return; }
+  const files::Times w = files::times; files::times = {}; uint32_t whole = hw::micros();
+  p = (uint8_t *)files::load(name, n); whole = hw::micros() - whole;
+  uint32_t c = hw::micros(); ok = files::check(name, sum); c = hw::micros() - c;
+  files::File *f = files::open(name); uint32_t step[3] = {}, longest[3] = {}, k = 0, first = hw::micros();
+  if (p && f) for (size_t size : { 256u, 4096u, 65536u }) { for (int i = 0; i < 50; i++) { seed = seed * 1103515245 + 12345; uint32_t u = hw::micros(); ok &= files::read(f, (seed >> 4) % (SIZE - size), p, size) == size; u = hw::micros() - u; step[k] += u / 50; if (u > longest[k]) longest[k] = u; } k++; }
+  first = hw::micros(); for (size_t at = 0; p && f && at < SIZE; at += 16384) ok &= files::read(f, at, p, 16384) == 16384; first = hw::micros() - first;
+  if (f) files::close(f);
+  hw::slowFree(p); files::remove(name);
+  say("1 MB saved in %u ms (%u blocks erased, %.1f ms each; 4 KB written in %.1f ms) | loaded in %.1f ms, checked in %.1f ms, read in parts of 16 KB in %.1f ms | from anywhere: 256 bytes %.2f ms (longest %.2f), 4 KB %.2f (%.2f), 64 KB %.2f (%.2f)%s",
+    (unsigned)t, (unsigned)w.erases, w.eraseUs / 1000.0 / (w.erases ? w.erases : 1), w.writeUs / 1000.0 / (w.written / 4096.0), whole / 1000.0, c / 1000.0, first / 1000.0, step[0] / 1000.0, longest[0] / 1000.0, step[1] / 1000.0, longest[1] / 1000.0, step[2] / 1000.0, longest[2] / 1000.0, ok ? "" : " | SOMETHING FAILED");
+}
+static void runFiles(const char *line) {
+  char name[files::LONGEST] = ""; unsigned size, sum;
+  auto answer = [](bool ok) { if (ok) say("OK"); else say("ERR %s", files::why()); };
+  if (!line[0]) sayFiles();
+  else if (!strcmp(line, "list")) { listFiles("system"); listFiles("mine"); say("END"); }
+  else if (sscanf(line, "send %63s %u %x", name, &size, &sum) == 3) receiveFile(name, size, sum);
+  else if (sscanf(line, "remove %63s", name) == 1) { if (files::inUse(name)) shell::reload(); answer(files::remove(name)); }
+  else if (!strcmp(line, "done")) { shell::reload(); sayFiles(); }   // after files have changed
+  else if (!strcmp(line, "setup") || !strcmp(line, "setup again")) { shell::reload(); bool ok = files::setup(line[5]); shell::reload(); answer(ok); }
+  // For tests
+  else if (!strcmp(line, "missing")) { say("OK"); hw::sleep(100); files::hideChip(); }   // restarts as if there were no chip, until the next restart
+  else if (sscanf(line, "damage %63s", name) == 1) answer(files::damage(name));
+  else if (!strcmp(line, "speed")) measureFiles();
+  else if (!strcmp(line, "trial begin")) { files::remove(A); files::remove(B); hw::keep(hw::TRIAL, 2); say("OK"); }
+  else if (sscanf(line, "trial %u", &size) == 1) { say("OK"); hw::sleep(50); tryRestart(size); }
+  else if (!strcmp(line, "trial")) checkTrial();
+  else say("ERR what is 'files %.40s'?", line);
 }
 
 // Takes and returns random pieces of memory, writes to every one, and looks for damage
@@ -166,6 +270,8 @@ static void run(char *line) {
     if (profiled || !(profiled = (uint16_t *)hw::slowAlloc(hw::PROFILE_SIZE * 2))) { say("ERR"); return; }
     memset(profiled, 0, hw::PROFILE_SIZE * 2); profileEnd = hw::millis() + x * 1000; hw::profile(profiled);
   }
+  else if (!strcmp(line, "files")) runFiles("");
+  else if (!strncmp(line, "files ", 6)) runFiles(line + 6);
   else if (!strcmp(line, "store")) say("%s", storage::state());
   else if (!strcmp(line, "store clear")) say(storage::clear() ? "OK" : "ERR");
   else if (!strcmp(line, "memtest")) testMemory();
@@ -187,7 +293,7 @@ static void run(char *line) {
 }
 
 void poll() {
-  static char line[100]; static size_t n = 0;
+  static char line[160]; static size_t n = 0;
   stepCycle(); stepProfile();
   for (int c; (c = hw::usbRead()) >= 0;) {
     if (c == '\n') {

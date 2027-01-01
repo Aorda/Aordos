@@ -7,6 +7,7 @@
 #include "../hw/hw.h"
 #include "compiler.h"
 #include "engine_api.h"
+#include "files.h"
 #include "icons.h"
 #include "pictures.h"
 #include "shell.h"
@@ -125,6 +126,7 @@ static int listApps(lua_State *S, bool games) {
     if (a->by[0]) { lua_pushstring(S, a->by); lua_setfield(S, -2, "by"); }
     size_t n; double at, now = (double)hw::clock();
     if (const uint8_t *v = storage::load(a->id, "!notice", n)) { memcpy(&at, v, 8); if (now && now >= at) { lua_pushlstring(S, (const char *)v + 8, n - 8); lua_setfield(S, -2, "notice"); } }
+    if (!strcmp(a->id, "system") && files::problem()) { lua_pushstring(S, "Files are missing"); lua_setfield(S, -2, "notice"); }
     lua_rawseti(S, -2, k++);
   }
   return 1;
@@ -140,6 +142,8 @@ static int systemInfo(lua_State *S) {
   set("slowMemory", hw::slowUsed()); set("slowMemoryTotal", hw::slowTotal());
   set("fastMemoryFree", hw::fastFree()); set("fastMemoryTotal", 512 * 1024);
   set("programSize", hw::programSize()); set("programSpace", hw::PROGRAM_SPACE);
+  set("chipUsed", files::used()); set("chipSpace", files::total());
+  if (const char *p = files::problem()) { lua_pushstring(S, p); lua_setfield(S, -2, "chipProblem"); }   // what is wrong with the files, and what to do
   return 1;
 }
 static int print(lua_State *S) {
@@ -248,8 +252,10 @@ void close() {
 bool open(App *a, int width, int height, const char *argument) {
   close();
   app = a; appRef = LUA_NOREF; errorText[0] = 0;
-  size_t size; const char *problem = nullptr;
-  char *code = compiler::compile(a->source, a->size, &size, &problem);
+  size_t size; const char *problem = nullptr; Content c;
+  if (!apps::load(*a, c, errorText, sizeof errorText)) return false;
+  char *code = compiler::compile(c.source, c.size, &size, &problem);
+  apps::giveBack(c);
   if (!code) { snprintf(errorText, sizeof errorText, "%s", problem); return false; }
 
   // Set up the Luau space. The memory limit starts after this, so nothing here can fail halfway.

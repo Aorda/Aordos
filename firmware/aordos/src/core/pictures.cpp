@@ -2,8 +2,8 @@
 #include <stdio.h>
 #include <string.h>
 #include "../hw/hw.h"
+#include "files.h"
 #include "jpeg.h"
-#include "pictures_data.h"   // made from firmware/aordos/pictures by tools/aordos.ps1
 
 namespace pictures {
 using engine::Photo;
@@ -11,7 +11,11 @@ using engine::Photo;
 struct Entry { char name[24]; Photo *photo; Entry *next; };
 static Entry *first = nullptr;
 
-static const PictureFile *find(const char *name) { for (auto &b : BUILT_IN) if (!strcmp(b.name, name)) return &b; return nullptr; }
+struct Jpeg { uint8_t *data = nullptr; size_t size = 0; ~Jpeg() { hw::slowFree(data); } };
+static bool read(const char *name, const char *ending, Jpeg &j) {
+  char path[files::LONGEST]; snprintf(path, sizeof path, "system/pictures/%.30s%s.jpg", name, ending);
+  return (j.data = (uint8_t *)files::load(path, j.size));
+}
 
 static void drop(Photo *p) { while (p) { Photo *next = p->smaller; hw::slowFree(p->color); hw::slowFree(p->solid); hw::slowFree(p); p = next; } }
 static Photo *make(int w, int h, bool masked) {
@@ -37,15 +41,15 @@ static Photo *half(const Photo &p) {
 const Photo *get(const char *name, const char **problem) {
   const char *none; if (!problem) problem = &none;
   for (Entry *e = first; e; e = e->next) if (!strcmp(e->name, name)) return e->photo;
-  char maskName[32]; snprintf(maskName, sizeof maskName, "%s-mask", name);
-  auto *file = find(name), *mask = find(maskName); int w, h, w2, h2;
-  if (!file) { *problem = "there is no such picture"; return nullptr; }
-  if (!jpeg::size(file->data, file->size, w, h)) { *problem = "it is not a JPEG picture that Aordos can read"; return nullptr; }
-  if (mask && (!jpeg::size(mask->data, mask->size, w2, h2) || w2 != w || h2 != h)) { *problem = "its mask has another size"; return nullptr; }
-  Photo *p = make(w, h, mask); Entry *e = (Entry *)hw::slowAlloc(sizeof(Entry));
+  Jpeg file, mask; int w, h, w2, h2;
+  if (!read(name, "", file)) { *problem = files::why(); return nullptr; }
+  if (!read(name, "-mask", mask) && strcmp(files::why(), "there is no such file")) { *problem = files::why(); return nullptr; }
+  if (!jpeg::size(file.data, file.size, w, h)) { *problem = "it is not a JPEG picture that Aordos can read"; return nullptr; }
+  if (mask.data && (!jpeg::size(mask.data, mask.size, w2, h2) || w2 != w || h2 != h)) { *problem = "its mask has another size"; return nullptr; }
+  Photo *p = make(w, h, mask.data); Entry *e = (Entry *)hw::slowAlloc(sizeof(Entry));
   if (!p || !e) { drop(p); hw::slowFree(e); *problem = "there is not enough memory for it"; return nullptr; }
-  *problem = jpeg::read(file->data, file->size, p->color, nullptr);
-  if (!*problem && mask) *problem = jpeg::read(mask->data, mask->size, nullptr, p->solid);
+  *problem = jpeg::read(file.data, file.size, p->color, nullptr);
+  if (!*problem && mask.data) *problem = jpeg::read(mask.data, mask.size, nullptr, p->solid);
   if (*problem) { drop(p); hw::slowFree(e); return nullptr; }
   for (Photo *q = p; q && q->w >= 32 && q->h >= 32; q = q->smaller) q->smaller = half(*q);
   snprintf(e->name, sizeof e->name, "%s", name); e->photo = p; e->next = first; first = e;

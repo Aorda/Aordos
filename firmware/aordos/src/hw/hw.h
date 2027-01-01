@@ -100,6 +100,21 @@ bool storeRead(int block, size_t at, void *to, size_t size);      // false when 
 bool storeWrite(int block, size_t at, const void *from, size_t size);
 bool storeErase(int block);
 
+// The built-in 16 MB chip. Only 7 MB of it belong to Aordos; the rest is Wi-Fi's and Arduino's. So positions count from
+// the start of our part, and everything that reaches beyond it is refused. See core/files, which keeps files there.
+const size_t CHIP_SIZE = 7 * 1024 * 1024, CHIP_BLOCK = 4096;
+bool chipBegin();                       // false when the chip does not answer
+bool chipRead(size_t at, void *to, size_t size);
+bool chipWrite(size_t at, const void *from, size_t size);   // only where it was erased before. 4 KB take about 10 ms
+bool chipErase(size_t at);              // one block of 4 KB, about 50 ms
+// Arduino's LittleFS stops the whole program when it finds nonsense on a damaged chip. If this is set, it is called first and may jump away
+extern void (*onAssert)();
+// Three numbers that survive a restart, but not without power
+enum Kept { CHIP_STARTING, CHIP_HIDDEN, TRIAL };
+void keep(Kept what, uint32_t number);
+uint32_t kept(Kept what);
+void restartIn(uint32_t us);            // for tests: suddenly, whatever the GIGA is doing then
+
 // Finds out where the time goes: 10,000 times a second, notes which instruction the processor is at. counts[i] is for
 // the 32 bytes of program from 0x08040000 + i * 32 on.
 const int PROFILE_SIZE = 40000;

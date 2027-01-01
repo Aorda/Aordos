@@ -4,6 +4,7 @@
 #include <mbed.h>
 #include "Arduino_GigaDisplayTouch.h"
 #include "Arduino_H7_Video.h"
+#include "QSPIFBlockDevice.h"
 #include "SDRAM.h"
 #include "dsi.h"
 #include "heap.h"
@@ -17,7 +18,7 @@ extern "C" uint32_t __end__;   // where the fast memory for new data begins, fro
 // ---- Crashes ----
 // This note survives a restart, because it lives in a small memory bank (SRAM4) that Aordos does not use.
 // Arduino reserves that bank for talking to the M4 core, so move the note if the M4 is ever used.
-struct Note { uint32_t magic, crashes; char activity[24], reason[72]; uint32_t dark; };
+struct Note { uint32_t magic, crashes; char activity[24], reason[72]; uint32_t dark, kept[4]; };
 static Note &note = *(Note *)0x3800F000;
 static const uint32_t MAGIC = 0xA02D0527;
 static char activity[24] = "starting", crashText[120];
@@ -33,6 +34,10 @@ static void crash(const char *reason) {
 }
 // Mbed OS calls these two when the program breaks. Without them the board would only blink red.
 extern "C" void mbed_error_hook(const mbed_error_ctx *e) {
+  if (hw::onAssert && MBED_GET_ERROR_CODE(e->error_status) == MBED_ERROR_CODE_ASSERTION_FAILED && !__get_IPSR()) {
+    while (core_util_in_critical_section()) core_util_critical_section_exit();   // Mbed had switched the interrupts off
+    hw::onAssert();
+  }
   static char text[72];
   snprintf(text, sizeof text, "error %08lx at %08lx", (unsigned long)e->error_status, (unsigned long)e->error_address);
   crash(text);
@@ -352,6 +357,28 @@ bool storeErase(int block) {
   SCB_CleanInvalidateDCache();
   return ok;
 }
+
+// ---- The built-in 16 MB chip (measured in prototypes/chip-test) ----
+// What lies where: 0 to 1 MB Wi-Fi's files, 1 to 6 MB updates, 6 to 7 MB Arduino's settings, 7 to 14 MB ours, and a second
+// copy of Wi-Fi's files at the end. These three functions are the only way to the chip, and ours() is their fence.
+static const uint32_t CHIP_START = 7 * 1024 * 1024;
+static_assert(CHIP_START + CHIP_SIZE == 14 * 1024 * 1024, "this would reach into the part of Wi-Fi");
+static bool ours(size_t at, size_t size) { return size <= CHIP_SIZE && at <= CHIP_SIZE - size; }
+static QSPIFBlockDevice &chip() { static QSPIFBlockDevice c(PD_11, PD_12, PE_2, PF_6, PF_10, PG_6, QSPIF_POLARITY_MODE_1, 40000000); return c; }
+static bool chipWorks = false;
+bool chipBegin() {
+  if (chipWorks) return true;
+  // After a sudden restart it may still be busy with erasing, and then it does not listen
+  for (int i = 0; i < 12 && !chipWorks; i++) { if (i) delay(50); chipWorks = chip().init() == 0; }
+  return chipWorks = chipWorks && chip().size() == 16 * 1024 * 1024 && chip().get_erase_size() == CHIP_BLOCK;
+}
+bool chipRead(size_t at, void *to, size_t size) { return chipWorks && ours(at, size) && chip().read(to, CHIP_START + at, size) == 0; }
+bool chipWrite(size_t at, const void *from, size_t size) { return chipWorks && ours(at, size) && chip().program(from, CHIP_START + at, size) == 0; }
+bool chipErase(size_t at) { return chipWorks && at % CHIP_BLOCK == 0 && ours(at, CHIP_BLOCK) && chip().erase(CHIP_START + at, CHIP_BLOCK) == 0; }
+void (*onAssert)() = nullptr;
+void restartIn(uint32_t us) { static mbed::Timeout t; t.attach(mbed::callback([] { NVIC_SystemReset(); }), std::chrono::microseconds(us)); }
+void keep(Kept what, uint32_t number) { note.kept[what] = number; SCB_CleanDCache_by_Addr((uint32_t *)&note, sizeof note); }
+uint32_t kept(Kept what) { return note.kept[what]; }
 
 // ---- Profile ----
 static uint16_t *profileCounts = nullptr;

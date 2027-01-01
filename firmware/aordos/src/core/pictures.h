@@ -1,4 +1,4 @@
-// Pictures for apps. For now they are built into the firmware, from firmware/aordos/pictures; the SD card comes later.
+// Pictures for apps: JPEG files in the folder system/pictures on the chip. In the project they are in firmware/aordos/pictures.
 #pragma once
 #include "../engine/scene/photo.h"
 

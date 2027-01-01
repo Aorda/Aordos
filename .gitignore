@@ -11,4 +11,3 @@ __pycache__/
 # Made by scripts
 prototypes/compiler-test/compiler_test/scripts.h
 firmware/aordos/src/core/apps_data.h
-firmware/aordos/src/core/pictures_data.h

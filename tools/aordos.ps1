@@ -1,16 +1,22 @@
 # Builds Aordos and talks to the GIGA over USB.
-#   aordos.ps1 build                 packs the apps, builds, prints and checks the sizes
-#   aordos.ps1 upload                sends the last build to the GIGA
+#   aordos.ps1 build                 builds, prints and checks the sizes
+#   aordos.ps1 upload                sends the last build to the GIGA, then does a sync
+#   aordos.ps1 run                   build and upload
+#   aordos.ps1 sync                  makes the folder "system" on the GIGA's built-in chip equal to the project: apps, games, levels and pictures. Sends only what changed
+#   aordos.ps1 put my-level.rbxl     keeps your own app, game or level in the folder "mine" on the chip. NAME.luau and NAME.rbxl beside each other go together
 #   aordos.ps1 push my-app.luau      runs an app on the GIGA at once, until the next restart
 #   aordos.ps1 shot picture.png      saves what is on the screen
-#   aordos.ps1 test [apps|games|cycles]   runs the apps in firmware/aordos/tests, which misbehave on purpose, and opens and closes apps many times
+#   aordos.ps1 test [apps|games|cycles|files]   runs the apps in firmware/aordos/tests, which misbehave on purpose, opens and closes apps many times, and restarts the GIGA suddenly while it writes files
 #   aordos.ps1 do "open pong; wait 500; shot a.png; stat; log"
 #     profile 3 shows where the time goes, for 3 seconds
+#     files (how full the chip is), files list, files remove mine/NAME.luau, files setup (formats our part of an empty chip), files setup again (erases all files)
+#     for tests: files missing (restarts as if there were no chip, until the next restart), files damage NAME, files speed
 #     also: home, tap X Y, down FINGER X Y, up FINGER, key NAME down|up, time, cycle APP TIMES, state, game (speed of the running game), bench3d PARTS, restart, ping, light on|off (off: everything keeps running in the dark until somebody touches the screen), rest, finger X Y (like a real one: it also wakes the screen)
 param([Parameter(Mandatory)][string]$Command, [string]$Argument)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot; $sketch = "$root\firmware\aordos"; $build = "$root\build\aordos"; $fqbn = 'arduino:mbed_giga:giga'
 $LIMIT_ALL = 1200KB; $LIMIT_LUAU = 650KB   # from docs/open-source-and-budget.md
+$BUILT_IN = 'home', 'system'   # these two apps are part of the program, so that Aordos always starts. Everything else goes on the chip
 $cli = (Get-Command arduino-cli -ErrorAction SilentlyContinue).Source; if (-not $cli) { $cli = "$env:ProgramFiles\Arduino CLI\arduino-cli.exe" }
 
 function Find-Giga {
@@ -31,20 +37,13 @@ function Get-PackedPlace([string]$file) {
   $packed = [Text.Encoding]::ASCII.GetBytes('AORZ') + [BitConverter]::GetBytes([uint32]$plain.Length) + [IO.File]::ReadAllBytes($to)
   if ($packed.Length -lt $plain.Length) { , $packed } else { , $plain }
 }
+function Get-Text([string]$file) { [IO.File]::ReadAllText($file) -replace "`r", '' }
 function Invoke-Build {
   $s = New-Object Text.StringBuilder
-  [void]$s.Append("// Made by tools/aordos.ps1 from firmware/aordos/apps and games. Do not edit.`n")
-  $names = @(Get-ChildItem "$sketch\apps\*.luau", "$sketch\games\*.luau" | Sort-Object Name)
-  foreach ($f in $names) { $t = [IO.File]::ReadAllText($f.FullName) -replace "`r", ''; if ($t.Contains(')LUAU"')) { throw "$($f.Name) contains )LUAU`"" }; [void]$s.Append("static const char APP_$($f.BaseName -replace '-', '_')[] = R`"LUAU($t)LUAU`";`n") }
-  foreach ($f in $names) { $p = $f.FullName -replace '\.luau$', '.rbxl'; if (Test-Path $p) { [void]$s.Append("static const uint8_t PLACE_$($f.BaseName -replace '-', '_')[] = { $((Get-PackedPlace $p) -join ',') };`n") } }
-  [void]$s.Append("static const struct { const char *id, *source; size_t size; const uint8_t *place; size_t placeSize; } BUILT_IN[] = {`n")
-  foreach ($f in $names) { $n = $f.BaseName -replace '-', '_'; $p = if (Test-Path ($f.FullName -replace '\.luau$', '.rbxl')) { "PLACE_$n, sizeof PLACE_$n" } else { 'nullptr, 0' }; [void]$s.Append("  { `"$($f.BaseName)`", APP_$n, sizeof APP_$n - 1, $p },`n") }
-  [void]$s.Append("};`n"); [IO.File]::WriteAllText("$sketch\src\core\apps_data.h", $s.ToString(), (New-Object Text.UTF8Encoding $false))
-  $s = New-Object Text.StringBuilder; [void]$s.Append("// Made by tools/aordos.ps1 from firmware/aordos/pictures. Do not edit.`n")
-  $files = @(Get-ChildItem "$sketch\pictures\*.jpg" | Sort-Object Name)
-  foreach ($f in $files) { [void]$s.Append("static const uint8_t PICTURE_$($f.BaseName -replace '-', '_')[] = { $(([IO.File]::ReadAllBytes($f.FullName)) -join ',') };`n") }
-  [void]$s.Append("static const struct PictureFile { const char *name; const uint8_t *data; size_t size; } BUILT_IN[] = {`n"); foreach ($f in $files) { $v = 'PICTURE_' + ($f.BaseName -replace '-', '_'); [void]$s.Append("  { `"$($f.BaseName)`", $v, sizeof $v },`n") }
-  $new = $s.Append("};`n").ToString(); $h = "$sketch\src\core\pictures_data.h"; if (-not (Test-Path $h) -or [IO.File]::ReadAllText($h) -ne $new) { [IO.File]::WriteAllText($h, $new, (New-Object Text.UTF8Encoding $false)) }
+  [void]$s.Append("// Made by tools/aordos.ps1 from firmware/aordos/apps. Do not edit.`n")
+  foreach ($n in $BUILT_IN) { $t = Get-Text "$sketch\apps\$n.luau"; if ($t.Contains(')LUAU"')) { throw "$n contains )LUAU`"" }; [void]$s.Append("static const char APP_$n[] = R`"LUAU($t)LUAU`";`n") }
+  [void]$s.Append("static const struct { const char *id, *source; size_t size; } BUILT_IN[] = {`n"); foreach ($n in $BUILT_IN) { [void]$s.Append("  { `"$n`", APP_$n, sizeof APP_$n - 1 },`n") }
+  $new = $s.Append("};`n").ToString(); $h = "$sketch\src\core\apps_data.h"; if (-not (Test-Path $h) -or [IO.File]::ReadAllText($h) -ne $new) { [IO.File]::WriteAllText($h, $new, (New-Object Text.UTF8Encoding $false)) }
   New-Item -ItemType Directory -Force $build | Out-Null
   $ErrorActionPreference = 'Continue'
   $log = & $cli compile --no-color --warnings default --fqbn $fqbn --libraries "$root\libraries" --build-path $build $sketch 2>&1 | ForEach-Object { "$_" }
@@ -70,7 +69,7 @@ function Invoke-Upload {
   if ($LASTEXITCODE) { $log | Select-Object -Last 8; throw 'The upload failed.' }
   'Uploaded.'
   for ($i = 0; $i -lt 40; $i++) { Start-Sleep -Milliseconds 250; try { Open-Giga; break } catch { if ($i -eq 39) { throw } } }
-  Send-Line 'time'; $port.Close()
+  try { Send-Line 'time'; Invoke-Sync } finally { $port.Close() }
 }
 
 $script:port = $null
@@ -107,6 +106,54 @@ function Send-App([string]$file) {
   for ($k = 0; $k -lt $bytes.Length; $k += 128) { $port.Write($bytes, $k, [Math]::Min(128, $bytes.Length - $k)); [void]$port.ReadByte() }
   [void]$port.ReadLine(); "$id`: $($port.ReadLine())"
 }
+# ---- Files on the chip ----
+function Get-Sum([byte[]]$bytes) {   # CRC-32, the same as in src/core/files.cpp
+  if (-not ('AordosSum' -as [type])) { Add-Type -TypeDefinition 'public static class AordosSum { public static string Of(byte[] b) { uint c = 0xFFFFFFFF; foreach (byte x in b) { c ^= x; for (int k = 0; k < 8; k++) c = (c & 1) != 0 ? c >> 1 ^ 0xEDB88320 : c >> 1; } return (~c).ToString("x8"); } }' }
+  [AordosSum]::Of($bytes)
+}
+function Get-SystemFiles {   # what the folder "system" should hold
+  $all = [ordered]@{}
+  foreach ($f in Get-ChildItem "$sketch\apps\*.luau", "$sketch\games\*.luau") { if ($f.BaseName -notin $BUILT_IN) { $all["system/$($f.Name)"] = [Text.Encoding]::UTF8.GetBytes((Get-Text $f.FullName)) } }
+  foreach ($f in Get-ChildItem "$sketch\games\*.rbxl") { $all["system/$($f.Name)"] = Get-PackedPlace $f.FullName }
+  foreach ($f in Get-ChildItem "$sketch\pictures\*.jpg") { $all["system/pictures/$($f.Name)"] = [IO.File]::ReadAllBytes($f.FullName) }
+  $all['system/CLASSIC-LEVELS.md'] = [IO.File]::ReadAllBytes("$sketch\games\CLASSIC-LEVELS.md")   # the licence and the makers' names belong to the levels
+  foreach ($n in $all.Keys) { if ($n.EndsWith('.luau') -and [IO.Path]::GetFileNameWithoutExtension($n).Length -gt 15) { throw "$n`: the name may have up to 15 characters" } }
+  $all
+}
+function Get-FileList { $port.WriteLine('files list'); while (($r = $port.ReadLine()) -ne 'END') { if ($r -notmatch '^(\S+) (\d+) ([0-9a-f]{8}) (good|damaged)$') { throw "Unexpected answer: $r" }; [pscustomobject]@{ Name = $Matches[1]; Size = [int]$Matches[2]; Sum = $Matches[3]; Good = $Matches[4] -eq 'good' } } }
+function Send-File([string]$name, [byte[]]$bytes) {
+  $port.WriteLine("files send $name $($bytes.Length) $(Get-Sum $bytes)"); $r = $port.ReadLine(); if ($r -ne 'READY') { throw "$name`: $r" }
+  for ($k = 0; $k -lt $bytes.Length; $k += 128) { $port.Write($bytes, $k, [Math]::Min(128, $bytes.Length - $k)); [void]$port.ReadByte() }
+  [void]$port.ReadLine(); $r = $port.ReadLine(); if ($r -ne 'OK') { throw "$name`: $r" }
+}
+function Invoke-Sync {
+  $r = Get-Answer 'files'; if ($r -notmatch '^The files work|is empty') { "No files were sent. $r"; return }
+  $want = Get-SystemFiles; $have = @{}; $sent = 0; $removed = 0; $size = 0; $clock = [Diagnostics.Stopwatch]::StartNew()
+  $there = @(Get-FileList); foreach ($f in $there) { $have[$f.Name] = $f }
+  foreach ($f in $there) {
+    if ($f.Name -like 'system/*' -and -not $want.Contains($f.Name)) { $r = Get-Answer "files remove $($f.Name)"; if ($r -ne 'OK') { throw "$($f.Name): $r" }; $removed++; "  removed $($f.Name)" }
+    elseif (-not $f.Good -and $f.Name -like 'mine/*') { "  $($f.Name) is damaged. It is your own file: put it there again, or remove it" }
+  }
+  foreach ($n in $want.Keys) {
+    if ($have[$n] -and $have[$n].Good -and $have[$n].Sum -eq (Get-Sum $want[$n])) { continue }
+    Send-File $n $want[$n]; $sent++; $size += $want[$n].Length; '  sent {0}, {1:N0} bytes' -f $n, $want[$n].Length
+  }
+  if ($sent -or $removed) { $r = Get-Answer 'files done' }
+  $mine = @($there | Where-Object Name -like 'mine/*')
+  'Files: {0} of Aordos with {1:N0} KB, {2} of your own with {3:N0} KB. Sent {4} ({5:N0} KB in {6:N0} s), removed {7}. {8}' -f $want.Count, (($want.Values | ForEach-Object Length | Measure-Object -Sum).Sum / 1KB), $mine.Count, (($mine | Measure-Object Size -Sum).Sum / 1KB), $sent, ($size / 1KB), $clock.Elapsed.TotalSeconds, $removed, $r
+}
+function Send-Own([string]$file) {
+  $full = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($file)
+  if ($full -notmatch '\.(luau|rbxl)$' -or -not (Test-Path $full)) { throw 'Give a .luau or .rbxl file.' }
+  $id = [IO.Path]::GetFileNameWithoutExtension($full).ToLower() -replace '[^a-z0-9_-]', ''; if ($id.Length -gt 15) { $id = $id.Substring(0, 15) }
+  if (-not $id -or $id -in $BUILT_IN) { throw "This name belongs to Aordos: $id" }
+  foreach ($end in '.luau', '.rbxl') {
+    $f = [IO.Path]::ChangeExtension($full, $end); if (-not (Test-Path $f)) { continue }
+    $bytes = if ($end -eq '.rbxl') { Get-PackedPlace $f } else { [Text.Encoding]::UTF8.GetBytes((Get-Text $f)) }
+    Send-File "mine/$id$end" $bytes; 'sent mine/{0}{1}, {2:N0} bytes' -f $id, $end, $bytes.Length
+  }
+  Get-Answer 'files done'
+}
 # Asks the GIGA where its processor spends the time, and looks up the names. Needs the build that is running on the GIGA
 function Show-Profile([int]$seconds) {
   $tools = Split-Path (Get-ChildItem "$env:LOCALAPPDATA\Arduino15\packages\arduino\tools\arm-none-eabi-gcc\*\bin\arm-none-eabi-nm.exe" | Select-Object -Last 1).FullName; $elf = "$build\aordos.ino.elf"
@@ -132,11 +179,12 @@ function Send-Line([string]$line) {
     'push' { Send-App $line.Substring(5); return }
     'tap' { Send-Line "down 0 $($w[1]) $($w[2])"; Start-Sleep -Milliseconds 120; Send-Line 'up 0'; return }
     'profile' { Show-Profile ([int]$w[1]); return }
+    'files' { if ($w[1] -eq 'list') { Get-FileList | ForEach-Object { '{0,10:N0}  {1}{2}' -f $_.Size, $_.Name, $(if ($_.Good) { '' } else { '   DAMAGED' }) }; return } }
     'log' { $port.WriteLine('log'); while (($r = $port.ReadLine()) -ne 'END') { "  $r" }; return }
     'time' { if ($w.Count -eq 1) { $line = 'time ' + [int64](New-TimeSpan ([datetime]'1970-01-01') (Get-Date)).TotalSeconds } }   # or: time SECONDS, to see another time of day
   }
   $port.WriteLine($line)
-  try { if ($w[0] -in 'state', 'stat', 'game', 'ping') { $port.ReadTimeout = 2500 }; $r = $port.ReadLine() }
+  try { if ($w[0] -in 'state', 'stat', 'game', 'ping') { $port.ReadTimeout = 2500 }; if ($w[0] -eq 'files') { $port.ReadTimeout = 60000 }; $r = $port.ReadLine() }
   catch { if ($port.ReadTimeout -ne 2500) { throw }; $port.DiscardInBuffer(); $port.WriteLine($line); $r = $port.ReadLine() }   # once in a while a question gets lost
   finally { $port.ReadTimeout = 12000 }
   if ($r -ne 'OK') { $r }
@@ -173,6 +221,8 @@ switch ($Command) {
   'build' { Invoke-Build }
   'upload' { Invoke-Upload }
   'run' { Invoke-Build; Invoke-Upload }
+  'sync' { Open-Giga; try { Invoke-Sync } finally { $port.Close() } }
+  'put' { Open-Giga; try { Send-Own $Argument } finally { $port.Close() } }
   'test' { Open-Giga; try { Invoke-Test $Argument } finally { $port.Close() } }
   default {
     $lines = if ($Command -eq 'do') { $Argument -split ';' | ForEach-Object Trim | Where-Object { $_ } } else { , "$Command $Argument".Trim() }
