@@ -13,7 +13,7 @@ static_assert(sizeof(lfs2_t) == 120 && sizeof(lfs2_file_t) == 84 && sizeof(lfs2_
 
 static lfs2_t fs; static bool works = false;
 static const char *trouble = "The files were not started.", *reason = "";
-static const char NOT_SET_UP[] = "The built-in chip is not set up yet, so most apps and games are missing. Connect Aordos to the PC and run: aordos.ps1 do \"files setup\", then: aordos.ps1 sync";
+static const char NOT_SET_UP[] = "The built-in chip is not set up for files, so most apps and games are missing. Connect Aordos to the PC and run: aordos.ps1 do \"files setup\", then: aordos.ps1 sync";
 static const char DAMAGED[] = "The files on the built-in chip are damaged. Restart Aordos. If that does not help, connect it to the PC and run: aordos.ps1 do \"files setup again\", then: aordos.ps1 sync. That erases your own files too.";
 static const char MISSING[] = "The built-in chip does not answer, so most apps and games are missing. Unplug Aordos, wait a moment and plug it in again.";
 static const char SKIPPED[] = "Aordos could not start with the files on the built-in chip, so it left them out this time. Restart it to try again.";
@@ -108,7 +108,7 @@ const char *problem() {
 const char *why() { return reason; }
 size_t total() { return hw::CHIP_SIZE; }
 size_t used() {
-  if (works && !counted) { int n = call([] { return (int)lfs2_fs_size(&fs); }); if (n >= 0) { usedBytes = n * hw::CHIP_BLOCK; counted = true; } }
+  if (works && !counted) { int n = call([] { return (int)lfs2_fs_size(&fs); }); usedBytes = n > 0 ? n * hw::CHIP_BLOCK : 0; counted = true; }
   return works ? usedBytes : 0;
 }
 

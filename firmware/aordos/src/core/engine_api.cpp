@@ -18,7 +18,7 @@ static int open(lua_State *L) {
   bool ok = apps::load(*a, c, error, sizeof error);
   uint32_t loaded = hw::millis() - began;
   if (ok) { ok = game::open(a->name, c.source, c.size, error, sizeof error, c.level, c.levelSize); apps::giveBack(c); }
-  shell::log("[game] opened in %u ms, %u of them for reading the chip", (unsigned)(hw::millis() - began), (unsigned)loaded);
+  if (ok) shell::log("[game] opened in %u ms, %u of them for reading the chip", (unsigned)(hw::millis() - began), (unsigned)loaded);
   lua_pushboolean(L, ok);
   if (ok) return 1;
   lua_pushstring(L, error);

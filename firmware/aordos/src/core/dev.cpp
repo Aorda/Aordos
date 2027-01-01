@@ -111,7 +111,8 @@ static void listFiles(const char *folder) {   // reads every file as a whole, to
   hw::slowFree(items);
 }
 // Does a restart in the middle of writing ever harm a file? Step after step, this saves A, saves B and removes B, until
-// the restart comes. The number of the step survives, so afterwards it is clear what must be there.
+// the restart comes. The number of the step survives, so afterwards it is clear what must be there. The next try begins
+// with the step that was cut.
 static const char A[] = "mine/trial-a.bin", B[] = "mine/trial-b.bin";
 static uint32_t trialWord(uint32_t step, size_t i) { return (step * 2654435761u) ^ (i * 40503u + step); }
 static size_t trialWords(uint32_t step) { return 5 + step * 7919 % 9000; }   // up to 36 KB
@@ -120,7 +121,7 @@ static uint32_t stepOf(const char *name) {   // 0 = not there, 1 = damaged or mi
   if (!files::sizeOf(name, size)) return 0;
   uint32_t *p = (uint32_t *)files::load(name, size);
   if (!p) return 1;
-  for (uint32_t s = hw::kept(hw::TRIAL), k = 0; k < 8 && s > 2; k++, s--) if (p[0] == trialWord(s, 0)) step = s;
+  for (uint32_t s = hw::kept(hw::TRIAL), k = 0; k < 4 && s > 2; k++, s--) if (p[0] == trialWord(s, 0)) step = s;
   if (size != trialWords(step) * 4) good = false; else for (size_t i = 0; i < size / 4; i++) good &= p[i] == trialWord(step, i);
   hw::slowFree(p);
   return good ? step : 1;
@@ -129,13 +130,13 @@ static void tryRestart(uint32_t us) {
   uint32_t *p = (uint32_t *)hw::slowAlloc(9005 * 4);
   if (!p) return;
   hw::restartIn(us);
-  for (uint32_t step = hw::kept(hw::TRIAL) + 1; ; step++) {
+  for (uint32_t step = hw::kept(hw::TRIAL); ; step++) {
     const size_t n = trialWords(step); for (size_t i = 0; i < n; i++) p[i] = trialWord(step, i);
     hw::keep(hw::TRIAL, step);
-    if (step % 3 == 2) files::remove(B); else files::save(step % 3 ? B : A, p, n * 4);
+    if (step % 3 == 2) files::remove(B); else if (!files::save(step % 3 ? B : A, p, n * 4)) { hw::keep(hw::TRIAL, 1); for (;;) hw::alive(); }   // saving itself must never fail
   }
 }
-static void checkTrial() {   // was: the newest step that was finished before the restart; now: the one that it may have cut
+static void checkTrial() {   // now: the step that the restart cut. The one before it must be complete
   const uint32_t now = hw::kept(hw::TRIAL), a = stepOf(A), b = stepOf(B), lastA = now / 3 * 3; size_t n;
   const bool goodA = a == lastA || (now % 3 == 0 && a == now - 3), goodB = now % 3 == 1 ? b == now || !b : now % 3 == 2 ? b == now - 1 || !b : !b, clean = !files::sizeOf("mine/~", n);
   say("%s step %u cut %s | A is from step %u, B from %u%s", goodA && goodB && clean && files::work() ? "good" : "BAD", (unsigned)now, now % 3 == 2 ? "removing B" : now % 3 ? "saving B" : "saving A", (unsigned)a, (unsigned)b, clean ? "" : " | something unfinished stayed");

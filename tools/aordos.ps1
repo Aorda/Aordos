@@ -192,6 +192,34 @@ function Send-Line([string]$line) {
 
 function Get-Answer([string]$line) { $port.WriteLine($line); $port.ReadLine() }
 function Get-Log { $port.WriteLine('log'); while (($r = $port.ReadLine()) -ne 'END') { $r } }
+function Wait-Giga {   # after a restart
+  try { $port.Close() } catch {}
+  for ($i = 0; ; $i++) { Start-Sleep -Milliseconds 300; try { Open-Giga; return } catch { if ($i -eq 50) { throw 'The GIGA did not come back.' } } }
+}
+function Get-Others { (Get-FileList | Where-Object Name -notlike 'mine/trial-*' | ForEach-Object { "$($_.Name) $($_.Size) $($_.Sum) $($_.Good)" }) -join "`n" }
+function Test-Files([int]$restarts) {   # gives a line for each test; those that begin with FAIL are counted by the caller
+  if ((Get-Answer 'files') -notlike 'The files work*') { 'FAIL  the files do not work, so they were not tested'; return }
+  $before = Get-Others; if ($before -match 'False') { 'FAIL  a file is damaged already:'; $before; return }
+  # Sudden restarts while files are saved and removed
+  [void](Get-Answer 'files trial begin'); $random = New-Object Random; $bad = 0; $cuts = @{}
+  for ($k = 1; $k -le $restarts; $k++) {
+    $us = $random.Next(1000, 1600000); [void](Get-Answer "files trial $us"); Start-Sleep -Milliseconds ($us / 1000 + 300); Wait-Giga
+    $r = Get-Answer 'files trial'; if ($r -match 'cut (\w+ \w)') { $cuts[$Matches[1]]++ }
+    if ($r -notlike 'good*') { $bad++; "FAIL  restart $k after $us us: $r | $(Get-Answer 'files')" } elseif ((Get-Others) -ne $before) { $bad++; "FAIL  restart $k after $us us: other files have changed" }
+  }
+  if (-not $bad) { 'ok    {0} sudden restarts ({1}): every file is the old or the new one, all others are unharmed' -f $restarts, (($cuts.GetEnumerator() | Sort-Object Name | ForEach-Object { "$($_.Value) while $($_.Name)" }) -join ', ') }
+  foreach ($n in 'a', 'b') { [void](Get-Answer "files remove mine/trial-$n.bin") }
+  # A damaged file
+  Send-File 'mine/spoiled.luau' ([Text.Encoding]::UTF8.GetBytes("--@name Spoiled`nlocal app = {}`n" + ("-- nothing`n" * 600) + "return app`n")); [void](Get-Answer 'files done'); [void](Get-Answer 'files damage mine/spoiled.luau'); [void](Get-Log)
+  $seen = (Get-FileList | Where-Object Name -eq 'mine/spoiled.luau').Good -eq $false; Send-Line 'open spoiled'; Start-Sleep 1; $state = Get-Answer 'state'; $log = (Get-Log) -join ' '
+  "$(if ($seen -and $state -eq 'spoiled failed' -and $log -like '*it is damaged*') { 'ok  ' } else { 'FAIL' })  a damaged file: $log"
+  Send-Line 'home'; [void](Get-Answer 'files remove mine/spoiled.luau'); [void](Get-Answer 'files done')
+  # Without the chip
+  [void](Get-Answer 'files missing'); Start-Sleep -Milliseconds 500; Wait-Giga; $r = Get-Answer 'files'; $state = Get-Answer 'state'; $pong = Get-Answer 'open pong'; $sys = Get-Answer 'open system'; Start-Sleep 1; $open = Get-Answer 'state'; $setup = Get-Answer 'files setup again'; $fps = Get-Answer 'stat'
+  "$(if ($r -like '*does not answer*' -and $state -eq 'home running' -and $pong -like 'ERR*' -and $sys -eq 'OK' -and $open -eq 'system running' -and $setup -like 'ERR*') { 'ok  ' } else { 'FAIL' })  without the chip: $state, $open, pong: $pong, setup: $setup"
+  [void](Get-Answer 'restart'); Start-Sleep -Milliseconds 500; Wait-Giga; $same = (Get-Others) -eq $before
+  "$(if ($same) { 'ok  ' } else { 'FAIL' })  afterwards: $(Get-Answer 'files')"
+}
 function Invoke-Test([string]$which) {
   $bad = 0
   $files = @(); if ($which -in '', 'apps') { $files += Get-ChildItem "$sketch\tests\*.luau" }; if ($which -in '', 'games') { $files += Get-ChildItem "$sketch\tests\games\*.luau" }
@@ -208,9 +236,10 @@ function Invoke-Test([string]$which) {
     $all += @(Get-Log)
     if ($all -match 'left \d+ bytes behind') { $bad++; '      lost memory' }
   }
-  foreach ($app in $(if ($which -in '', 'cycles') { 'pong', 'system', 'feed-okan', 'worlds sky-steps' })) { [void](Get-Log); Send-Line "cycle $app 50"; $done = $null; for ($i = 0; $i -lt 120 -and -not $done; $i++) { Start-Sleep -Milliseconds 250; $done = Get-Log | Where-Object { $_ -match 'done|stopped|behind' } }
+  foreach ($app in $(if ($which -in '', 'cycles') { 'pong', 'system', 'feed-okan', 'worlds sky-steps', 'worlds sword-fight' })) { [void](Get-Log); Send-Line "cycle $app 50"; $done = $null; for ($i = 0; $i -lt 280 -and -not $done; $i++) { Start-Sleep -Milliseconds 250; $done = Get-Log | Where-Object { $_ -match 'done|stopped|behind' } }
     # The home screen itself may use a few bytes more or less, but losing only 16 bytes per round would already be 800
     $ok = "$done" -match 'slow memory ([+-]\d+) bytes' -and [Math]::Abs([int]$Matches[1]) -lt 400; if (-not $ok) { $bad++ }; '{0}  {1}' -f $(if ($ok) { 'ok  ' } else { 'FAIL' }), "$done" }
+  if ($which -in '', 'files') { Test-Files 50 | ForEach-Object { $_; if ($_ -like 'FAIL*') { $bad++ } } }
   $m = Get-Answer 'memtest'; if ($m -notmatch ' 0 mistakes, everything back') { $bad++; 'FAIL' }; $m
   Get-Answer 'stat'
   Send-Line 'restart'   # forgets the test apps
