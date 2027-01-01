@@ -95,6 +95,7 @@ arduino-cli monitor -p COMx --config baudrate=115200
 - Test on the real board early. Say clearly what was tested on the board, in the emulator, or not at all.
 - Print storage and memory use after every build. Limits are in `docs/open-source-and-budget.md`.
 - Commit after every working step.
+- **This repository is public:** https://github.com/Aorda/Aordos. Keep private things out of files and commit messages: email addresses, accounts, orders, notes about people. Push only when Arda asks. `README.md` stays short and says only what was tested; new things made by others go into `THIRD-PARTY.md`.
 
 ## Software design
 - **The core is C++, all apps are Luau** (decided by Arda, 29 December 2026). Launcher, home screen, Pong, Feed Okan, music and the Roblox app's menus are Luau. The core, the 3D engine and the hardware layer are C++.
