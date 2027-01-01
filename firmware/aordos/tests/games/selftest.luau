@@ -75,7 +75,7 @@ check("Destroy", b.Parent == nil and #folder:GetChildren() == 1 and b.Name == "P
 fails("Colour is not a valid member of Part", function() a.Colour = 1 end)
 fails("Nope is not a valid member of Folder \"Workspace.Test\"", function() return (folder :: any).Nope end)
 fails("Vector3 expected, got number", function() (a :: any).Size = 5 end)
-fails("does not support the class \"ScreenGui\"", Instance.new, "ScreenGui")
+fails("does not support the class \"ViewportFrame\"", Instance.new, "ViewportFrame")
 fails("Unable to create an Instance of type \"Workspace\"", Instance.new, "Workspace")
 fails("locked", function() b.Parent = workspace end)
 fails("ancestor", function() workspace.Test.Parent = a end)

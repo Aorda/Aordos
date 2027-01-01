@@ -6,7 +6,7 @@
 #   aordos.ps1 test [apps|games|cycles]   runs the apps in firmware/aordos/tests, which misbehave on purpose, and opens and closes apps many times
 #   aordos.ps1 do "open pong; wait 500; shot a.png; stat; log"
 #     profile 3 shows where the time goes, for 3 seconds
-#     also: home, tap X Y, down FINGER X Y, up FINGER, key NAME down|up, time, cycle APP TIMES, state, game (speed of the running game), bench3d PARTS, restart, ping
+#     also: home, tap X Y, down FINGER X Y, up FINGER, key NAME down|up, time, cycle APP TIMES, state, game (speed of the running game), bench3d PARTS, restart, ping, light on|off (off: everything keeps running in the dark until somebody touches the screen), rest
 param([Parameter(Mandatory)][string]$Command, [string]$Argument)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot; $sketch = "$root\firmware\aordos"; $build = "$root\build\aordos"; $fqbn = 'arduino:mbed_giga:giga'
@@ -28,8 +28,9 @@ function Invoke-Build {
   [void]$s.Append("// Made by tools/aordos.ps1 from firmware/aordos/apps and games. Do not edit.`n")
   $names = @(Get-ChildItem "$sketch\apps\*.luau", "$sketch\games\*.luau" | Sort-Object Name)
   foreach ($f in $names) { $t = [IO.File]::ReadAllText($f.FullName) -replace "`r", ''; if ($t.Contains(')LUAU"')) { throw "$($f.Name) contains )LUAU`"" }; [void]$s.Append("static const char APP_$($f.BaseName -replace '-', '_')[] = R`"LUAU($t)LUAU`";`n") }
-  [void]$s.Append("static const struct { const char *id, *source; size_t size; } BUILT_IN[] = {`n")
-  foreach ($f in $names) { $v = 'APP_' + ($f.BaseName -replace '-', '_'); [void]$s.Append("  { `"$($f.BaseName)`", $v, sizeof $v - 1 },`n") }
+  foreach ($f in $names) { $p = $f.FullName -replace '\.luau$', '.rbxl'; if (Test-Path $p) { [void]$s.Append("static const uint8_t PLACE_$($f.BaseName -replace '-', '_')[] = { $([IO.File]::ReadAllBytes($p) -join ',') };`n") } }
+  [void]$s.Append("static const struct { const char *id, *source; size_t size; const uint8_t *place; size_t placeSize; } BUILT_IN[] = {`n")
+  foreach ($f in $names) { $n = $f.BaseName -replace '-', '_'; $p = if (Test-Path ($f.FullName -replace '\.luau$', '.rbxl')) { "PLACE_$n, sizeof PLACE_$n" } else { 'nullptr, 0' }; [void]$s.Append("  { `"$($f.BaseName)`", APP_$n, sizeof APP_$n - 1, $p },`n") }
   [void]$s.Append("};`n"); [IO.File]::WriteAllText("$sketch\src\core\apps_data.h", $s.ToString(), (New-Object Text.UTF8Encoding $false))
   $s = New-Object Text.StringBuilder; [void]$s.Append("// Made by tools/aordos.ps1 from firmware/aordos/pictures. Do not edit.`n")
   $files = @(Get-ChildItem "$sketch\pictures\*.jpg" | Sort-Object Name)

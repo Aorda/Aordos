@@ -19,7 +19,7 @@ struct Member {
   void (*set)(Object &, const Value &);
 };
 struct Class {
-  enum Flag : uint8_t { CREATABLE = 1, SERVICE = 2 };
+  enum Flag : uint8_t { CREATABLE = 1, SERVICE = 2, LOOSE = 4 };   // LOOSE: only there so that scripts can use it. It remembers any property and does nothing
   const char *name; Class *base; uint8_t flags;
   const Member *members; int memberCount;
   Object *(*create)(World &);
@@ -102,5 +102,8 @@ enum { M_ClassName, M_Name, M_Parent, M_Archivable, M_Changed, M_ChildAdded, M_C
 #define READABLE(name, type, get) { Member::PROPERTY, name, Type::type, Member::READ_ONLY | Member::NO_SAVE, 0, 0, get, nullptr }
 #define EVENT(name) { Member::EVENT, name, Type::NIL, 0, 0, 0, nullptr, nullptr }
 #define COUNT(a) (int)(sizeof(a) / sizeof *(a))
+#define BUILDER(T, C) [](World &w) -> Object * { return new T(w, C); }
+#define CLASS(var, name, base, flags, members, T) Class var = { name, &base, flags, members, COUNT(members), BUILDER(T, var) }
+#define PLAIN(var, name, base, flags, T) Class var = { name, &base, flags, nullptr, 0, BUILDER(T, var) }
 
 }

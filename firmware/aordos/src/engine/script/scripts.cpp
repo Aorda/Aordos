@@ -184,6 +184,18 @@ void Scripts::startUnder(Object &o, bool local) {
   Walk::go(o, local, all);
   for (int i = 0; i < all.count; i++) { if (!all[i]->destroyed) start(*all[i]); all[i]->release(); }
 }
+// Luau searches by itself, but only as fast as scripts use new memory. A removed castle should not wait for that
+void Scripts::clean() { if (world.litter && lua_gc(vm.L, LUA_GCSTEP, 6)) world.litter--; }
+void Scripts::startArrivals() {
+  if (!world.arrivals.count) return;
+  List<Object *> now; for (int i = 0; i < world.arrivals.count; i++) now.add(world.arrivals[i]);
+  world.arrivals.count = 0;
+  for (int i = 0; i < now.count; i++) {
+    Object &o = *now[i];
+    if (!o.destroyed && o.parent) { if (isA(o.cls, BaseScriptClass)) { if (((BaseScript &)o).enabled) start((BaseScript &)o); } else { startUnder(o, false); startUnder(o, true); } }
+    o.release();
+  }
+}
 int Scripts::require(lua_State *L, BaseScript &m) {
   lua_getref(L, modulesRef); lua_rawgeti(L, -1, (int)(m.id & 0x7FFFFFFF));
   if (!lua_isnil(L, -1)) return 1;

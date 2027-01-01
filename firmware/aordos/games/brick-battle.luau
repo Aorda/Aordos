@@ -1,0 +1,18 @@
+--@game
+--@name Brick Battle
+--@color #C4281C
+--@part Block 0.6,0.7,-0.6 4.6,1.4,4.6 #C4281C
+--@part Block 0.6,2.1,-0.6 4.4,1.4,4.4 #F2F3F3
+--@part Block 0.6,3.5,-0.6 4.6,1.4,4.6 #C4281C
+--@part Block 0.6,4.9,-0.6 4.4,1.4,4.4 #F2F3F3
+--@part Block 0.6,5.9,-0.6 5.4,0.7,5.4 #C4281C
+--@part Block -1.5,6.8,1.5 1.2,1.2,1.2 #C4281C
+--@part Block 2.7,6.8,1.5 1.2,1.2,1.2 #C4281C
+--@part Block 2.7,6.8,-2.7 1.2,1.2,1.2 #C4281C
+--@part Block -1.5,6.8,-2.7 1.2,1.2,1.2 #C4281C
+--@part Ball -2,2.6,2 2.6,2.6,2.6 #F58624 0,0,0 glow
+--@part Ball -2,2.6,2.7 1.7,1.7,1.7 #FFE27A 0,0,0 glow
+--@part Block -3.6,0.5,2.8 1.6,0.8,1 #F2F3F3 30,0,20
+--@part Block 0.6,0.5,3.2 1.4,0.8,1 #C4281C -25,0,-15
+-- The level itself is brick-battle.rbxl, a Roblox place file with all parts and scripts.
+-- tools/roblox-levels/brick_battle.py makes it. Code could stand here as well; it would run as one more script.

@@ -5,7 +5,7 @@
 namespace engine {
 namespace render {
 
-struct Stats { int drawn, faces, missed, lines;   // missed: faces that found no room
+struct Stats { int drawn, hidden, faces, missed, lines;   // hidden: how many of the drawn were left out after all, behind others. missed: faces that found no room
   uint32_t pixels, sortUs, drawUs, clearUs, copyUs; };   // the last two: parts of drawUs, for sharp pictures. Waiting for the screen is left out
 extern Stats stats;
 

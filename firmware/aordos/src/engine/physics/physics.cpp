@@ -42,6 +42,7 @@ void Physics::moved(int id) {
   takeOut(id); put(id);
 }
 void Physics::removed(int id) {
+  if (bonds.count) breakBonds(id);
   takeOut(id);
   if (movers.count) for (int i = 0; i < movers.count; i++) { Mover &m = *movers[i]; V3 d = scene[m.body].cf.p - scene[id].cf.p; float r = scene[id].radius + 12; if (m.asleep && dot(d, d) < r * r) { m.asleep = false; m.calm = 0; } }
   for (int i = touching.count - 1; i >= 0; i--) if (touching[i].a == id || touching[i].b == id) touching.removeFast(i);
@@ -121,6 +122,9 @@ void Physics::collide(Walker &w, V3 &p) {
     for (int i = 0; i < n; i++) {
       Body &b = scene[close[i]];
       V3 a = toObject(b.cf, { p.x, p.y + low, p.z }), up = unrotate(b.cf, { 0, high - low, 0 }), m;
+      // Nearly always it is clearly beside the part
+      auto beside = [](float a, float way, float half) { float b = a + way; return fminf(a, b) > half + WIDTH || fmaxf(a, b) < -half - WIDTH; };
+      if (beside(a.x, up.x, b.half.x) || beside(a.y, up.y, b.half.y) || beside(a.z, up.z, b.half.z)) continue;
       // The distance along the capsule's middle line has one lowest point; close in on it
       float t0 = 0, t1 = 1;
       for (int k = 0; k < 9; k++) { float u = t0 + (t1 - t0) * 0.38f, v = t0 + (t1 - t0) * 0.62f; if (distanceTo(b, a + up * u, m) < distanceTo(b, a + up * v, m)) t1 = v; else t0 = u; }
@@ -188,12 +192,13 @@ void Physics::holdJoints(bool drawn) {
   bool all = jointsMoved;
   if (!drawn) jointsMoved = false;
   for (int i = 0; i < chain.count; i++) {
-    Joint &j = *chain[i].joint; bool back = chain[i].back;
-    Body &from = scene[back ? j.b : j.a], &to = scene[back ? j.a : j.b];
+    const Link &link = chain[i]; Body &from = scene[link.from], &to = scene[link.to];
     if (scene[from.root].anchored) { if (!all || drawn) continue; }   // hangs on something that stands still
     else if (from.mover && from.mover->asleep) continue;
-    CF own = j.c0 * j.transform * inverse(j.c1), at = (drawn ? from.drawn : from.cf) * (back ? inverse(own) : own);
-    if (drawn) to.drawn = at; else { to.cf = at; to.drawn = at; moved(back ? j.a : j.b); }
+    CF at = drawn ? from.drawn : from.cf;
+    if (!link.joint) at = at * places[link.place];
+    else { const Joint &j = *link.joint; CF own = j.c0 * j.transform * inverse(j.c1); at = at * (link.back ? inverse(own) : own); }
+    if (drawn) to.drawn = at; else { to.cf = at; to.drawn = at; moved(link.to); }
   }
 }
 

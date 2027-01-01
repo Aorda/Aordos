@@ -54,6 +54,29 @@ void endSharp() {
   forgetItems();
 }
 
+static const int LARGEST_LINES = hw::W3;
+#define TWO_DEPTHS(name) uint32_t name = z >> 16; z += step; name |= z & 0xFFFF0000; z += step
+// Near things are drawn first, so the pixels of later ones are often hidden. Two at a time: both seen, both hidden, or one of them
+static inline uint32_t hiddenHalves(uint32_t old, uint32_t a) {   // 0xFFFF in each half where the old pixel is at least as near
+#ifdef __ARM_FEATURE_SIMD32
+  uint32_t r; asm("usub16 %0, %1, %2\n\tsel %0, %3, %4" : "=&r"(r) : "r"(old), "r"(a), "r"(0xFFFFFFFF), "r"(0) : "cc"); return r;
+#else
+  return ((old & 0xFFFF) >= (a & 0xFFFF) ? 0xFFFF : 0) | (old >> 16 >= a >> 16 ? 0xFFFF0000 : 0);
+#endif
+}
+static inline void runBehind(uint16_t *d, uint16_t *q, int n, uint32_t z, int32_t step, uint16_t color) {
+  if ((uintptr_t)d & 2) { if ((z >> 16) > *d) { *d = z >> 16; *q = color; } d++; q++; z += step; n--; }
+  const uint32_t two = color | color << 16;
+  for (; n >= 2; n -= 2, d += 2, q += 2) {
+    TWO_DEPTHS(a);
+    const uint32_t h = hiddenHalves(*(uint32_t *)d, a);
+    if (!h) { *(uint32_t *)d = a; *(uint32_t *)q = two; }
+    else if (!(h & 0xFFFF)) { *d = a; *q = color; }
+    else if (!(h >> 16)) { d[1] = a >> 16; q[1] = color; }
+  }
+  if (n > 0 && (z >> 16) > *d) { *d = z >> 16; *q = color; }
+}
+
 // Fills a flat face with corners in order. Depth is 1 / distance, which is exact along straight lines.
 static void fill(const Corner *p, int n, uint16_t color) {
   float a0 = 1e9f, a1 = -1e9f;
@@ -71,18 +94,24 @@ static void fill(const Corner *p, int n, uint16_t color) {
   bx /= best; by /= best; bz = p[0].near;
   const float SCALE = 65535.0f * 65536.0f;
   int32_t step = (int32_t)clampf(bx * SCALE, -2.1e9f, 2.1e9f);
+  // Where each line begins and ends. Going around a face, every line is crossed once on the way there and once on the way back
+  static float cross[2][LARGEST_LINES];
+  for (int i = 0; i < n; i++) {
+    const Corner *a = &p[i], *b = &p[i + 1 == n ? 0 : i + 1];
+    const int back = a->across > b->across;
+    if (back) std::swap(a, b);   // the same way for both faces at this edge, so that no gap is left between them
+    const int l0 = std::max(first, (int)ceilf(a->across - 0.5f)), l1 = std::min(last, (int)ceilf(b->across - 0.5f) - 1);
+    if (l0 > l1) continue;
+    const float slope = (b->along - a->along) / (b->across - a->across), x0 = a->along + (0.5f - a->across) * slope;
+    for (int l = l0; l <= l1; l++) cross[back][l] = x0 + l * slope;
+  }
+  const float corner = bz - bx * (p[0].along - 0.5f) - by * (p[0].across - 0.5f);
   for (int l = first; l <= last; l++) {
-    float c = l + 0.5f, lo = 1e9f, hi = -1e9f;
-    for (int i = 0; i < n; i++) {
-      const Corner &a = p[i], &b = p[i + 1 == n ? 0 : i + 1];
-      if ((a.across <= c) != (b.across <= c)) { float x = a.along + (c - a.across) * (b.along - a.along) / (b.across - a.across); lo = std::min(lo, x); hi = std::max(hi, x); }
-    }
-    int from = std::max(0, (int)ceilf(lo - 0.5f)), to = std::min(LINE - 1, (int)ceilf(hi - 0.5f) - 1), k = to - from + 1;
+    const float x0 = cross[0][l], x1 = cross[1][l];
+    const int from = std::max(0, (int)ceilf(std::min(x0, x1) - 0.5f)), to = std::min(LINE - 1, (int)ceilf(std::max(x0, x1) - 0.5f) - 1), k = to - from + 1;
     if (k <= 0) continue;
     stats.pixels += k;
-    uint32_t z = (uint32_t)clampf((bz + bx * (from + 0.5f - p[0].along) + by * (c - p[0].across)) * SCALE, 0, 4.29e9f);
-    uint16_t *d = depth + l * LINE + from, *q = picture + l * LINE + from;
-    do { uint16_t near = z >> 16; if (near > *d) { *d = near; *q = color; } d++; q++; z += step; } while (--k);
+    runBehind(depth + l * LINE + from, picture + l * LINE + from, k, (uint32_t)clampf((corner + bx * from + by * l) * SCALE, 0, 4.29e9f), step, color);
   }
 }
 
@@ -131,7 +160,6 @@ static inline void pair(uint16_t *d, uint16_t *q, uint32_t a, uint32_t two) {
   if ((a & 0xFFFF) >= (old & 0xFFFF)) { d[0] = a; q[0] = two; }
   if (a >> 16 >= old >> 16) { d[1] = a >> 16; q[1] = two; }
 }
-#define TWO_DEPTHS(name) uint32_t name = z >> 16; z += step; name |= z & 0xFFFF0000; z += step
 static void run(uint16_t *d, uint16_t *q, int n, uint32_t z, int32_t step, uint16_t color) {
   const uint32_t two = color | color << 16;
   if ((uintptr_t)q & 2) { one(d++, q++, z, color); z += step; n--; }
@@ -467,6 +495,37 @@ static void clear(const Light &light, bool again = false) {   // again: with the
 
 static float focusOf(const View &v, float height) { return height * 0.5f / tanf(v.fov * (float)M_PI / 360); }
 
+// ---- Leaving out what is hidden ----
+// Behind a wall there is often half of the world. Once the nearest things are drawn, 'wall' holds for each tile of
+// 16 x 16 pixels the farthest depth in it. A part that lies behind all tiles it could touch does not have to be drawn.
+static const int TILE = 16; static uint16_t wall[hw::W3 / TILE][hw::H3 / TILE]; static bool walls = false;
+static inline uint32_t farther(uint32_t a, uint32_t b) {   // the smaller one, for both halves
+#ifdef __ARM_FEATURE_SIMD32
+  uint32_t r; asm("usub16 %0, %1, %2\n\tsel %0, %2, %1" : "=&r"(r) : "r"(a), "r"(b) : "cc"); return r;
+#else
+  return std::min(a & 0xFFFF, b & 0xFFFF) | std::min(a >> 16, b >> 16) << 16;
+#endif
+}
+static void findWalls() {
+  for (int x = 0; x < hw::W3 / TILE; x++) for (int y = 0; y < hw::H3 / TILE; y++) {
+    const uint32_t *d = (const uint32_t *)(depth + x * TILE * LINE + y * TILE); uint32_t m = 0xFFFFFFFF;
+    for (int l = 0; l < TILE && m; l++, d += LINE / 2) for (int i = 0; i < TILE / 2; i++) m = farther(m, d[i]);
+    wall[x][y] = std::min(m & 0xFFFF, m >> 16);
+  }
+  walls = true;
+}
+static bool hidden(V3 c, V3 x, V3 y, V3 z) {   // centre and half edges in camera space
+  const V3 e = { fabsf(x.x) + fabsf(y.x) + fabsf(z.x), fabsf(x.y) + fabsf(y.y) + fabsf(z.y), fabsf(x.z) + fabsf(y.z) + fabsf(z.z) };
+  const float z0 = c.z - e.z, z1 = c.z + e.z;
+  if (z0 <= NEAR) return false;
+  const float near = 1 / z0, far = 1 / z1; const uint32_t nearest = (uint32_t)(near * front * 65535) + 2;
+  auto low = [&](float v) { return v * focus * (v > 0 ? far : near); }; auto high = [&](float v) { return v * focus * (v > 0 ? near : far); };
+  const int x0 = std::max(0, (int)(LINES * 0.5f + low(c.x - e.x) - 1)) / TILE, x1 = std::min(LINES - 1, std::max(0, (int)(LINES * 0.5f + high(c.x + e.x) + 1))) / TILE;
+  const int y0 = std::max(0, (int)(LINE * 0.5f + low(c.y - e.y) - 1)) / TILE, y1 = std::min(LINE - 1, std::max(0, (int)(LINE * 0.5f + high(c.y + e.y) + 1))) / TILE;
+  for (int i = x0; i <= x1; i++) for (int k = y0; k <= y1; k++) if (wall[i][k] < nearest) return false;
+  return true;
+}
+
 static V3 right, up, ahead;
 static int count = 0;
 // Finds out what can be seen, and sorts it
@@ -503,12 +562,16 @@ static void prepare(Scene &scene) {
 }
 static void drawItems(Scene &scene) {
   const V3 eye = scene.view.cf.p;
+  walls = false;
+  const bool many = !smooth && count >= 60;   // looking for walls takes 0.3 ms
   for (int i = 0; i < count; i++) {
+    if (many && (i == count / 5 || i == count / 2)) findWalls();
     const Body &b = scene[items[i].id];
     V3 d = b.drawn.p - eye;
     solid = 32 - (b.transparency * 32 + 127) / 255; scenery = b.mesh && solid == 32;
     auto see = [&](V3 v) { return V3{ dot(v, right), dot(v, up), dot(v, ahead) }; };
     V3 c = see(d), x = see(b.drawn.right()) * b.half.x, y = see(b.drawn.up()) * b.half.y, z = see(b.drawn.back()) * b.half.z;
+    if (walls && hidden(c, x, y, z)) { stats.hidden++; continue; }
     if (b.photo) { if (smooth) notePhoto(b.photo, c, x, y); }
     else if (b.shape == BOX && !b.mesh) drawBox(b, c, x, y, z); else drawMesh(b, c, x, y, z);
   }

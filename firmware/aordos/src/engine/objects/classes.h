@@ -13,7 +13,7 @@ public:
   CF cf = IDENTITY; V3 size = { 4, 1, 2 }, color = { 0.6392157f, 0.6352941f, 0.6470588f };
   float transparency = 0, reflectance = 0;
   bool anchored = false, canCollide = true, canTouch = true, canQuery = true, castShadow = true, massless = false, locked = false;
-  int material = 256;
+  int material = 256, form = 0, surfaces[6] = {};   // surfaces: right, top, back, left, bottom, front, like NormalId
   V3 velocity = {}, spin = {};
   int body = -1;                              // its place in the scene while it is in the Workspace
   const CF &where() const;                    // where it is now; cf only counts while it is not in the Workspace
@@ -75,11 +75,13 @@ protected:
 private:
   bool attach(); void detach(); void setState(int s);
   Link limbs[4], neck; bool attached = false; void fallApart();
+public:
+  V3 target = {}; bool holding = false; float swing = 0;   // where it aims, whether a tool is in its right hand, and how much is left of a blow with it, from 1 to 0
 };
 
 class Camera : public Object { public: CF cf = lookAt({ 0, 20, 30 }, { 0, 5, 0 }), focus = IDENTITY; float fov = 70; int type = 5; Link subject; using Object::Object; };
-class Player : public Object { public: Link character, team; double userId = 1; float respawn = -1; using Object::Object; };
-class Players : public Object { public: Link local; bool autoLoad = true; float respawnTime = 5; using Object::Object; Player *join(const char *name); void announce(Player &p); void spawn(Player &p); void step(float dt); };
+class Player : public Object { public: Link character, team, mouse, held; double userId = 1; float respawn = -1; using Object::Object; };
+class Players : public Object { public: Link local; bool autoLoad = true; float respawnTime = 5; using Object::Object; Player *join(const char *name); void announce(Player &p); void spawn(Player &p); void step(float dt); void holdTool(Player &p); void equip(Player &p, Object *tool); };
 class Workspace : public Model { public: Link camera; float gravity = 196.2f, bottom = -500; bool falling = true; int signals = 2; using Model::Model; protected: void changed(const Member &m) override; };
 class Lighting : public Object {
 public:
@@ -100,7 +102,7 @@ class Vector3Value : public Object { public: V3 value = {}; using Object::Object
 class CFrameValue : public Object { public: CF value = IDENTITY; using Object::Object; };
 class Color3Value : public Object { public: V3 value = {}; using Object::Object; };
 
-class BaseScript : public Object { public: Text source; bool enabled = true, started = false; using Object::Object; };
+class BaseScript : public Object { public: Text source; bool enabled = true, started = false; using Object::Object; protected: void entered() override; void changed(const Member &) override; };
 class InputObject : public Object { public: int key = 0, input = 22, state = 4; V3 position = {}, delta = {}; using Object::Object; };
 class Bindable : public Object { public: using Object::Object; };   // BindableEvent, RemoteEvent: on Aordos both ends are here
 
@@ -115,12 +117,12 @@ public:
 float ease(int style, int direction, float t);
 void breakJoints(Object &o);                  // removes all joints below an object, and those of a part
 
-extern Class PVInstanceClass, BasePartClass, PartClass, WedgePartClass, CornerWedgeClass, SpawnClass, ModelClass, WorkspaceClass, JointClass, MotorClass, WeldClass, WeldConstraintClass,
+extern Class StringValueClass, PVInstanceClass, BasePartClass, PartClass, WedgePartClass, CornerWedgeClass, SpawnClass, ModelClass, WorkspaceClass, JointClass, MotorClass, WeldClass, WeldConstraintClass,
   HumanoidClass, CameraClass, PlayerClass, PlayersClass, LightingClass, DataModelClass, BaseScriptClass, ScriptClass, LocalScriptClass, ModuleScriptClass, InputObjectClass, TweenClass,
   RunServiceClass, UserInputServiceClass, BindableEventClass, RemoteEventClass, ValueBaseClass, LuaSourceClass;
 // Events that the engine itself fires
 extern const Member BASEPART_MEMBERS[], HUMANOID_MEMBERS[], PLAYERS_MEMBERS[], PLAYER_MEMBERS[], RUN_MEMBERS[], INPUT_MEMBERS[], TWEEN_MEMBERS[], BINDABLE_MEMBERS[], REMOTE_MEMBERS[], VALUE_CHANGED[];
-enum { P_CFrame, P_Position, P_Touched, P_TouchEnded };
+enum { P_CFrame, P_Position, P_Touched, P_TouchEnded, P_Size, P_Color };
 enum { H_Health, H_Died, H_HealthChanged, H_StateChanged, H_Running, H_Jumping, H_FreeFalling, H_MoveToFinished, H_Touched };
 enum { PS_PlayerAdded, PS_PlayerRemoving };
 enum { PL_CharacterAdded, PL_CharacterRemoving, PL_Character };

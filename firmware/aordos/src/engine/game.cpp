@@ -3,6 +3,8 @@
 #include <string.h>
 #include "../core/shell.h"
 #include "../hw/hw.h"
+#include "objects/tools.h"
+#include "place/place.h"
 #include "render/render.h"
 #include "script/scripts.h"
 
@@ -15,7 +17,7 @@ static char stopped[300];
 static float leftover = 0, yaw = 0, pitch = -0.35f, zoom = 14;   // leftover: time not yet used by a physics step
 static float turnX = 0, turnY = 0, seen = 14;
 static Controls shown;
-static struct { enum Job : uint8_t { NONE, STICK, JUMP, LOOK } job; int x, y; InputObject *object; } fingers[5];
+static struct { enum Job : uint8_t { NONE, STICK, JUMP, LOOK } job; int x, y; InputObject *object; float moved; double since; } fingers[5];
 static bool held[8];              // forward, back, left, right, jump, and the arrow keys
 static Numbers count;
 
@@ -37,7 +39,7 @@ static Humanoid *human() {
   return c && isA(c->cls, ModelClass) ? ((Model *)c)->human : nullptr;
 }
 
-bool open(const char *name, const char *source, size_t size, char *error, int errorSize) {
+bool open(const char *name, const char *source, size_t size, char *error, int errorSize, const uint8_t *file, size_t fileSize) {
   close();
   stopped[0] = 0; written = 0; leftover = 0; yaw = 0; pitch = -0.35f; zoom = seen = 14; turnX = turnY = 0;
   memset(fingers, 0, sizeof fingers); memset(held, 0, sizeof held); shown = {}; count = {};
@@ -48,6 +50,13 @@ bool open(const char *name, const char *source, size_t size, char *error, int er
   scripts = make<Scripts>(*world);
   if (!scripts || !scripts->open()) return fail("There is not enough memory for this game.");
   scripts->output = output;
+  if (!file && place::isPlace((const uint8_t *)source, size)) { file = (const uint8_t *)source; fileSize = size; source = ""; size = 0; }
+  if (file) {
+    place::Report r; world->workspace->signals = 1;   // old games expect events at once. A place that wants them deferred says so
+    if (const char *why = place::load(*world, file, fileSize, r)) return fail(why);
+    world->joinSurfaces(*world->workspace);
+    shell::log("[game] %d objects, %d parts, %d scripts%s%s", r.objects, r.parts, r.scripts, r.skipped ? " | left out: " : "", r.skippedNames);
+  }
   Player *player = world->players->join("Player1");
   BaseScript *main = (BaseScript *)world->create(ScriptClass);
   if (!player || !main || !main->source.set(source, size)) return fail("There is not enough memory for this game.");
@@ -61,6 +70,7 @@ bool open(const char *name, const char *source, size_t size, char *error, int er
   if (world->players->autoLoad) world->players->spawn(*player);
   scripts->flush();
   scripts->startUnder(*world->game, true);
+  scripts->startArrivals();
   scripts->flush();
   world->cleanUp();
   if (Humanoid *h = human()) if (BasePart *r = h->root()) { float x, z; toAngles(r->where(), x, yaw, z); }
@@ -93,6 +103,47 @@ static InputObject *newInput(int kind, int key, float x, float y) {
   if (o) { o->hold(); o->input = kind; o->key = key; o->state = 0; o->position = { x, y, 0 }; }
   return o;
 }
+// A short tap, or a key: what lies under that place of the screen? Then the tool in the hand is used
+static void use(float x, float y) {
+  Player *p = (Player *)world->find(world->players->local); MouseObject *m = p ? (MouseObject *)world->find(p->mouse) : nullptr; Humanoid *h = human();
+  if (!m) return;
+  struct Own { World *w; uint16_t group; } own = { world, (uint16_t)(h ? h->walker.group : 0) };
+  auto seen = [](int id, void *d) { Own &o = *(Own *)d; const Body &b = o.w->scene[id]; return b.owner && b.transparency < 250 && !(b.group && b.group == o.group); };
+  const View &v = world->scene.view; V3 way = render::ray(v, x, y); Hit hit;
+  bool found = world->physics.raycast(v.cf.p, way * 1000, hit, seen, &own);
+  m->from = v.cf.p; m->hit = found ? hit.point : v.cf.p + way * 1000; m->target = World::link(found ? (Object *)world->scene[hit.body].owner : nullptr); m->x = x; m->y = y;
+  if (h) h->target = m->hit;
+  if (Object *t = world->find(m->target)) if (Object *c = t->findClass(ClickDetectorClass)) if (length(t->world.find(m->target) ? ((BasePart *)t)->where().p - (h && h->root() ? h->root()->where().p : v.cf.p) : V3{}) <= ((ClickDetector *)c)->reach + 8) { Value w = Value::of((Object *)p); c->fire(CLICK_MEMBERS[CD_MouseClick], &w, 1); }
+  m->fire(MOUSE_MEMBERS[MO_Button1Down]);
+  Object *held = world->find(p->held);
+  if (held && &held->cls == &ToolClass && ((Tool *)held)->enabled) { held->fire(TOOL_MEMBERS[TO_Activated]); held->fire(TOOL_MEMBERS[TO_Deactivated]); }
+  m->fire(MOUSE_MEMBERS[MO_Button1Up]);
+  scripts->flush();
+}
+// The tools the player has, in the same order all the time: first the one in the hand, if it was the first, and so on
+static Object *toolAt(int i) {
+  Player *p = world ? (Player *)world->find(world->players->local) : nullptr; Object *pack = p ? p->findClass(BackpackClass) : nullptr, *c = p ? world->find(p->character) : nullptr;
+  uint32_t last = 0;   // sorted by their numbers, which are given in the order of creation
+  for (;; i--) {
+    Object *best = nullptr;
+    Object *const places[2] = { pack, c };
+    for (Object *o : places) if (o) for (int k = 0; k < o->children.count; k++) { Object *t = o->children[k]; if ((&t->cls == &ToolClass || &t->cls == &HopperBinClass) && t->id > last && (!best || t->id < best->id)) best = t; }
+    if (!best || i == 0) return best;
+    last = best->id;
+  }
+}
+bool tool(int i, char *name, int size, bool &held) {
+  Object *t = toolAt(i); Player *p = t ? (Player *)world->find(world->players->local) : nullptr;
+  if (!t) return false;
+  snprintf(name, size, "%s", t->name()); held = world->find(p->held) == t;
+  return true;
+}
+void equip(int i) { Object *t = world && !stopped[0] ? toolAt(i) : nullptr; if (t) { world->players->equip(*(Player *)world->find(world->players->local), t); scripts->flush(); } }
+const char *shownText(bool &small) {   // a Message fills the middle of the screen, a Hint a line at the top
+  if (!world || !world->messages.count) return nullptr;
+  Message *m = (Message *)world->messages[world->messages.count - 1]; small = &m->cls == &HintClass;
+  return m->text.size() ? m->text.get() : nullptr;
+}
 static void askJump() { Object *uis = world->service("UserInputService"); uis->fire(INPUT_MEMBERS[I_JumpRequest]); if (Humanoid *h = human()) h->jump = true; }
 
 void input(const Event &e) {
@@ -102,6 +153,9 @@ void input(const Event &e) {
     static const int MOVES[8] = { 'w', 's', 'a', 'd', 32, 273, 274, 0 };
     for (int i = 0; i < 7; i++) if (code == MOVES[i]) held[i] = down;
     if (code == 32 && down) askJump();
+    if (down && code >= '1' && code <= '9') equip(code - '1');
+    if (down && (code == 13 || code == 'f')) use(400, 200);
+    if (Player *p = (Player *)world->find(world->players->local)) if (Object *m = world->find(p->mouse)) { char k[2] = { (char)code, 0 }; if (code < 127) { Value v = Value::of(k); m->fire(MOUSE_MEMBERS[down ? MO_KeyDown : MO_KeyUp], &v, 1); } }
     if (InputObject *o = newInput(8, code, 0, 0)) { scripts->keys(code, down); o->state = down ? 0 : 2; tell(o, down ? I_Began : I_Ended, false); o->release(); }
     return;
   }
@@ -113,11 +167,13 @@ void input(const Event &e) {
     f.job = jx * jx + jy * jy < (JUMP_SIZE + 14) * (JUMP_SIZE + 14) ? f.JUMP : stickFree && e.x < 340 && e.y > 170 ? f.STICK : f.LOOK;
     if (f.job == f.JUMP) { shown.jumping = true; askJump(); }
     if (f.job == f.STICK) { shown.stick = true; shown.stickX = shown.knobX = e.x; shown.stickY = shown.knobY = e.y; }
-    f.object = newInput(7, 0, e.x, e.y);
+    f.object = newInput(7, 0, e.x, e.y); f.moved = 0; f.since = world->time;
     if (f.object) tell(f.object, I_Began, f.job != f.LOOK);
   } else {
     if (f.job == f.STICK) { shown.knobX += dx; shown.knobY += dy; if (e.kind == Event::TOUCH_UP) shown.stick = false; }
+    f.moved += fabsf(dx) + fabsf(dy);
     if (f.job == f.LOOK) { turnX += dx; turnY += dy; }
+    const bool tapped = e.kind == Event::TOUCH_UP && f.job == f.LOOK && f.moved < 24 && world->time - f.since < 0.45;
     if (f.job == f.JUMP && e.kind == Event::TOUCH_UP) shown.jumping = false;
     if (f.object) {
       f.object->position = { (float)e.x, (float)e.y, 0 }; f.object->delta = { dx, dy, 0 }; f.object->state = e.kind == Event::TOUCH_UP ? 2 : 1;
@@ -125,6 +181,7 @@ void input(const Event &e) {
       if (e.kind == Event::TOUCH_UP && f.object) { f.object->release(); f.object = nullptr; }
     }
     if (e.kind == Event::TOUCH_UP) f.job = f.NONE;
+    if (tapped) use(e.x, e.y);
   }
   f.x = e.x; f.y = e.y;
 }
@@ -187,16 +244,17 @@ void update(float dt) {
   while (leftover >= Physics::STEP) {
     leftover -= Physics::STEP;
     humans([](Humanoid &h) { h.before(); });
+    w.beforeStep(Physics::STEP);
     w.findJoints();
     w.physics.step();
     humans([](Humanoid &h) { h.after(Physics::STEP); });
     s.flush();
   }
   uint32_t t2 = hw::micros();
-  s.wake(w.time); fire(R_Heartbeat, &delta, 1); fire(R_PostSimulation, &delta, 1);
+  s.clean(); s.startArrivals(); s.wake(w.time); fire(R_Heartbeat, &delta, 1); fire(R_PostSimulation, &delta, 1);
   w.players->step(dt); s.flush();
   humans([&](Humanoid &h) { h.animate(dt); });
-  w.findJoints();
+  w.findJoints(); w.afterFrame(dt);
   w.physics.drawBetween(leftover / Physics::STEP);
   follow(dt);
   s.renderStep(dt); fire(R_PreRender, &delta, 1); fire(R_RenderStepped, &delta, 1);

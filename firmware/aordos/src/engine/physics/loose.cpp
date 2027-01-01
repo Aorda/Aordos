@@ -15,29 +15,50 @@ static V3 easeOf(const Mover &m, const CF &c, V3 v) { return rotate(c, turn(m.ea
 
 // ---- What moves together ----
 void Physics::arrange() {
-  int top = scene.top();
+  const int top = scene.top();
+  chain.count = places.count = 0; jointsMoved = true;
   for (int i = 0; i < top; i++) { Body &b = scene[i]; if (b.used) b.root = b.anchored ? i : -1; }
   for (int i = 0; i < walkers.count; i++) if (walkers[i]->body >= 0) scene[walkers[i]->body].root = walkers[i]->body;
-  chain.count = 0; jointsMoved = true;
-  auto spread = [&] {   // from the bodies that lead, along the joints, to all others
-    for (bool more = true; more;) {
-      more = false;
-      for (int i = 0; i < joints.count; i++) {
-        Joint &j = *joints[i];
-        if (!j.on || j.a < 0 || j.b < 0) continue;
-        Body &a = scene[j.a], &b = scene[j.b];
-        if (a.root >= 0 && b.root < 0) { b.root = a.root; chain.add({ &j, false }); more = true; }
-        else if (b.root >= 0 && a.root < 0) { a.root = b.root; chain.add({ &j, true }); more = true; }
-      }
+  const int all = joints.count + bonds.count;
+  if (top && all) {
+    // For every body, the list of what it is joined to. Edge e belongs to joint or bond e / 2; its last bit says from which side
+    struct Room { int *p; size_t n; Room(size_t c) : p((int *)take(c * sizeof(int))), n(c) {} ~Room() { giveBack(p, n * sizeof(int)); } } first(top), next(all * 2), line(top);
+    if (!first.p || !next.p || !line.p) return;
+    for (int i = 0; i < top; i++) first.p[i] = -1;
+    auto ends = [&](int k, int &a, int &b) { if (k < joints.count) { a = joints[k]->on ? joints[k]->a : -1; b = joints[k]->b; } else { a = bonds[k - joints.count].a; b = bonds[k - joints.count].b; } return a >= 0 && b >= 0; };
+    for (int k = all - 1; k >= 0; k--) {
+      int a, b;
+      if (!ends(k, a, b)) continue;
+      next.p[k * 2] = first.p[a]; first.p[a] = k * 2; next.p[k * 2 + 1] = first.p[b]; first.p[b] = k * 2 + 1;
     }
-  };
-  spread();
-  for (;;) {   // of joined parts that hang on nothing, the largest leads
-    int best = -1; float size = -1;
-    for (int i = 0; i < joints.count; i++) { Joint &j = *joints[i]; if (!j.on || j.a < 0 || j.b < 0) continue; for (int k = 0; k < 2; k++) { int id = k ? j.b : j.a; Body &b = scene[id]; float v = b.half.x * b.half.y * b.half.z; if (b.root < 0 && v > size) { size = v; best = id; } } }
-    if (best < 0) break;
-    scene[best].root = best;
-    spread();
+    int n = 0;
+    auto spread = [&](int done) {   // from the bodies in line, along everything that holds, to all others
+      for (; done < n; done++) {
+        const int from = line.p[done];
+        for (int e = first.p[from]; e >= 0; e = next.p[e]) {
+          int a, b; const int k = e / 2; ends(k, a, b); const int to = e & 1 ? a : b;
+          if (scene[to].root >= 0) continue;
+          scene[to].root = scene[from].root; line.p[n++] = to;
+          if (k < joints.count) chain.add({ joints[k], (bool)(e & 1), from, to, -1 });
+          else if (!scene[scene[from].root].anchored) { places.add(inverse(scene[from].cf) * scene[to].cf); chain.add({ nullptr, false, from, to, places.count - 1 }); }   // what hangs on something anchored never moves
+        }
+      }
+    };
+    for (int i = 0; i < top; i++) if (scene[i].used && scene[i].root >= 0) line.p[n++] = i;
+    spread(0);
+    for (int i = 0; i < top; i++) {   // of joined parts that hang on nothing, the largest leads
+      if (!scene[i].used || scene[i].root >= 0 || first.p[i] < 0) continue;
+      const int began = n; int best = i; float size = -1;
+      scene[i].root = i; line.p[n++] = i;
+      for (int k = began; k < n; k++) {
+        const int id = line.p[k]; const Body &b = scene[id]; float v = b.half.x * b.half.y * b.half.z;
+        if (v > size) { size = v; best = id; }
+        for (int e = first.p[id]; e >= 0; e = next.p[e]) { int a, c; ends(e / 2, a, c); const int to = e & 1 ? a : c; if (scene[to].root < 0) { scene[to].root = i; line.p[n++] = to; } }
+      }
+      for (int k = began; k < n; k++) scene[line.p[k]].root = -1;
+      n = began; scene[best].root = best; line.p[n++] = best;
+      spread(began);
+    }
   }
   for (int i = 0; i < movers.count; i++) movers[i]->keep = false;
   for (int i = 0; i < top; i++) {
@@ -80,6 +101,33 @@ void Physics::weigh(Mover &m) {
   const float inv[9] = { (e * i - f * f) * q, (c * f - b * i) * q, (b * f - c * e) * q, (c * f - b * i) * q, (a * i - c * c) * q, (b * c - a * f) * q, (b * f - c * e) * q, (b * c - a * f) * q, (a * e - b * b) * q };
   for (int k = 0; k < 9; k++) m.ease[k] = inv[k];
   m.mass = mass; m.middle = middle;
+}
+
+// ---- Bonds ----
+void Physics::bond(int id, bool (*want)(int, int, V3, void *), void *data) {
+  const Body &a = scene[id]; const float E = 0.1f;   // old levels are not built exactly
+  float reach = a.radius + E; int close[200], n = 0;
+  near(a.cf.p.x - reach, a.cf.p.z - reach, a.cf.p.x + reach, a.cf.p.z + reach, [&](int k) { if (k != id && n < 200) { V3 d = scene[k].cf.p - a.cf.p; float r = reach + scene[k].radius; if (dot(d, d) < r * r) close[n++] = k; } });
+  for (int i = 0; i < n; i++) {
+    const Body &b = scene[close[i]];
+    // Which of the six sides of a looks at b? They must lie on each other there, and overlap in the other two directions
+    V3 d = toObject(a.cf, b.cf.p); const float *x = a.cf.r, *y = b.cf.r; float size[3]; const float half[3] = { b.half.x, b.half.y, b.half.z }, at[3] = { d.x, d.y, d.z }, own[3] = { a.half.x, a.half.y, a.half.z };
+    for (int k = 0; k < 3; k++) { size[k] = 0; for (int m = 0; m < 3; m++) size[k] += fabsf(x[k] * y[m] + x[k + 3] * y[m + 3] + x[k + 6] * y[m + 6]) * half[m]; }
+    int side = -1;
+    for (int k = 0; k < 3; k++) {
+      float gap = fabsf(at[k]) - own[k] - size[k];
+      if (gap > E) { side = -2; break; }
+      if (gap > -E) { if (side >= 0) { side = -2; break; } side = k; }   // touching in two directions is only an edge
+    }
+    if (side < 0) continue;
+    V3 normal = (side == 0 ? a.cf.right() : side == 1 ? a.cf.up() : a.cf.back()) * (at[side] < 0 ? -1.0f : 1.0f);
+    if (want(id, close[i], normal, data)) bonds.add({ (uint16_t)id, (uint16_t)close[i] });
+  }
+}
+bool Physics::breakBonds(int id) {
+  bool any = false;
+  for (int i = bonds.count - 1; i >= 0; i--) if (bonds[i].a == id || bonds[i].b == id) { bonds.removeFast(i); any = true; }
+  return any;
 }
 
 // ---- Pushing and waking ----
@@ -192,7 +240,7 @@ void Physics::moveLoose() {
       if (!b.solid && !b.touchable) continue;
       near(b.cf.p.x - r, b.cf.p.z - r, b.cf.p.x + r, b.cf.p.z + r, [&](int o) {
         Body &q = scene[o];
-        if (o == id || n == 40 || q.root == b.root) return;
+        if (o == id || n == 40 || q.root == b.root || (!q.anchored && !q.group && (m.flying > 0 || (q.mover && q.mover->flying > 0)))) return;
         if (q.mover && !q.mover->asleep && q.mover < &m) return;   // that pair was already looked at from the other side
         V3 d = q.cf.p - b.cf.p; float s = q.radius + r;
         if (dot(d, d) < s * s) close[n++] = o;
@@ -228,6 +276,7 @@ void Physics::moveLoose() {
     CF c = w > 1e-4f ? orthonormal(fromAxisAngle(turning, w * STEP) * CF{ { b.cf.r[0], b.cf.r[1], b.cf.r[2], b.cf.r[3], b.cf.r[4], b.cf.r[5], b.cf.r[6], b.cf.r[7], b.cf.r[8] }, {} }) : b.cf;
     c.p = x - rotate(c, m.middle);
     b.cf = c; moved(m.body);
+    if (m.flying > 0) m.flying -= STEP;
     m.velocity = m.velocity * 0.9995f; m.spin = m.spin * 0.992f;
     for (int k = 0; k < m.parts.count; k++) { Body &p = scene[m.parts[k]]; p.velocity = m.velocity; p.spin = m.spin; }
     // Falls asleep when it has been quiet for half a second. Sleeping parts cost almost nothing

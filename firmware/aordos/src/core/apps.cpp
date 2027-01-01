@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "../hw/hw.h"
+#include "../engine/place/place.h"
 #include "icons.h"
 #include "apps_data.h"   // made from firmware/aordos/apps and games by tools/aordos.ps1
 
@@ -34,7 +35,8 @@ static bool readPart(const char *line, ModelPart &p) {
 }
 static void readHeader(App &a) {
   snprintf(a.name, sizeof a.name, "%s", a.id);
-  a.color = gfx::rgb(120, 120, 130); a.hidden = a.fullscreen = a.game = false;
+  a.color = gfx::rgb(120, 120, 130); a.hidden = a.fullscreen = false;
+  a.game = engine::place::isPlace((const uint8_t *)a.source, a.size);   // a place file without anything else
   static ModelPart found[MAX_PARTS]; int n = 0;
   for (const char *s = a.source, *end = s + a.size; s < end && s[0] == '-' && s + 1 < end && s[1] == '-';) {
     const char *e = (const char *)memchr(s, '\n', end - s);
@@ -67,12 +69,12 @@ static App *add(const char *id, const char *source, size_t size) {
   icons::forget(*a); hw::slowFree(a->parts); a->parts = nullptr;
   if (hw::isSlow(a->source)) hw::slowFree((void *)a->source);
   snprintf(a->id, sizeof a->id, "%s", id);
-  a->source = source; a->size = size;
+  a->source = source; a->size = size; a->place = nullptr; a->placeSize = 0;
   readHeader(*a);
   return a;
 }
 
-void begin() { for (auto &b : BUILT_IN) add(b.id, b.source, b.size); }
+void begin() { for (auto &b : BUILT_IN) if (App *a = add(b.id, b.source, b.size)) { a->place = b.place; a->placeSize = b.placeSize; } }
 int count() { return n; }
 App *at(int i) { return &list[i]; }
 App *find(const char *id) {

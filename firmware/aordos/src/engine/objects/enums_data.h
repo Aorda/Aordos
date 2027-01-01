@@ -13,6 +13,7 @@ static const EnumItem ITEMS_RotationOrder[] = { { "XYZ", 0, &ENUMS[E_RotationOrd
 static const EnumItem ITEMS_SignalBehavior[] = { { "Default", 0, &ENUMS[E_SignalBehavior] }, { "Immediate", 1, &ENUMS[E_SignalBehavior] }, { "Deferred", 2, &ENUMS[E_SignalBehavior] }, { "AncestryDeferred", 3, &ENUMS[E_SignalBehavior] }, };
 static const EnumItem ITEMS_UserInputState[] = { { "Begin", 0, &ENUMS[E_UserInputState] }, { "Change", 1, &ENUMS[E_UserInputState] }, { "End", 2, &ENUMS[E_UserInputState] }, { "Cancel", 3, &ENUMS[E_UserInputState] }, { "None", 4, &ENUMS[E_UserInputState] }, };
 static const EnumItem ITEMS_UserInputType[] = { { "MouseButton1", 0, &ENUMS[E_UserInputType] }, { "MouseButton2", 1, &ENUMS[E_UserInputType] }, { "MouseButton3", 2, &ENUMS[E_UserInputType] }, { "MouseWheel", 3, &ENUMS[E_UserInputType] }, { "MouseMovement", 4, &ENUMS[E_UserInputType] }, { "Touch", 7, &ENUMS[E_UserInputType] }, { "Keyboard", 8, &ENUMS[E_UserInputType] }, { "Focus", 9, &ENUMS[E_UserInputType] }, { "Accelerometer", 10, &ENUMS[E_UserInputType] }, { "Gyro", 11, &ENUMS[E_UserInputType] }, { "Gamepad1", 12, &ENUMS[E_UserInputType] }, { "Gamepad2", 13, &ENUMS[E_UserInputType] }, { "Gamepad3", 14, &ENUMS[E_UserInputType] }, { "Gamepad4", 15, &ENUMS[E_UserInputType] }, { "Gamepad5", 16, &ENUMS[E_UserInputType] }, { "Gamepad6", 17, &ENUMS[E_UserInputType] }, { "Gamepad7", 18, &ENUMS[E_UserInputType] }, { "Gamepad8", 19, &ENUMS[E_UserInputType] }, { "TextInput", 20, &ENUMS[E_UserInputType] }, { "InputMethod", 21, &ENUMS[E_UserInputType] }, { "None", 22, &ENUMS[E_UserInputType] }, };
+#include "enums_more.h"
 const EnumType ENUMS[] = {
   { "CameraType", ITEMS_CameraType, sizeof ITEMS_CameraType / sizeof(EnumItem) },
   { "EasingDirection", ITEMS_EasingDirection, sizeof ITEMS_EasingDirection / sizeof(EnumItem) },
@@ -28,4 +29,7 @@ const EnumType ENUMS[] = {
   { "SignalBehavior", ITEMS_SignalBehavior, sizeof ITEMS_SignalBehavior / sizeof(EnumItem) },
   { "UserInputState", ITEMS_UserInputState, sizeof ITEMS_UserInputState / sizeof(EnumItem) },
   { "UserInputType", ITEMS_UserInputType, sizeof ITEMS_UserInputType / sizeof(EnumItem) },
+#define MORE(e) { #e, ITEMS_##e, sizeof ITEMS_##e / sizeof(EnumItem) }
+  MORE(SurfaceType), MORE(FormFactor), MORE(MeshType), MORE(ExplosionType)
+#undef MORE
 };

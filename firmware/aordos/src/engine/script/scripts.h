@@ -22,6 +22,8 @@ public:
 
   bool start(BaseScript &s);                               // compiles it and runs it until it waits
   void startUnder(Object &o, bool local);                  // all scripts below an object; local: LocalScripts instead of Scripts
+  void clean();                                            // a small piece of the search for objects that nobody knows any more
+  void startArrivals();                                    // scripts that came into the world since the last time
   void wake(double now);                                   // continues what waited with task.wait
   void flush();                                            // delivers deferred events
   void renderStep(float dt);                               // BindToRenderStep

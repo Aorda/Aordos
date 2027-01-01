@@ -4,7 +4,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "../../core/shell.h"
 #include "../../core/types.h"
+#include "../objects/tools.h"
 #include "scripts.h"
 
 namespace engine {
@@ -37,6 +39,14 @@ static int16_t nameNumber(lua_State *, const char *s, size_t n) { return (int16_
 static const Entry *lookUp(const Class &c, int atom) {
   if (atom >= 0) for (int i = firstEntry[atom]; i >= 0; i = entries[i].next) if (isA(c, *entries[i].cls)) return &entries[i];
   return nullptr;
+}
+
+// In the first years, names began with a small letter: findFirstChild, brickColor, className. Roblox still understands them
+static const Entry *lookUpOld(const Class &c, const char *name) {
+  char now[40]; size_t n = strlen(name);
+  if (*name < 'a' || *name > 'z' || n >= sizeof now) return nullptr;
+  memcpy(now, name, n + 1); now[0] -= 32;
+  return lookUp(c, findName(now, n));
 }
 
 // ---- Objects: one handle for each, so == and tables with objects as keys work ----
@@ -79,6 +89,7 @@ void pushItem(lua_State *L, const EnumItem *item) {
   }
   lua_remove(L, -2);
 }
+static void pushBrick(lua_State *L, const BrickColor *c) { *(const BrickColor **)lua_newuserdatataggedwithmetatable(L, sizeof c, BRICK_COLOR) = c ? c : brickColor(194); }
 void pushValue(lua_State *L, const Value &v) {
   switch (v.type) {
     case Type::NIL: lua_pushnil(L); break;
@@ -91,6 +102,7 @@ void pushValue(lua_State *L, const Value &v) {
     case Type::COLOR: pushColor3(L, { v.v.x, v.v.y, v.v.z }); break;
     case Type::ENUM: pushItem(L, v.item); break;
     case Type::OBJECT: pushObject(L, v.object); break;
+    case Type::BRICK: pushBrick(L, v.brick); break;
   }
 }
 V3 toVector3(lua_State *L, int i) { const float *v = lua_tovector(L, i); if (!v) luaL_typeerror(L, i, "Vector3"); return { v[0], v[1], v[2] }; }
@@ -107,6 +119,7 @@ bool readValue(lua_State *L, int i, Type type, int enumId, Value &v) {
     case Type::CFRAME: { CF *p = (CF *)lua_touserdatatagged(L, i, CFRAME); if (!p) return false; v.cf = *p; return true; }
     case Type::COLOR: { Color3 *p = (Color3 *)lua_touserdatatagged(L, i, COLOR3); if (!p) return false; v.v = { p->r, p->g, p->b }; return true; }
     case Type::OBJECT: if (lua_isnoneornil(L, i)) { v.object = nullptr; return true; } v.object = maybeObject(L, i); return v.object != nullptr;
+    case Type::BRICK: { const BrickColor **p = (const BrickColor **)lua_touserdatatagged(L, i, BRICK_COLOR); if (!p) return false; v.brick = *p; return true; }
     case Type::ENUM:
       if (const EnumItem **p = (const EnumItem **)lua_touserdatatagged(L, i, ENUM_ITEM)) { v.item = *p; return v.item->type == &ENUMS[enumId]; }
       if (lua_type(L, i) == LUA_TNUMBER) v.item = findItem(ENUMS[enumId], lua_tointeger(L, i)); else if (lua_type(L, i) == LUA_TSTRING) v.item = findItem(ENUMS[enumId], lua_tostring(L, i)); else return false;
@@ -116,7 +129,7 @@ bool readValue(lua_State *L, int i, Type type, int enumId, Value &v) {
 }
 const EnumItem *toItem(lua_State *L, int i, int enumId) { Value v; if (!readValue(L, i, Type::ENUM, enumId, v)) luaL_typeerror(L, i, ENUMS[enumId].name); return v.item; }
 static const char *typeName(const Member &m) {
-  static const char *const N[] = { "nil", "boolean", "number", "number", "number", "string", "Vector3", "Vector2", "CFrame", "Color3", "", "Instance" };
+  static const char *const N[] = { "nil", "boolean", "number", "number", "number", "string", "Vector3", "Vector2", "CFrame", "Color3", "", "Instance", "BrickColor" };
   return m.type == Type::ENUM ? ENUMS[m.enumId].name : N[(int)m.type];
 }
 
@@ -124,13 +137,16 @@ static const char *typeName(const Member &m) {
 static int objectIndex(lua_State *L) {
   Object *o = toObject(L, 1); int atom; const char *key = lua_tostringatom(L, 2, &atom);
   if (!key) luaL_typeerror(L, 2, "string");
-  if (const Entry *e = lookUp(o->cls, atom)) {
+  const Entry *e = lookUp(o->cls, atom); Object *child = e ? nullptr : o->findChild(key);
+  if (!e && !child) e = lookUpOld(o->cls, key);
+  if (e) {
     if (e->method) lua_pushcfunction(L, e->method, key);
     else if (e->member->kind == Member::EVENT) pushSignal(L, o, e->member, nullptr);
     else pushValue(L, o->get(*e->member));
     return 1;
   }
-  if (Object *c = o->findChild(key)) { pushObject(L, c); return 1; }
+  if (child) { pushObject(L, child); return 1; }
+  if (o->cls.flags & Class::LOOSE) { for (int i = 0; i < o->attributes.count; i++) if (!strcmp(o->attributes[i]->name.get(), key)) { pushValue(L, o->getAttribute(*o->attributes[i])); return 1; } lua_pushnil(L); return 1; }
   char path[120]; o->path(path, sizeof path);
   luaL_error(L, "%s is not a valid member of %s \"%s\"", key, o->cls.name, path);
 }
@@ -138,6 +154,13 @@ static int objectNewIndex(lua_State *L) {
   Object *o = toObject(L, 1); int atom; const char *key = lua_tostringatom(L, 2, &atom);
   if (!key) luaL_typeerror(L, 2, "string");
   const Entry *e = lookUp(o->cls, atom);
+  if (!e) e = lookUpOld(o->cls, key);
+  if (!e && o->cls.flags & Class::LOOSE) {   // remembered, without any effect
+    static const Type TRY[] = { Type::BOOL, Type::VECTOR3, Type::VECTOR2, Type::CFRAME, Type::COLOR, Type::BRICK, Type::OBJECT }; Value v; int t = lua_type(L, 3);
+    if (t == LUA_TNUMBER) readValue(L, 3, Type::NUMBER, 0, v); else if (t == LUA_TSTRING) readValue(L, 3, Type::TEXT, 0, v); else if (t != LUA_TNIL) { bool ok = false; for (Type k : TRY) if (readValue(L, 3, k, 0, v)) { ok = true; break; } if (!ok) return 0; }
+    if (t == LUA_TNIL) v = Value();
+    o->setAttribute(key, v); return 0;
+  }
   if (!e || !e->member || e->member->kind != Member::PROPERTY) { char path[120]; o->path(path, sizeof path); luaL_error(L, "%s is not a valid member of %s \"%s\"", key, o->cls.name, path); }
   Value v;
   if (!readValue(L, 3, e->member->type, e->member->enumId, v)) luaL_error(L, "Unable to assign property %s. %s expected, got %s", key, typeName(*e->member), luaL_typename(L, 3));
@@ -147,7 +170,9 @@ static int objectNewIndex(lua_State *L) {
 static int objectCall(lua_State *L) {
   Object *o = toObject(L, 1); int atom; const char *key = lua_namecallatom(L, &atom);
   const Entry *e = lookUp(o->cls, atom);
+  if (!e) e = lookUpOld(o->cls, key);
   if (e && e->method) return e->method(L);
+  if (!e && o->cls.flags & Class::LOOSE) return 0;   // Sound:Play() and the like
   char path[120]; o->path(path, sizeof path);
   if (e) luaL_error(L, "%s of %s \"%s\" cannot be called", key, o->cls.name, path);
   luaL_error(L, "%s is not a valid member of %s \"%s\"", key, o->cls.name, path);
@@ -158,7 +183,9 @@ static int instanceNew(lua_State *L) {
   const char *name = luaL_checkstring(L, 1); const Class *c = classNamed(name);
   if (!c) luaL_error(L, "Aordos does not support the class \"%s\"", name);
   if (!(c->flags & Class::CREATABLE)) luaL_error(L, "Unable to create an Instance of type \"%s\"", name);
+  if (isA(*c, LooseClass)) { World &w = Scripts::of(L).world; const uint64_t bit = 1ull << ((c->first - LooseClass.first) & 63); if (!(w.mentioned & bit)) { w.mentioned |= bit; shell::log("[game] %s objects do nothing on Aordos yet", name); } }   // only for the log
   Object *o = Scripts::of(L).world.create(*c);
+  if (!o) { lua_gc(L, LUA_GCCOLLECT, 0); o = Scripts::of(L).world.create(*c); }   // perhaps others can go
   if (!o) luaL_error(L, "There is not enough memory for more objects");
   pushObject(L, o);
   if (!lua_isnoneornil(L, 2)) if (const char *problem = o->setParent(toObject(L, 2))) luaL_error(L, "%s", problem);
@@ -236,6 +263,31 @@ static int itemIndex(lua_State *L) {
   return 1;
 }
 static int itemText(lua_State *L) { const EnumItem *i = *(const EnumItem **)check(L, 1, ENUM_ITEM, "EnumItem"); char s[80]; snprintf(s, sizeof s, "Enum.%s.%s", i->type->name, i->name); lua_pushstring(L, s); return 1; }
+
+// ---- BrickColor: Roblox's old named colours ----
+static const BrickColor *toBrick(lua_State *L, int i) { return *(const BrickColor **)check(L, i, BRICK_COLOR, "BrickColor"); }
+static int brickNew(lua_State *L) {
+  const BrickColor *c = nullptr;
+  if (lua_type(L, 1) == LUA_TNUMBER && lua_gettop(L) >= 3) c = nearestBrickColor({ (float)luaL_checknumber(L, 1), (float)luaL_checknumber(L, 2), (float)luaL_checknumber(L, 3) });
+  else if (lua_type(L, 1) == LUA_TNUMBER) c = brickColor(lua_tointeger(L, 1));
+  else if (Color3 *p = (Color3 *)lua_touserdatatagged(L, 1, COLOR3)) c = nearestBrickColor({ p->r, p->g, p->b });
+  else c = brickColor(luaL_checkstring(L, 1));
+  pushBrick(L, c);   // an unknown one gives Medium stone grey, as in Roblox
+  return 1;
+}
+static int brickPalette(lua_State *L) { int n = luaL_checkinteger(L, 1); for (int i = 0; const BrickColor *c = brickColorAt(i); i++) if (c->palette == n) { pushBrick(L, c); return 1; } luaL_error(L, "palette index out of range"); }
+static int brickRandom(lua_State *L) { static uint32_t seed = 12345; for (;;) { seed = seed * 1664525 + 1013904223 + (uint32_t)Scripts::of(L).now; const BrickColor *c = brickColorAt((seed >> 16) % 208); if (c && c->palette >= 0) { pushBrick(L, c); return 1; } } }
+static int brickNamed(lua_State *L) { pushBrick(L, brickColor(lua_tostring(L, lua_upvalueindex(1)))); return 1; }
+static int brickIndex(lua_State *L) {
+  const BrickColor *c = toBrick(L, 1); const char *k = luaL_checkstring(L, 2);
+  if (!strcmp(k, "Name") || !strcmp(k, "name")) lua_pushstring(L, c->name); else if (!strcmp(k, "Number") || !strcmp(k, "number")) lua_pushinteger(L, c->number);
+  else if (!strcmp(k, "Color") || !strcmp(k, "color")) pushColor3(L, { c->color.r / 255.0f, c->color.g / 255.0f, c->color.b / 255.0f });
+  else if (!strcmp(k, "r")) lua_pushnumber(L, c->color.r / 255.0); else if (!strcmp(k, "g")) lua_pushnumber(L, c->color.g / 255.0); else if (!strcmp(k, "b")) lua_pushnumber(L, c->color.b / 255.0);
+  else wrongMember(L, "BrickColor", k);
+  return 1;
+}
+static int brickEq(lua_State *L) { lua_pushboolean(L, toBrick(L, 1) == toBrick(L, 2)); return 1; }
+static int brickText(lua_State *L) { lua_pushstring(L, toBrick(L, 1)->name); return 1; }
 
 // ---- Vector3: Luau's own vector, so adding and multiplying cost almost nothing ----
 static float num(lua_State *L, int i, float other = 0) { return (float)luaL_optnumber(L, i, other); }
@@ -366,6 +418,7 @@ void bindObjects(lua_State *L) {
   META(ENUM_ITEM, "EnumItem", { "__index", itemIndex }, { "__tostring", itemText })
   META(VECTOR2, "Vector2", { "__index", v2Index }, { "__namecall", v2Call }, { "__add", v2Add }, { "__sub", v2Sub }, { "__mul", v2Mul }, { "__div", v2Div }, { "__unm", v2Neg }, { "__eq", v2Eq }, { "__tostring", v2Text })
   META(CFRAME, "CFrame", { "__index", cfIndex }, { "__namecall", cfCall }, { "__mul", cfMul }, { "__add", cfAdd }, { "__sub", cfSub }, { "__eq", cfEq }, { "__tostring", cfText })
+  META(BRICK_COLOR, "BrickColor", { "__index", brickIndex }, { "__eq", brickEq }, { "__tostring", brickText })
   lua_setuserdatadtor(L, OBJECT, objectGone); lua_setuserdatadtor(L, SIGNAL, signalGone); lua_setuserdatadtor(L, CONNECTION, connectionGone);
   // Vector3 is a type of Luau itself, so its metatable is set on a value
   lua_pushvector(L, 0, 0, 0); lua_newtable(L);
@@ -375,6 +428,10 @@ void bindObjects(lua_State *L) {
 
   static const luaL_Reg INSTANCE[] = { { "new", instanceNew }, { nullptr, nullptr } }, VEC3[] = { { "new", v3New }, { "FromNormalId", v3Normal }, { nullptr, nullptr } }, VEC2[] = { { "new", v2New }, { nullptr, nullptr } },
     CFRAMES[] = { { "new", cfNew }, { "Angles", cfAngles }, { "fromEulerAnglesXYZ", cfAngles }, { "fromEulerAnglesYXZ", cfOrientation }, { "fromOrientation", cfOrientation }, { "fromAxisAngle", cfAxis }, { "lookAt", cfLookAt }, { "lookAlong", cfLookAlong }, { "fromMatrix", cfMatrix }, { nullptr, nullptr } };
+  static const luaL_Reg BRICKS[] = { { "new", brickNew }, { "New", brickNew }, { "palette", brickPalette }, { "random", brickRandom }, { "Random", brickRandom }, { nullptr, nullptr } };
+  luaL_register(L, "BrickColor", BRICKS);
+  static const char *const SHORT[][2] = { { "White", "White" }, { "Gray", "Medium stone grey" }, { "DarkGray", "Dark stone grey" }, { "Black", "Black" }, { "Red", "Bright red" }, { "Yellow", "Bright yellow" }, { "Green", "Dark green" }, { "Blue", "Bright blue" } };
+  for (auto &s : SHORT) { lua_pushstring(L, s[1]); lua_pushcclosure(L, brickNamed, s[0], 1); lua_setfield(L, -2, s[0]); }
   luaL_register(L, "Instance", INSTANCE); luaL_register(L, "Vector2", VEC2);
   pushVector2(L, 0, 0); lua_setfield(L, -2, "zero"); pushVector2(L, 1, 1); lua_setfield(L, -2, "one"); pushVector2(L, 1, 0); lua_setfield(L, -2, "xAxis"); pushVector2(L, 0, 1); lua_setfield(L, -2, "yAxis");
   luaL_register(L, "Vector3", VEC3);

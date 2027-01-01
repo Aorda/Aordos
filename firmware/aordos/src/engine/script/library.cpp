@@ -5,6 +5,7 @@
 #include <string.h>
 #include "../../core/types.h"
 #include "../../hw/hw.h"
+#include "../objects/tools.h"
 #include "../render/render.h"
 #include "scripts.h"
 
@@ -45,7 +46,7 @@ METHOD(isDescendantOf) { Object *a = lua_isnoneornil(L, 2) ? nullptr : toObject(
 METHOD(isAncestorOf) { lua_pushboolean(L, toObject(L, 2)->isUnder(toObject(L, 1))); return 1; }
 METHOD(getFullName) { char s[200]; toObject(L, 1)->path(s, sizeof s); lua_pushstring(L, s); return 1; }
 METHOD(destroy) { toObject(L, 1)->destroy(); return 0; }
-METHOD(cloneObject) { Object *c = toObject(L, 1)->clone(); pushObject(L, c); if (c) c->release(); return 1; }
+METHOD(cloneObject) { Object *o = toObject(L, 1), *c = o->clone(); if (!c && o->archivable) { lua_gc(L, LUA_GCCOLLECT, 0); c = o->clone(); } pushObject(L, c); if (c) c->release(); return 1; }
 METHOD(clearAll) { toObject(L, 1)->clearChildren(); return 0; }
 METHOD(propertySignal) {
   Object *o = toObject(L, 1); const char *n = luaL_checkstring(L, 2); const Member *m = propertyNamed(o->cls, n);
@@ -94,6 +95,12 @@ METHOD(getTouching) {
 
 METHOD(applyImpulse) { BasePart *p = (BasePart *)toObject(L, 1); V3 j = toVector3(L, 2); World &w = worldOf(L); w.findJoints(); if (p->body >= 0) if (Mover *m = w.scene[p->body].mover) w.physics.push(p->body, j, toWorld(w.scene[m->body].cf, m->middle)); return 0; }
 METHOD(applyImpulseAt) { BasePart *p = (BasePart *)toObject(L, 1); V3 j = toVector3(L, 2), at = toVector3(L, 3); World &w = worldOf(L); w.findJoints(); if (p->body >= 0) w.physics.push(p->body, j, at); return 0; }
+METHOD(takeAway) { if (const char *why = toObject(L, 1)->setParent(nullptr)) luaL_error(L, "%s", why); return 0; }   // unlike Destroy it can come back
+METHOD(makeJoints) { worldOf(L).joinSurfaces(*toObject(L, 1)); return 0; }
+METHOD(getMouse) { World &w = worldOf(L); pushObject(L, w.find(((Player *)toClass(L, 1, PlayerClass))->mouse)); return 1; }
+METHOD(activate) { Tool *t = (Tool *)toClass(L, 1, ToolClass); if (t->enabled) { t->fire(TOOL_MEMBERS[TO_Activated]); t->fire(TOOL_MEMBERS[TO_Deactivated]); } return 0; }
+METHOD(equipTool) { World &w = worldOf(L); toObject(L, 1); w.players->equip(*(Player *)w.find(w.players->local), toObject(L, 2)); return 0; }
+METHOD(unequipTools) { World &w = worldOf(L); w.players->equip(*(Player *)w.find(w.players->local), nullptr); return 0; }
 METHOD(breakAll) { breakJoints(*toObject(L, 1)); return 0; }
 
 // ==== Rays ====
@@ -147,7 +154,7 @@ METHOD(raycast) {
 METHOD(boxQuery) { World &w = worldOf(L); int ids[64], n = w.physics.inBox(toCFrame(L, 2), toVector3(L, 3) * 0.5f, ids, 64); pushBodies(L, w, ids, n, -1); return 1; }
 
 // ==== Humanoid, players, camera ====
-METHOD(takeDamage) { Humanoid *h = (Humanoid *)toObject(L, 1); h->setHealth(h->health - (float)luaL_checknumber(L, 2)); return 0; }
+METHOD(takeDamage) { Humanoid *h = (Humanoid *)toObject(L, 1); if (h->parent && h->parent->findClass(ForceFieldClass)) return 0; h->setHealth(h->health - (float)luaL_checknumber(L, 2)); return 0; }
 METHOD(humanMove) { Humanoid *h = (Humanoid *)toObject(L, 1); V3 d = toVector3(L, 2); d.y = 0; float l = length(d); h->moveDirection = l > 1 ? d * (1 / l) : d; h->hasGoal = false; return 0; }
 METHOD(humanMoveTo) { Humanoid *h = (Humanoid *)toObject(L, 1); h->goal = toVector3(L, 2); h->hasGoal = true; h->goalTime = 0; return 0; }
 METHOD(getState) { pushItem(L, findItem(ENUMS[E_HumanoidStateType], ((Humanoid *)toObject(L, 1))->state)); return 1; }
@@ -221,16 +228,28 @@ METHOD(fireClient) { Object *o = toObject(L, 1); Scripts::of(L).fireFromStack(*o
 METHOD(fireAll) { Object *o = toObject(L, 1); Scripts::of(L).fireFromStack(*o, REMOTE_MEMBERS[1], L, 2, lua_gettop(L) - 1); return 0; }
 
 extern Class TweenServiceClass, DebrisClass;
+// Ray.new(from, direction) and Workspace:FindPartOnRay(ray, ignore), from before Raycast
+METHOD(rayNew) { V3 a = toVector3(L, 1), d = toVector3(L, 2); lua_createtable(L, 0, 2); push(L, a); lua_setfield(L, -2, "Origin"); push(L, d); lua_setfield(L, -2, "Direction"); return 1; }
+METHOD(oldRay) {
+  World &w = worldOf(L); luaL_checktype(L, 2, LUA_TTABLE); lua_settop(L, 3);
+  lua_getfield(L, 2, "Origin"); V3 from = toVector3(L, -1); lua_getfield(L, 2, "Direction"); V3 way = toVector3(L, -1);
+  RayParams p = {}; if (!lua_isnoneornil(L, 3)) { p.list[0] = World::link(toObject(L, 3)); p.count = 1; }
+  Filter f = { &w, &p }; Hit h;
+  if (!w.physics.raycast(from, way, h, passes, &f)) { lua_pushnil(L); push(L, from + way); return 2; }
+  pushObject(L, (Object *)w.scene[h.body].owner); push(L, h.point); push(L, h.normal); return 3;
+}
+// The methods. A name with a small first letter is only needed here where it is not simply the old form of a newer one
 const Method METHODS[] = {
   { &ObjectClass, "FindFirstChild", findFirstChild }, { &ObjectClass, "FindFirstChildOfClass", findOfClass }, { &ObjectClass, "FindFirstChildWhichIsA", findWhichIsA }, { &ObjectClass, "FindFirstAncestor", findAncestor }, { &ObjectClass, "FindFirstAncestorOfClass", findAncestorOfClass }, { &ObjectClass, "FindFirstAncestorWhichIsA", findAncestorWhichIsA },
-  { &ObjectClass, "WaitForChild", waitForChild }, { &ObjectClass, "GetChildren", getChildren }, { &ObjectClass, "children", getChildren }, { &ObjectClass, "GetDescendants", getDescendants }, { &ObjectClass, "IsA", isAMethod }, { &ObjectClass, "isA", isAMethod }, { &ObjectClass, "IsDescendantOf", isDescendantOf }, { &ObjectClass, "IsAncestorOf", isAncestorOf },
-  { &ObjectClass, "GetFullName", getFullName }, { &ObjectClass, "Destroy", destroy }, { &ObjectClass, "destroy", destroy }, { &ObjectClass, "Remove", destroy }, { &ObjectClass, "remove", destroy }, { &ObjectClass, "Clone", cloneObject }, { &ObjectClass, "clone", cloneObject }, { &ObjectClass, "ClearAllChildren", clearAll }, { &ObjectClass, "GetPropertyChangedSignal", propertySignal },
+  { &ObjectClass, "WaitForChild", waitForChild }, { &ObjectClass, "GetChildren", getChildren }, { &ObjectClass, "children", getChildren }, { &ObjectClass, "GetDescendants", getDescendants }, { &ObjectClass, "IsA", isAMethod }, { &ObjectClass, "IsDescendantOf", isDescendantOf }, { &ObjectClass, "IsAncestorOf", isAncestorOf },
+  { &ObjectClass, "GetFullName", getFullName }, { &ObjectClass, "Destroy", destroy }, { &ObjectClass, "Remove", takeAway }, { &ObjectClass, "Clone", cloneObject }, { &ObjectClass, "ClearAllChildren", clearAll }, { &ObjectClass, "GetPropertyChangedSignal", propertySignal },
   { &ObjectClass, "SetAttribute", setAttribute }, { &ObjectClass, "GetAttribute", getAttribute }, { &ObjectClass, "GetAttributes", getAttributes },
   { &DataModelClass, "GetService", getService }, { &DataModelClass, "service", getService }, { &DataModelClass, "FindService", findService },
   { &BasePartClass, "GetPivot", getPivot }, { &BasePartClass, "PivotTo", pivotTo }, { &BasePartClass, "GetMass", getMass }, { &BasePartClass, "GetTouchingParts", getTouching }, { &BasePartClass, "ApplyImpulse", applyImpulse }, { &BasePartClass, "ApplyImpulseAtPosition", applyImpulseAt }, { &BasePartClass, "BreakJoints", breakAll }, { &ModelClass, "BreakJoints", breakAll },
   { &ModelClass, "GetPivot", getPivot }, { &ModelClass, "PivotTo", pivotTo }, { &ModelClass, "SetPrimaryPartCFrame", pivotTo }, { &ModelClass, "GetPrimaryPartCFrame", getPivot }, { &ModelClass, "MoveTo", moveTo }, { &ModelClass, "TranslateBy", translateBy }, { &ModelClass, "GetBoundingBox", getBounds }, { &ModelClass, "GetExtentsSize", getExtents },
   { &WorkspaceClass, "Raycast", raycast }, { &WorkspaceClass, "GetPartBoundsInBox", boxQuery },
-  { &HumanoidClass, "TakeDamage", takeDamage }, { &HumanoidClass, "Move", humanMove }, { &HumanoidClass, "MoveTo", humanMoveTo }, { &HumanoidClass, "GetState", getState }, { &HumanoidClass, "ChangeState", changeState },
+  { &HumanoidClass, "TakeDamage", takeDamage }, { &ToolClass, "Activate", activate }, { &HumanoidClass, "EquipTool", equipTool }, { &HumanoidClass, "UnequipTools", unequipTools }, { &PlayerClass, "GetMouse", getMouse }, { &PVInstanceClass, "MakeJoints", makeJoints },
+  { &PlayersClass, "playerFromCharacter", playerFrom }, { &ModelClass, "move", translateBy }, { &WorkspaceClass, "FindPartOnRay", oldRay }, { &HumanoidClass, "Move", humanMove }, { &HumanoidClass, "MoveTo", humanMoveTo }, { &HumanoidClass, "GetState", getState }, { &HumanoidClass, "ChangeState", changeState },
   { &PlayersClass, "GetPlayers", getPlayers }, { &PlayersClass, "GetPlayerFromCharacter", playerFrom }, { &PlayerClass, "LoadCharacter", loadCharacter },
   { &CameraClass, "WorldToScreenPoint", worldToScreen }, { &CameraClass, "WorldToViewportPoint", worldToScreen },
   { &RunServiceClass, "IsClient", yes }, { &RunServiceClass, "IsServer", yes }, { &RunServiceClass, "IsRunning", yes }, { &RunServiceClass, "IsStudio", no }, { &RunServiceClass, "BindToRenderStep", bindRender }, { &RunServiceClass, "UnbindFromRenderStep", unbindRender },
@@ -298,8 +317,8 @@ void bindLibrary(lua_State *L) {
   META(RANDOM, "Random", { "__namecall", randomCall }) META(RAYCAST_PARAMS, "RaycastParams", { "__index", paramsGet }, { "__newindex", paramsSet }) META(RAYCAST_RESULT, "RaycastResult", { "__index", resultGet }) META(TWEEN_INFO, "TweenInfo", { "__index", tweenInfoGet })
   lua_setuserdatadtor(L, RAYCAST_RESULT, resultGone);
   static const luaL_Reg TASK[] = { { "spawn", taskSpawn }, { "defer", taskDefer }, { "delay", taskDelay }, { "wait", taskWait }, { "cancel", taskCancel }, { "synchronize", nothing }, { "desynchronize", nothing }, { nullptr, nullptr } },
-    RAND[] = { { "new", randomNew }, { nullptr, nullptr } }, PARAMS[] = { { "new", paramsNew }, { nullptr, nullptr } }, TWEEN[] = { { "new", tweenInfoNew }, { nullptr, nullptr } };
-  luaL_register(L, "task", TASK); luaL_register(L, "Random", RAND); luaL_register(L, "RaycastParams", PARAMS); luaL_register(L, "TweenInfo", TWEEN);
+    RAND[] = { { "new", randomNew }, { nullptr, nullptr } }, PARAMS[] = { { "new", paramsNew }, { nullptr, nullptr } }, TWEEN[] = { { "new", tweenInfoNew }, { nullptr, nullptr } }, RAY[] = { { "new", rayNew }, { nullptr, nullptr } };
+  luaL_register(L, "task", TASK); luaL_register(L, "Random", RAND); luaL_register(L, "RaycastParams", PARAMS); luaL_register(L, "TweenInfo", TWEEN); luaL_register(L, "Ray", RAY);
   struct { const char *n; int (*f)(lua_State *); } const G[] = { { "print", printText }, { "warn", warnText }, { "wait", oldWait }, { "Wait", oldWait }, { "spawn", taskDefer }, { "Spawn", taskDefer }, { "delay", taskDelay }, { "Delay", taskDelay }, { "time", clockTime }, { "elapsedTime", clockTime }, { "tick", tick }, { "require", require } };
   for (auto &g : G) { lua_pushcfunction(L, g.f, g.n); lua_setglobal(L, g.n); }
   lua_newtable(L); lua_setglobal(L, "_G"); lua_newtable(L); lua_setglobal(L, "shared");

@@ -27,6 +27,7 @@ struct Walker {
 
 // Joined parts that fall, roll and bounce as one piece
 struct Mover {
+  float flying = 0;               // seconds left in which it only collides with anchored parts: just thrown by an explosion, out of the middle of others
   int body = -1;                  // the one that leads
   List<int> parts;                // all of them
   float mass = 1; V3 middle = {}; // its centre of mass, in the space of the leading body
@@ -36,6 +37,9 @@ struct Mover {
   float calm = 0; bool asleep = false, keep = false, squeezed = false;
   CF before = IDENTITY;
 };
+
+// Two parts that simply stick together as they are, like bricks. Costs 4 bytes, so a castle can have thousands
+struct Bond { uint16_t a, b; };
 
 // Holds body B at a fixed place on body A
 struct Joint { int a = -1, b = -1; CF c0 = IDENTITY, c1 = IDENTITY, transform = IDENTITY; bool on = true; };
@@ -53,7 +57,11 @@ public:
   void added(int body);           // call after any of these changed the scene
   void moved(int body);
   void removed(int body);
-  void arrange();                 // works out which parts move together; after joints, anchoring or parts changed
+  void arrange();                 // works out which parts move together; after joints, bonds, anchoring or parts changed
+  List<Bond> bonds;
+  void bond(int body, bool (*want)(int a, int b, V3 normal, void *data), void *data);   // sticks it to everything that touches one of its sides, if want agrees. The normal points from a to b
+  bool breakBonds(int body);      // false if it had none
+  bool isHeld(int body) const { const Body &b = scene[body]; return b.root >= 0 && scene[b.root].anchored; }   // it hangs on something that cannot move
   void wake(int body);
   void push(int body, V3 impulse, V3 at);
   void setMotion(int body, V3 velocity, V3 spin);
@@ -72,7 +80,8 @@ private:
   uint32_t stamp = 0; List<uint32_t> seen;
   struct Pair { int a, b; bool still; };
   List<Pair> touching;
-  struct Link { Joint *joint; bool back; };               // back: from B to A
+  struct Link { Joint *joint; bool back; int from, to, place; };   // back: from B to A. Without a joint it is a bond: then place says where in 'places' it is
+  List<CF> places;
   List<Link> chain;                                       // in the order in which the positions follow from each other
   struct Contact { int ia, ib; Mover *a, *b; V3 at, n, ra, rb, t1, t2; float depth, wanted, massN, mass1, mass2, sumN, sum1, sum2, apart, sumA; };
   List<Contact> hits, lastHits; List<Pair> looseTouch; List<int> disturbed;

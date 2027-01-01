@@ -17,6 +17,7 @@ struct App {
   bool hidden, fullscreen, game;   // game: runs in the 3D engine, not by itself
   const char *source;
   size_t size;
+  const uint8_t *place; size_t placeSize;   // for games: a Roblox place file that belongs to it, or nullptr
 };
 
 namespace apps {

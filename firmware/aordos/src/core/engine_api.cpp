@@ -12,7 +12,7 @@ static int open(lua_State *L) {
   App *a = apps::find(luaL_checkstring(L, 1));
   if (!a || !a->game) luaL_error(L, "there is no game called '%s'", lua_tostring(L, 1));
   char error[300];
-  bool ok = game::open(a->name, a->source, a->size, error, sizeof error);
+  bool ok = game::open(a->name, a->source, a->size, error, sizeof error, a->place, a->placeSize);
   lua_pushboolean(L, ok);
   if (ok) return 1;
   lua_pushstring(L, error);
@@ -60,6 +60,11 @@ static int state(lua_State *L) {
   number("jumpX", game::JUMP_X); number("jumpY", game::JUMP_Y); number("jumpSize", game::JUMP_SIZE); number("stickSize", game::STICK_SIZE);
   lua_pushboolean(L, c.jumping); lua_setfield(L, -2, "jumping");
   number("messages", game::messages());
+  bool small = false, held = false; char tool[40];
+  if (const char *t = game::shownText(small)) { lua_pushstring(L, t); lua_setfield(L, -2, small ? "hint" : "text"); }   // Hint and Message objects
+  lua_newtable(L);
+  for (int i = 0; i < 9 && game::tool(i, tool, sizeof tool, held); i++) { lua_newtable(L); lua_pushstring(L, tool); lua_setfield(L, -2, "name"); lua_pushboolean(L, held); lua_setfield(L, -2, "held"); lua_rawseti(L, -2, i + 1); }
+  lua_setfield(L, -2, "tools");
   lua_newtable(L);
   char name[40], value[40];
   for (int i = 0, n = game::stats(0, name, sizeof name, value, sizeof value); i < n && i < 6; i++) {
@@ -75,6 +80,7 @@ static int message(lua_State *L) {   // text, isError
   lua_pushstring(L, s); lua_pushboolean(L, error);
   return 2;
 }
+static int equip(lua_State *L) { game::equip(luaL_checkinteger(L, 1) - 1); return 0; }
 static int numbers(lua_State *L) {
   game::Numbers n = game::numbers(); lua_newtable(L);
   auto number = [&](const char *k, double v) { lua_pushnumber(L, v); lua_setfield(L, -2, k); };
@@ -84,7 +90,7 @@ static int numbers(lua_State *L) {
 }
 
 void add(lua_State *L) {
-  static const luaL_Reg ENGINE[] = { { "open", open }, { "close", closeGame }, { "update", update }, { "draw", draw }, { "input", input }, { "state", state }, { "message", message }, { "numbers", numbers }, { nullptr, nullptr } };
+  static const luaL_Reg ENGINE[] = { { "open", open }, { "close", closeGame }, { "update", update }, { "draw", draw }, { "input", input }, { "state", state }, { "message", message }, { "numbers", numbers }, { "equip", equip }, { nullptr, nullptr } };
   luaL_register(L, "engine", ENGINE); lua_pop(L, 1);
 }
 void close() { if (game::running()) game::close(); }

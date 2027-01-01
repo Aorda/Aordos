@@ -7,7 +7,25 @@ powershell -ExecutionPolicy Bypass -File tools\aordos.ps1 push my-game.luau
 ```
 The file must have `--@game` among its first lines. `--@name`, `--@color`, `--@part` and `--@photo` work as for apps (`docs/apps.md`). To build it in, put it in `firmware/aordos/games`.
 
-For now a game is one file. It runs like a `Script` in `ServerScriptService`, before the player's character appears. `Players.LocalPlayer` already exists. Client and server are the same place, so `RunService:IsClient()` and `IsServer()` are both true, and `RemoteEvent`s arrive directly.
+A game is a script, or a Roblox place file, or both. The script runs like a `Script` in `ServerScriptService`, before the player's character appears. `Players.LocalPlayer` already exists. Client and server are the same place, so `RunService:IsClient()` and `IsServer()` are both true, and `RemoteEvent`s arrive directly.
+
+## Roblox place files
+Aordos reads Roblox's own binary place files (`.rbxl`) directly on the GIGA: parts, models, joints, values, tools and scripts, with their properties. Put `NAME.rbxl` next to `NAME.luau` in `firmware/aordos/games`; the `.luau` holds the `--@` lines and, if you like, one more script. `push level.rbxl` tries one without uploading.
+
+- What Aordos does not know is left out, and the log says what: `[game] 341 objects, 289 parts, 5 scripts | left out: ...`.
+- Some classes become a simpler relative: `Seat`, `VehicleSeat`, `TrussPart`, `MeshPart` and unions become a `Part`, `Motor` a `Motor6D`, `Snap` and `Glue` a `Weld`.
+- Files saved by the newest Roblox Studio may be packed in a way (zstd) that Aordos cannot read yet, and the old text format (XML) has to be converted on the PC. Aordos says so in both cases.
+- `tools/roblox-levels/levels.py` reads both formats on the PC and writes small binary files. `tools/roblox-levels/brick_battle.py` builds the level Brick Battle with it.
+- 6,000 damaged files were tried on the PC: none crashed the reader or lost memory.
+
+**For levels from the first years of Roblox**
+- Names with a small first letter work everywhere: `findFirstChild`, `children()`, `brickColor`, `connect`, `Remove`, `service`.
+- Events in place files arrive at once, as they did then (`SignalBehavior` is `Immediate`). In plain scripts they are deferred, as in new places.
+- Bricks hold on to each other where studs meet inlets, or where a side is set to weld or glue. `MakeJoints` and `BreakJoints` work.
+- `Tool` with `Handle`, `Grip`, `Activated`, `Equipped`, `Unequipped`; `HopperBin`; `Backpack` and `StarterPack`; `Humanoid.TargetPoint`, `EquipTool`, `UnequipTools`; `Player:GetMouse()`. A StringValue called `toolanim` in the tool swings the arm.
+- Tools appear as buttons at the bottom of the screen, or on the keys 1 to 9. A short tap in the world uses the tool at that place; `f` and Enter use it straight ahead.
+- `Explosion` with `Hit`, `ForceField`, `BodyVelocity`, `BodyForce`, `BodyPosition`, `ClickDetector`, `Message`, `Hint`, `Ray.new` with `FindPartOnRay`, `BrickColor`.
+- Sounds, decals, meshes, fire, smoke, lights, hats and ScreenGuis may be created and changed, so that scripts go on, but nothing is seen or heard yet. The log mentions each class once.
 
 ## Objects
 | Kind | Classes |
@@ -45,7 +63,8 @@ Aordos says so when a script uses something it does not have: unknown classes, s
 
 - All loose parts have the same friction, bounce and weight per stud, whatever their `Material`. Springs, hinges and other constraints are missing.
 - No meshes, textures, materials, lights, shadows, fog or partly transparent parts yet: `Transparency` below 0.98 is drawn solid.
-- No `ScreenGui`, sound, particles, tools, teams, data stores or `BrickColor` yet.
+- No `ScreenGui`, sound, particles, teams or data stores yet.
+- For a third of a second after an explosion, the parts it threw only bump into anchored parts. Otherwise the middle of a wall would be held back by its own pieces.
 - `Touched` fires for characters and loose parts, not between two anchored parts, as in Roblox. For parts that do not collide it is exact for boxes and balls and close for the other shapes.
 - A property such as `ObjectValue.Value` or `Player.Character` does not keep a removed object alive.
 - `RaycastParams` takes up to 32 objects.
@@ -75,4 +94,4 @@ Measured on the GIGA, 29 December 2026:
 | `CFrame * CFrame.Angles(...)` | 11 |
 
 ## Tests
-`aordos.ps1 test games` runs `tests/games/selftest.luau`, which checks 88 things against Roblox's behaviour, and nine games that misbehave on purpose. Add a check to the self-test for everything new.
+`aordos.ps1 test games` runs `tests/games/selftest.luau`, which checks 88 things against Roblox's behaviour, `tests/games/classics.luau` with 25 for old levels, and nine games that misbehave on purpose. Add a check to the self-test for everything new.

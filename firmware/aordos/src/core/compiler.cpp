@@ -31,7 +31,9 @@ static struct { const char *source; size_t size; char *out; size_t outSize; bool
 static void work() {
   lua_CompileOptions o = {};
   o.optimizationLevel = 1; o.debugLevel = 1;
-  if (job.forGame) { o.vectorLib = "Vector3"; o.vectorCtor = "new"; o.vectorType = "Vector3"; }
+  // Otherwise Luau looks up workspace.Map only once, when the script loads, and keeps using the old map after a new one came
+  static const char *const CHANGING[] = { "Game", "Workspace", "_G", "game", "plugin", "script", "shared", "workspace", nullptr };
+  if (job.forGame) { o.mutableGlobals = CHANGING; o.vectorLib = "Vector3"; o.vectorCtor = "new"; o.vectorType = "Vector3"; }
   try { job.out = luau_compile(job.source, job.size, &o, &job.outSize); } catch (const std::bad_alloc &) { job.out = nullptr; }
 }
 

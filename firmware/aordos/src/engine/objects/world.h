@@ -42,6 +42,18 @@ public:
   void message(const char *format, ...) __attribute__((format(printf, 2, 3)));
   void noEffect(const Object &o, const Member &m);        // says so once per property
 
+  // Scripts that came into the world while the game runs, and still have to be started
+  List<Object *> arrivals; void arrived(Object &o) { if (arrivals.add(&o)) o.hold(); }
+  void joinSurfaces(Object &under);                       // bricks whose studs and inlets touch stick together
+  void explode(V3 at, float radius, float pressure, Object *source, float breaks = 1);
+  List<Object *> messages;                                // Message and Hint objects that are showing
+  List<Object *> explosions, pushers;                     // explosions that are due; and what pushes parts: BodyVelocity and its relatives
+  struct Blast { int body; float time, size; }; List<Blast> blasts;   // fireballs that are still to be seen
+  int litter = 0;                                         // rounds of cleaning that Luau still has to do: objects without a parent live until it notices that no script knows them
+  uint64_t mentioned = 0;                                      // which classes without effect the log has mentioned
+  void beforeStep(float dt);                              // call before every physics step
+  void afterFrame(float dt);
+
   void cleanUp();                                         // deletes what was released for later
   void contact(int bodyA, int bodyB, bool began) override;
   void fell(int body) override;

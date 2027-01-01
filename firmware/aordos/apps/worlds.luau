@@ -231,9 +231,36 @@ local function menuInput(event)
 	end
 end
 
+-- The tools the player carries, along the bottom. They come and go with the character, so this is worked out anew each time
+local TOOL_W, TOOL_H, TOOL_Y = 104, 56, 412
+local function toolX(i, count) return 400 + (i - 1 - count / 2) * (TOOL_W + 8) + 4 end
+local function toolAt(x, y)
+	if y < TOOL_Y - 8 then return nil end
+	local tools = engine.state().tools
+	for i = 1, math.min(4, #tools) do
+		local left = toolX(i, math.min(4, #tools))
+		if x >= left and x < left + TOOL_W then return i end
+	end
+	return nil
+end
+local toolFinger = nil
+
 function app.input(event)
 	if curtain then return end
 	if mode == "menu" then menuInput(event) return end
+	if mode == "play" then
+		if event.kind == "touchDown" then
+			local i = toolAt(event.x, event.y)
+			if i then
+				toolFinger = event.finger
+				engine.equip(i)
+				return
+			end
+		elseif toolFinger and event.finger == toolFinger and event.kind ~= "keyDown" and event.kind ~= "keyUp" then
+			if event.kind == "touchUp" then toolFinger = nil end
+			return
+		end
+	end
 	if event.kind == "touchDown" and not pressed then
 		pressed = buttonAt(event.x, event.y)
 		pressedFinger = event.finger
@@ -305,14 +332,14 @@ local function drawControls(state)
 end
 
 -- The last lines that the game printed, while they are new
-local function eachMessage(f)
+local function eachMessage(state, f)
 	if messageTime <= 0 or mode ~= "play" then return end
 	for i = math.max(1, lastMessages - 2), lastMessages do
 		local text, isError = engine.message(i)
 		if text then
 			text = string.split(text, "\n")[1]
 			if #text > 46 then text = string.sub(text, 1, 45) .. "…" end
-			f(text, isError, 44 + (i - lastMessages + 2) * 30)
+			f(text, isError, (if state.hint then 72 else 44) + (i - lastMessages + 2) * 30)
 		end
 	end
 end
@@ -320,37 +347,22 @@ end
 local function drawBehind(state)
 	if mode == "play" then drawControls(state) end
 	screen.alpha(0.5)
+	if state.hint then screen.rect(400 - #state.hint * 6 - 14, 8, #state.hint * 12 + 28, 32, INK, 8) end
+	if mode == "play" then
+		local count = math.min(4, #state.tools)
+		for i = 1, count do
+			screen.alpha(if state.tools[i].held then 0.85 else 0.5)
+			screen.rect(toolX(i, count), TOOL_Y, TOOL_W, TOOL_H, if state.tools[i].held then BLUE else INK, 12)
+		end
+		screen.alpha(0.5)
+	end
 	screen.rect(12, 12, 56, 56, INK, 14) -- pause button
 	for i in state.stats do screen.rect(600, 12 + (i - 1) * 36, 188, 32, INK, 8) end
-	eachMessage(function(text, isError, y) screen.rect(400 - #text * 6 - 10, y, #text * 12 + 20, 28, if isError then RED else INK, 8) end)
+	eachMessage(state, function(text, isError, y) screen.rect(400 - #text * 6 - 10, y, #text * 12 + 20, 28, if isError then RED else INK, 8) end)
 	if showNumbers then screen.rect(0, 452, 800, 28, INK) end
 	if mode == "pause" then
 		screen.alpha(0.6)
 		screen.rect(0, 0, 800, 480, INK)
-	end
-end
-
-local function drawAround(state)
-	if mode == "play" then
-		screen.text("Jump", state.jumpX, state.jumpY - 14, INK, "small", "center")
-		if not state.stickX then screen.text("Move", 130, 346, INK, "small", "center") end
-	end
-	screen.rect(29, 28, 7, 24, PAPER, 2)
-	screen.rect(44, 28, 7, 24, PAPER, 2)
-	-- the player's numbers, top right
-	for i, stat in state.stats do
-		local y = 12 + (i - 1) * 36
-		screen.text(stat.name, 612, y + 3, SOFT, "small")
-		screen.text(stat.value, 778, y + 3, PAPER, "small", "right")
-	end
-	if state.health and state.health < state.maxHealth then
-		screen.rect(300, 20, 200, 14, INK, 7)
-		if state.health > 0 then screen.rect(300, 20, math.max(14, 200 * state.health / state.maxHealth), 14, if state.health > state.maxHealth * 0.3 then GREEN else RED, 7) end
-	end
-	eachMessage(function(text, _, y) screen.text(text, 400, y + 1, PAPER, "small", "center") end)
-	if showNumbers then
-		local n, i = engine.numbers(), system.info()
-		screen.text(string.format("%.0f fps  %d of %d parts  script %.1f  physics %.1f  3D %.1f  copy %.1f ms", i.fps, n.drawn, n.parts, n.scriptMs, n.physicsMs, n.renderMs, n.copyMs), 10, 453, PAPER, "small")
 	end
 end
 
@@ -360,6 +372,38 @@ local function text(s, x, y, size, color)
 	screen.alpha(1)
 	screen.text(s, x, y, color or PAPER, size, "center")
 end
+
+local function drawAround(state)
+	if mode == "play" then
+		screen.text("Jump", state.jumpX, state.jumpY - 14, INK, "small", "center")
+		if not state.stickX then screen.text("Move", 130, 346, INK, "small", "center") end
+	end
+	screen.rect(29, 28, 7, 24, PAPER, 2)
+	screen.rect(44, 28, 7, 24, PAPER, 2)
+	if state.hint then screen.text(state.hint, 400, 11, PAPER, "small", "center") end
+	if mode == "play" then
+		local count = math.min(4, #state.tools)
+		for i = 1, count do screen.text(string.sub(state.tools[i].name, 1, 8), toolX(i, count) + TOOL_W / 2, TOOL_Y + 15, PAPER, "small", "center") end
+		if state.text then text(state.text, 400, 150, "large") end
+	end
+	-- the player's numbers, top right
+	for i, stat in state.stats do
+		local y = 12 + (i - 1) * 36
+		screen.text(stat.name, 612, y + 3, SOFT, "small")
+		screen.text(stat.value, 778, y + 3, PAPER, "small", "right")
+	end
+	if state.health and state.health < state.maxHealth then
+		local y = if state.hint then 50 else 20
+		screen.rect(300, y, 200, 14, INK, 7)
+		if state.health > 0 then screen.rect(300, y, math.max(14, 200 * state.health / state.maxHealth), 14, if state.health > state.maxHealth * 0.3 then GREEN else RED, 7) end
+	end
+	eachMessage(state, function(text, _, y) screen.text(text, 400, y + 1, PAPER, "small", "center") end)
+	if showNumbers then
+		local n, i = engine.numbers(), system.info()
+		screen.text(string.format("%.0f fps  %d of %d parts  script %.1f  physics %.1f  3D %.1f  copy %.1f ms", i.fps, n.drawn, n.parts, n.scriptMs, n.physicsMs, n.renderMs, n.copyMs), 10, 453, PAPER, "small")
+	end
+end
+
 local function drawButtons()
 	for _, b in buttons do
 		if b.text then screen.button(b.text, b.x, b.y, b.w, b.h, b.color, b == pressed) end

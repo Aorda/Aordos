@@ -4,6 +4,15 @@
 namespace engine {
 
 #include "enums_data.h"
+#include "brickcolors_data.h"
+const BrickColor *brickColorAt(int i) { return i >= 0 && i < COUNT(BRICK_COLORS) ? &BRICK_COLORS[i] : nullptr; }
+const BrickColor *brickColor(int n) { int a = 0, b = COUNT(BRICK_COLORS) - 1; while (a <= b) { int m = (a + b) / 2; if (BRICK_COLORS[m].number == n) return &BRICK_COLORS[m]; if (BRICK_COLORS[m].number < n) a = m + 1; else b = m - 1; } return nullptr; }
+const BrickColor *brickColor(const char *name) { for (auto &c : BRICK_COLORS) if (!strcmp(c.name, name)) return &c; return nullptr; }
+const BrickColor *nearestBrickColor(V3 v) {
+  const BrickColor *best = nullptr; float least = 1e9f;
+  for (auto &c : BRICK_COLORS) { V3 d = colorFrom(c.color.r, c.color.g, c.color.b) - v; float far = dot(d, d) + (c.palette < 0 ? 1e-5f : 0); if (far < least) { least = far; best = &c; } }
+  return best;
+}
 const EnumItem *findItem(const EnumType &t, int value) { for (int i = 0; i < t.count; i++) if (t.items[i].value == value) return &t.items[i]; return nullptr; }
 const EnumItem *findItem(const EnumType &t, const char *name) { for (int i = 0; i < t.count; i++) if (!strcmp(t.items[i].name, name)) return &t.items[i]; return nullptr; }
 
@@ -78,6 +87,7 @@ const char *Object::setParent(Object *p) {
     old->childRemoved(this);
     Value v = Value::of(this); old->fire(OBJECT_MEMBERS[M_ChildRemoved], &v, 1);
   }
+  if (!p) world.litter = 2;
   const char *problem = nullptr;
   if (p) {
     if (p->children.add(this)) { parent = p; hold(); } else problem = "There is not enough memory";
@@ -135,7 +145,7 @@ Value Object::get(const Member &m) const {
     case Type::CFRAME: v.cf = *(const CF *)at; break;
     case Type::ENUM: v.item = findItem(ENUMS[m.enumId], *(const int *)at); break;
     case Type::OBJECT: v.object = world.find(*(const Link *)at); break;
-    case Type::NIL: break;
+    case Type::NIL: case Type::BRICK: break;
   }
   return v;
 }
@@ -156,7 +166,7 @@ const char *Object::set(const Member &m, const Value &v) {
     case Type::CFRAME: *(CF *)at = v.cf; break;
     case Type::ENUM: if (*(int *)at == v.item->value) return nullptr; *(int *)at = v.item->value; break;
     case Type::OBJECT: *(Link *)at = World::link(v.type == Type::NIL ? nullptr : v.object); break;
-    case Type::NIL: break;
+    case Type::NIL: case Type::BRICK: break;
   }
   changed(m);
   changedProperty(m);
