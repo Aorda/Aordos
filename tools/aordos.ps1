@@ -10,7 +10,7 @@
 #   aordos.ps1 do "open pong; wait 500; shot a.png; stat; log"
 #     profile 3 shows where the time goes, for 3 seconds
 #     files (how full the chip is), files list, files remove mine/NAME.luau, files setup (formats our part of an empty chip), files setup again (erases all files)
-#     for tests: files missing (restarts as if there were no chip, until the next restart), files damage NAME, files damage last NAME (its last block), files speed
+#     for tests: files missing (restarts as if there were no chip, until the next restart), files damage NAME, files damage last NAME (its last block), files speed, files others (checksums of the parts of the chip that are not ours: they must never change)
 #     also: home, tap X Y, down FINGER X Y, up FINGER, key NAME down|up, time, cycle APP TIMES, state, game (speed of the running game), bench3d PARTS, restart, ping, light on|off (off: everything keeps running in the dark until somebody touches the screen), rest, finger X Y (like a real one: it also wakes the screen)
 param([Parameter(Mandatory)][string]$Command, [string]$Argument)
 $ErrorActionPreference = 'Stop'

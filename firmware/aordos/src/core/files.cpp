@@ -277,6 +277,18 @@ bool setup(bool again) {
   if (!works) reason = "the chip could not be used after formatting";
   return works;
 }
+bool sumOfOthers(uint32_t &before, uint32_t &behind) {
+  const size_t PART = 64 * 1024, MB = 1024 * 1024; void *room = hw::slowAlloc(PART); bool ok = room;
+  before = behind = 0;
+  for (size_t at = 0; ok && at < 16 * MB; at += PART) {
+    if (at == 7 * MB) at = 14 * MB;   // in between lies our part
+    uint32_t &c = at < 7 * MB ? before : behind;
+    hw::alive(); ok = hw::chipLook(at, room, PART); if (ok) c = sum(c, room, PART);
+  }
+  hw::slowFree(room);
+  if (!ok) reason = "the chip does not answer";
+  return ok;
+}
 void hideChip() { hw::keep(hw::CHIP_HIDDEN, YES); hw::restart(); }
 bool damage(const char *name, bool lastBlock) {
   looked = false;

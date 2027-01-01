@@ -360,11 +360,32 @@ bool storeErase(int block) {
 
 // ---- The built-in 16 MB chip (measured in prototypes/chip-test) ----
 // What lies where: 0 to 1 MB Wi-Fi's files, 1 to 6 MB updates, 6 to 7 MB Arduino's settings, 7 to 14 MB ours, and a second
-// copy of Wi-Fi's files at the end. These three functions are the only way to the chip, and ours() is their fence.
+// copy of Wi-Fi's files at the end. These functions are the only way to the chip, and ours() is their fence.
 static const uint32_t CHIP_START = 7 * 1024 * 1024;
 static_assert(CHIP_START + CHIP_SIZE == 14 * 1024 * 1024, "this would reach into the part of Wi-Fi");
 static bool ours(size_t at, size_t size) { return size <= CHIP_SIZE && at <= CHIP_SIZE - size; }
-static QSPIFBlockDevice &chip() { static QSPIFBlockDevice c(PD_11, PD_12, PE_2, PF_6, PF_10, PG_6, QSPIF_POLARITY_MODE_1, 40000000); return c; }
+// Starting and reading are left to Arduino's library. Writing and erasing are done here, with the same commands: for every
+// 256 bytes the library sleeps three times for a whole millisecond, though the chip (an AT25SF128A) is ready after 0.4.
+struct Chip : QSPIFBlockDevice {
+  Chip() : QSPIFBlockDevice(PD_11, PD_12, PE_2, PF_6, PF_10, PG_6, QSPIF_POLARITY_MODE_1, 40000000) {}
+  bool send(int command, int at = -1) { return _qspi.command_transfer(command, at, nullptr, 0, nullptr, 0) == QSPI_STATUS_OK; }
+  int status() { uint8_t s; return _qspi.command_transfer(0x05, -1, nullptr, 0, (char *)&s, 1) == QSPI_STATUS_OK ? s : -1; }   // bit 0: busy, bit 1: may be changed
+  bool ready(uint32_t ms) {   // waits until the chip is no longer busy. False when that takes too long, or nothing answers
+    for (uint32_t start = ::micros(); ; ) {
+      const int s = status(); const uint32_t t = ::micros() - start;
+      if (s < 0 || !(s & 1)) return s >= 0;
+      if (t > ms * 1000) return false;
+      if (t < 2000) delayMicroseconds(5); else delay(1);   // writing is over by then; erasing takes long, so let others work
+    }
+  }
+  // Writes up to 256 bytes that lie in one page, or erases a block if there are none. Only this function changes the chip
+  bool change(size_t at, const void *from, size_t size) {
+    if (!ours(at, size) || !ready(1000) || !send(0x06) || (status() & 3) != 2) return false;
+    const int place = CHIP_START + at; size_t sent = size;
+    return (from ? _qspi.write(0x02, -1, place, (const char *)from, &sent) == QSPI_STATUS_OK && sent == size : send(0x20, place)) && ready(from ? 100 : 1000);
+  }
+};
+static Chip &chip() { static Chip c; return c; }
 static bool chipWorks = false;
 bool chipBegin() {
   if (chipWorks) return true;
@@ -373,8 +394,17 @@ bool chipBegin() {
   return chipWorks = chipWorks && chip().size() == 16 * 1024 * 1024 && chip().get_erase_size() == CHIP_BLOCK;
 }
 bool chipRead(size_t at, void *to, size_t size) { return chipWorks && ours(at, size) && chip().read(to, CHIP_START + at, size) == 0; }
-bool chipWrite(size_t at, const void *from, size_t size) { return chipWorks && ours(at, size) && chip().program(from, CHIP_START + at, size) == 0; }
-bool chipErase(size_t at) { return chipWorks && at % CHIP_BLOCK == 0 && ours(at, CHIP_BLOCK) && chip().erase(CHIP_START + at, CHIP_BLOCK) == 0; }
+bool chipWrite(size_t at, const void *from, size_t size) {
+  if (!chipWorks || !from || !ours(at, size)) return false;
+  for (const uint8_t *p = (const uint8_t *)from; size; ) {
+    const size_t part = min(size, 256 - at % 256);
+    if (!chip().change(at, p, part)) return false;
+    at += part; p += part; size -= part;
+  }
+  return true;
+}
+bool chipErase(size_t at) { return chipWorks && at % CHIP_BLOCK == 0 && chip().change(at, nullptr, CHIP_BLOCK); }
+bool chipLook(size_t at, void *to, size_t size) { return chipWorks && chip().read(to, at, size) == 0; }
 void (*onAssert)() = nullptr;
 void restartIn(uint32_t us) { static mbed::Timeout t; t.attach(mbed::callback([] { NVIC_SystemReset(); }), std::chrono::microseconds(us)); }
 void keep(Kept what, uint32_t number) { note.kept[what] = number; SCB_CleanDCache_by_Addr((uint32_t *)&note, sizeof note); }

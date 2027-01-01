@@ -174,6 +174,7 @@ static void runFiles(const char *line) {
   else if (sscanf(line, "damage last %63s", name) == 1) answer(files::damage(name, true));
   else if (sscanf(line, "damage %63s", name) == 1) answer(files::damage(name, false));
   else if (!strcmp(line, "speed")) measureFiles();
+  else if (!strcmp(line, "others")) { uint32_t a, b; if (files::sumOfOthers(a, b)) say("The parts of Wi-Fi and Arduino: %08x before ours, %08x behind it", (unsigned)a, (unsigned)b); else say("ERR %s", files::why()); }
   else if (!strcmp(line, "trial begin")) { files::remove(A); files::remove(B); hw::keep(hw::TRIAL, 2); say("OK"); }
   else if (sscanf(line, "trial %u", &size) == 1) { say("OK"); hw::sleep(50); tryRestart(size); }
   else if (!strcmp(line, "trial")) checkTrial();

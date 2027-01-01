@@ -47,6 +47,8 @@ No, even with the compiler on board. The sketch has 1,792 KB of usable storage (
 | 4 pictures | 21 KB |
 | All 23 files, as the chip counts them (whole blocks of 4 KB) | 288 of 7,168 KB |
 
+**Speed of files on the chip** (measured with `do "files speed"`): 1 MB is loaded in 0.19 s. Saving 1 MB takes 2.5 s where the chip is still empty and about 20 s where older files were, because the chip needs 68 ms to erase 4 KB. So plan 5 to 40 s for a level of 2 MB, *worked out, not tried*. Before 1 January 2027 it was 13.4 and 30.8 s for 1 MB. Details in `prototypes/chip-test/README.md`.
+
 Luau and the test engine together add **201 KB, 11%**. The 3D engine and Roblox-style objects are only about 10 KB of that. A real engine will be bigger: plan for 150 KB more for physics, sound, UI and more of the API (*estimate*).
 
 ### What made it small
