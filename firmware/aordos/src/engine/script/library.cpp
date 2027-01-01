@@ -13,6 +13,7 @@ namespace engine {
 using namespace types;
 const Member *propertyNamed(const Class &c, const char *name);
 void pushPropertySignal(lua_State *L, Object *o, const Member *m);
+void makeRoom(lua_State *L);
 
 static World &worldOf(lua_State *L) { return Scripts::of(L).world; }
 static void push(lua_State *L, V3 v) { lua_pushvector(L, v.x, v.y, v.z); }
@@ -26,17 +27,18 @@ METHOD(findWhichIsA) { pushObject(L, toObject(L, 1)->findClass(classArg(L, 2), f
 METHOD(findAncestor) { const char *n = luaL_checkstring(L, 2); Object *o = toObject(L, 1)->parent; while (o && strcmp(o->name(), n)) o = o->parent; pushObject(L, o); return 1; }
 METHOD(findAncestorOfClass) { const Class &c = classArg(L, 2); Object *o = toObject(L, 1)->parent; while (o && &o->cls != &c) o = o->parent; pushObject(L, o); return 1; }
 METHOD(findAncestorWhichIsA) { const Class &c = classArg(L, 2); Object *o = toObject(L, 1)->parent; while (o && !isA(o->cls, c)) o = o->parent; pushObject(L, o); return 1; }
+// The thread that runs now waits until somebody wakes it
+static int rest(lua_State *L, const Scripts::Sleeper &z) { if (!Scripts::of(L).sleep(z)) luaL_error(L, "There is not enough memory to wait"); lua_settop(L, 0); return lua_yield(L, 0); }
 METHOD(waitForChild) {
   Object *o = toObject(L, 1); size_t n; const char *name = luaL_checklstring(L, 2, &n);
   if (Object *c = o->findChild(name)) { pushObject(L, c); return 1; }
   if (!lua_isyieldable(L)) luaL_error(L, "WaitForChild cannot wait here");
   Scripts &s = Scripts::of(L); Scripts::Sleeper z = {};
-  z.thread = L; z.due = s.now + luaL_optnumber(L, 3, 1e9); z.child = World::link(o); z.name = make<Text>();
-  if (!z.name) luaL_error(L, "There is not enough memory");
-  z.name->set(name, n);
-  lua_pushthread(L); z.ref = lua_ref(L, -1); lua_settop(L, 0);
-  s.sleep(z);
-  return lua_yield(L, 0);
+  z.thread = L; z.due = s.now + luaL_optnumber(L, 3, 1e9); z.child = World::link(o);
+  lua_pushthread(L); z.ref = lua_ref(L, -1); lua_pop(L, 1);   // before the name, because Luau may stop here for lack of memory
+  z.name = make<Text>();
+  if (!z.name || !z.name->set(name, n)) { drop(z.name); lua_unref(L, z.ref); luaL_error(L, "There is not enough memory"); }
+  return rest(L, z);
 }
 METHOD(getChildren) { Object *o = toObject(L, 1); lua_createtable(L, o->children.count, 0); for (int i = 0; i < o->children.count; i++) { pushObject(L, o->children[i]); lua_rawseti(L, -2, i + 1); } return 1; }
 static void descendants(lua_State *L, Object *o, int &n) { luaL_checkstack(L, 4, "too deep"); for (int i = 0; i < o->children.count; i++) { pushObject(L, o->children[i]); lua_rawseti(L, -2, ++n); descendants(L, o->children[i], n); } }
@@ -46,7 +48,11 @@ METHOD(isDescendantOf) { Object *a = lua_isnoneornil(L, 2) ? nullptr : toObject(
 METHOD(isAncestorOf) { lua_pushboolean(L, toObject(L, 2)->isUnder(toObject(L, 1))); return 1; }
 METHOD(getFullName) { char s[200]; toObject(L, 1)->path(s, sizeof s); lua_pushstring(L, s); return 1; }
 METHOD(destroy) { toObject(L, 1)->destroy(); return 0; }
-METHOD(cloneObject) { Object *o = toObject(L, 1), *c = o->clone(); if (!c && o->archivable) { lua_gc(L, LUA_GCCOLLECT, 0); c = o->clone(); if (!c) luaL_error(L, "There is not enough memory for a copy of %s", o->name()); } pushObject(L, c); if (c) c->release(); return 1; }
+METHOD(cloneObject) {
+  Object *o = toObject(L, 1), *c = nullptr;
+  if (o->canBeCopied()) { c = o->clone(); if (!c) { makeRoom(L); c = o->clone(); } if (!c) luaL_error(L, "There is not enough memory for a copy of %s", o->name()); worldOf(L).passOn(c); }
+  pushObject(L, c); return 1;
+}
 METHOD(clearAll) { toObject(L, 1)->clearChildren(); return 0; }
 METHOD(propertySignal) {
   Object *o = toObject(L, 1); const char *n = luaL_checkstring(L, 2); const Member *m = propertyNamed(o->cls, n);
@@ -80,9 +86,10 @@ METHOD(getService) {
 }
 METHOD(findService) { pushObject(L, worldOf(L).service(luaL_checkstring(L, 2))); return 1; }
 METHOD(getPivot) { Object *o = toObject(L, 1); pushCFrame(L, isA(o->cls, BasePartClass) ? ((BasePart *)o)->where() : ((Model *)o)->pivot()); return 1; }
-METHOD(pivotTo) { Object *o = toObject(L, 1); CF c = toCFrame(L, 2); if (isA(o->cls, BasePartClass)) ((BasePart *)o)->place(c); else ((Model *)o)->pivotTo(c); return 0; }
-METHOD(moveTo) { Model *m = (Model *)toObject(L, 1); CF c = m->pivot(); c.p = toVector3(L, 2); m->pivotTo(c); return 0; }
-METHOD(translateBy) { Model *m = (Model *)toObject(L, 1); CF c = m->pivot(); c.p += toVector3(L, 2); m->pivotTo(c); return 0; }
+static void turnTo(lua_State *L, const CF &c) { if (!((Model *)toObject(L, 1))->pivotTo(c)) luaL_error(L, "There is not enough memory to move %s", toObject(L, 1)->name()); }
+METHOD(pivotTo) { Object *o = toObject(L, 1); CF c = toCFrame(L, 2); if (isA(o->cls, BasePartClass)) ((BasePart *)o)->place(c); else turnTo(L, c); return 0; }
+METHOD(moveTo) { Model *m = (Model *)toObject(L, 1); CF c = m->pivot(); c.p = toVector3(L, 2); turnTo(L, c); return 0; }
+METHOD(translateBy) { Model *m = (Model *)toObject(L, 1); CF c = m->pivot(); c.p += toVector3(L, 2); turnTo(L, c); return 0; }
 METHOD(getBounds) { CF c = IDENTITY; V3 s = {}; ((Model *)toObject(L, 1))->bounds(c, s); pushCFrame(L, c); push(L, s); return 2; }
 METHOD(getExtents) { CF c; V3 s = {}; ((Model *)toObject(L, 1))->bounds(c, s); push(L, s); return 1; }
 METHOD(getMass) { V3 s = ((BasePart *)toObject(L, 1))->size; lua_pushnumber(L, s.x * s.y * s.z * 0.7f); return 1; }
@@ -98,7 +105,7 @@ METHOD(applyImpulseAt) { BasePart *p = (BasePart *)toObject(L, 1); V3 j = toVect
 METHOD(setMinutes) { Lighting *l = (Lighting *)toClass(L, 1, LightingClass); double m = fmod(luaL_checknumber(L, 2), 1440); l->clock = (float)((m < 0 ? m + 1440 : m) / 60); l->apply(); return 0; }
 METHOD(getMinutes) { lua_pushnumber(L, ((Lighting *)toClass(L, 1, LightingClass))->clock * 60); return 1; }
 METHOD(takeAway) { if (const char *why = toObject(L, 1)->setParent(nullptr)) luaL_error(L, "%s", why); return 0; }   // unlike Destroy it can come back
-METHOD(makeJoints) { worldOf(L).joinSurfaces(*toObject(L, 1)); return 0; }
+METHOD(makeJoints) { if (!worldOf(L).joinSurfaces(*toObject(L, 1))) luaL_error(L, "There is not enough memory to join all parts"); return 0; }
 METHOD(getMouse) { World &w = worldOf(L); pushObject(L, w.find(((Player *)toClass(L, 1, PlayerClass))->mouse)); return 1; }
 METHOD(activate) { Tool *t = (Tool *)toClass(L, 1, ToolClass); if (t->enabled) { t->fire(TOOL_MEMBERS[TO_Activated]); t->fire(TOOL_MEMBERS[TO_Deactivated]); } return 0; }
 METHOD(equipTool) {   // only the player's own character has a hand for it
@@ -176,10 +183,9 @@ METHOD(yes) { lua_pushboolean(L, true); return 1; }
 METHOD(no) { lua_pushboolean(L, false); return 1; }
 METHOD(bindRender) {
   Scripts &s = Scripts::of(L); size_t n; const char *name = luaL_checklstring(L, 2, &n); int priority = luaL_checkinteger(L, 3); luaL_checktype(L, 4, LUA_TFUNCTION);
-  Scripts::Render *r = make<Scripts::Render>();
-  if (!r) luaL_error(L, "There is not enough memory");
-  r->name.set(name, n); r->priority = priority; r->function = lua_ref(L, 4);
-  s.renders.add(r);
+  const int ref = lua_ref(L, 4); Scripts::Render *r = make<Scripts::Render>();
+  if (!r || !r->name.set(name, n) || !s.renders.add(r)) { drop(r); lua_unref(L, ref); luaL_error(L, "There is not enough memory"); }
+  r->priority = priority; r->function = ref;
   for (int i = s.renders.count - 1; i > 0 && s.renders[i - 1]->priority > s.renders[i]->priority; i--) { auto t = s.renders[i]; s.renders[i] = s.renders[i - 1]; s.renders[i - 1] = t; }
   return 0;
 }
@@ -200,7 +206,7 @@ METHOD(tweenCreate) {
   Object *o = toObject(L, 2); TweenSettings &s = *(TweenSettings *)check(L, 3, TWEEN_INFO, "TweenInfo"); luaL_checktype(L, 4, LUA_TTABLE);
   Tween *t = (Tween *)worldOf(L).create(TweenClass);
   if (!t) luaL_error(L, "There is not enough memory");
-  pushObject(L, t);   // owned by Luau from here on, so an error below loses nothing
+  t->hold(); worldOf(L).passOn(t); pushObject(L, t);   // owned by Luau from here on, so an error below loses nothing
   t->target = World::link(o); t->length = s.time; t->delay = s.delay; t->style = s.style; t->direction = s.direction; t->repeats = s.repeats; t->reverses = s.reverses;
   for (lua_pushnil(L); lua_next(L, 4); lua_pop(L, 1)) {
     if (lua_type(L, -2) != LUA_TSTRING) luaL_error(L, "TweenService: property names must be text");
@@ -208,7 +214,7 @@ METHOD(tweenCreate) {
     if (!m) luaL_error(L, "TweenService:Create no property named '%s' for object '%s'", n, o->name());
     Value v;
     if (m->type == Type::TEXT || m->type == Type::OBJECT || m->type == Type::ENUM || m->flags & Member::READ_ONLY || !readValue(L, -1, m->type, m->enumId, v)) luaL_error(L, "TweenService:Create property named '%s' cannot be tweened to this value", n);
-    t->tracks.add({ m, Value(), v });
+    if (!t->tracks.add({ m, Value(), v })) luaL_error(L, "There is not enough memory");
   }
   return 1;
 }
@@ -217,7 +223,7 @@ METHOD(tweenPlay) {
   for (int i = 0; i < s.tweens.count; i++) if (s.tweens[i] != t && s.tweens[i]->state == 2 && s.tweens[i]->target.id == t->target.id)   // a newer tween of the same property takes over
     for (int a = 0; a < t->tracks.count; a++) for (int b = 0; b < s.tweens[i]->tracks.count; b++) if (t->tracks[a].property == s.tweens[i]->tracks[b].property) { s.tweens[i]->stop(true); break; }
   t->play();
-  if (s.tweens.find(t) < 0) { t->hold(); s.tweens.add(t); }
+  if (s.tweens.find(t) < 0) { if (!s.tweens.add(t)) luaL_error(L, "There is not enough memory"); t->hold(); }
   return 0;
 }
 METHOD(tweenPause) { ((Tween *)toObject(L, 1))->stop(false); return 0; }
@@ -227,7 +233,7 @@ static int destroyLater(lua_State *L) { destroy(L); return 0; }
 METHOD(debrisAdd) {
   toObject(L, 2); double life = luaL_optnumber(L, 3, 10); Scripts &s = Scripts::of(L);
   Scripts::Sleeper z = {}; z.thread = s.thread(L, z.ref); lua_pushcfunction(z.thread, destroyLater, "Debris"); lua_xpush(L, z.thread, 2); z.args = 1; z.due = s.now + life;
-  s.sleep(z); return 0;
+  if (!s.sleep(z)) luaL_error(L, "There is not enough memory"); return 0;
 }
 METHOD(fireEvent) { Object *o = toObject(L, 1); Scripts::of(L).fireFromStack(*o, BINDABLE_MEMBERS[0], L, 2, lua_gettop(L) - 1); return 0; }
 METHOD(fireServer) { Object *o = toObject(L, 1); Scripts &s = Scripts::of(L); pushObject(L, s.world.find(s.world.players->local)); lua_insert(L, 2); s.fireFromStack(*o, REMOTE_MEMBERS[0], L, 2, lua_gettop(L) - 1); return 0; }
@@ -282,14 +288,14 @@ METHOD(taskDefer) { int ref; lua_State *t = newThread(L, ref); int n = giveArgs(
 METHOD(taskDelay) {
   double wait = luaL_optnumber(L, 1, 0); lua_remove(L, 1); Scripts &s = Scripts::of(L); Scripts::Sleeper z = {};
   z.thread = newThread(L, z.ref); z.args = giveArgs(L, z.thread, 2); z.due = s.now + wait; z.since = s.now;
-  lua_pushthread(z.thread); lua_xmove(z.thread, L, 1); s.sleep(z);
+  lua_pushthread(z.thread); lua_xmove(z.thread, L, 1); if (!s.sleep(z)) luaL_error(L, "There is not enough memory");
   return 1;
 }
 static int waitFor(lua_State *L, double t) {
   if (!lua_isyieldable(L)) luaL_error(L, "task.wait cannot be used here");
   Scripts &s = Scripts::of(L); Scripts::Sleeper z = {}; z.thread = L; z.due = s.now + t; z.since = s.now; z.tellTime = true;
-  lua_pushthread(L); z.ref = lua_ref(L, -1); lua_settop(L, 0); s.sleep(z);
-  return lua_yield(L, 0);
+  lua_pushthread(L); z.ref = lua_ref(L, -1); lua_pop(L, 1);
+  return rest(L, z);
 }
 METHOD(taskWait) { return waitFor(L, luaL_optnumber(L, 1, 0)); }
 METHOD(oldWait) { return waitFor(L, fmax(luaL_optnumber(L, 1, 0), 0.03)); }

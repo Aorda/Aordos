@@ -37,7 +37,7 @@ public:
   Link primary; CF worldPivot = IDENTITY;
   Humanoid *human = nullptr;                  // remembered, so that no part has to search for it
   using Object::Object;
-  CF pivot() const; void pivotTo(const CF &c);
+  CF pivot() const; bool pivotTo(const CF &c);   // false when there is no memory; then nothing has moved
   bool bounds(CF &cf, V3 &size) const;        // false when it has no parts
 protected:
   void childAdded(Object *c) override; void childRemoved(Object *c) override;

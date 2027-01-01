@@ -62,6 +62,21 @@ The compiler is told which names can change in a game (`workspace`, `script`, ..
 - **Resting**: a piece that is quiet for half a second sleeps, until something bumps it or moves next to it.
 - `tests/physics` runs the same code on the PC. Use it for every change to the physics; most mistakes show there within seconds.
 
+## When the memory is full
+The GIGA has room for a few thousand parts, so every request for memory can get nothing. `tests/pc/memory-test.ps1` tries that for every single one.
+
+- A level that does not fit says so while it opens. A script gets "There is not enough memory", and nothing has changed.
+- Where nobody can be told, for example when a part enters the Workspace, `World::full` writes one line in the log, and that thing is missing.
+- Taking things apart never needs memory: `release`, `releaseLater`, `Scene::remove`, the list of free numbers.
+- `Physics::arrange` needs some memory for a moment. Without it, everything loose stands still where it is, and Aordos tries again 0.2 seconds later. Half a result would tear pieces apart.
+- A character that cannot be built completely is not built at all. The next try comes a second later.
+- Luau may stop a function in the middle for lack of memory. So a new object goes to `World::passOn` before Luau gets it, and `lua_ref` comes before `take`.
+
+## Numbers and handlers
+- **Numbers of bodies rest.** A number that was given back is used again after the next physics step at the earliest (`Scene::rested`). Before that, events of the same step could reach a new part that had nothing to do with them. The places of objects (`World::enter`) rest as long as possible, because a link can only tell 65,536 uses of a place apart.
+- **An event handler may remove anything**, also whoever fired it. Code that goes on after an event holds what it still needs (`Held`).
+- **Two moves at once:** if a handler gives an object another parent while it is being moved, the handler wins. Without that rule, the object ended up in two places.
+
 ## Tests on the PC
 `firmware/aordos/tests/pc` builds the engine as a 32-bit program, so that every object is as large as on the GIGA. Time and chance are the same in every run. The first lines of each script say more.
 

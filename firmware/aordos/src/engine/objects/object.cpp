@@ -27,13 +27,16 @@ Class ObjectClass = { "Instance", nullptr, 0, OBJECT_MEMBERS, COUNT(OBJECT_MEMBE
 Object::Object(World &w, const Class &c) : cls(c), world(w), id(w.enter(this)) {}
 Object::~Object() { for (int i = 0; i < attributes.count; i++) drop(attributes[i]); world.leave(id); }
 
+bool Object::setName(const char *s, int n) { if (ownName.set(s, n)) return true; world.full(); return false; }
+bool Object::stays() const { return cls.flags & Class::SERVICE || this == (const Object *)world.game; }
+
 bool Object::setAttribute(const char *n, const Value &v) {
   int i = 0; while (i < attributes.count && strcmp(attributes[i]->name.get(), n)) i++;
   if (v.type == Type::NIL) { if (i < attributes.count) { drop(attributes[i]); attributes.removeAt(i); } return true; }
-  if (i == attributes.count) { Attribute *a = make<Attribute>(); if (!a) return false; if (!a->name.set(n, strlen(n)) || !attributes.add(a)) { drop(a); return false; } }
+  if (i == attributes.count) { Attribute *a = make<Attribute>(); if (!a) return false; if (!a->name.set(n, strlen(n)) || (v.type == Type::TEXT && !a->text.set(v.text, v.length)) || !attributes.add(a)) { drop(a); return false; } }
   Attribute &a = *attributes[i];
+  if (v.type == Type::TEXT && !a.text.set(v.text, v.length)) return false;
   a.value = v;
-  if (v.type == Type::TEXT) return a.text.set(v.text, v.length);
   if (v.type == Type::OBJECT) a.link = World::link(v.object);
   return true;
 }
@@ -62,7 +65,11 @@ void Object::finish() {
   while (children.count) { Object *c = children[children.count - 1]; children.count--; c->parent = nullptr; c->release(); }
   delete this;
 }
-void Object::releaseLater() { if (!world.closing) world.released.add(this); }
+void Object::releaseLater() {
+  if (world.closing) return;
+  if (owners > 1) { owners--; return; }   // somebody else still has it
+  if (!world.released.add(this)) late = world.someLate = true;   // no memory for the list: then it is found by going through all objects
+}
 
 // ---- The tree ----
 bool Object::isUnder(const Object *a) const { for (const Object *o = parent; o; o = o->parent) if (o == a) return true; return false; }
@@ -75,49 +82,65 @@ void Object::tell(bool nowIn) {
 const char *Object::setParent(Object *p) {
   if (p == parent) return nullptr;
   if (destroyed) return "The Parent property is locked, because the object was destroyed";
-  if (cls.flags & Class::SERVICE) return "The Parent property of a service cannot be changed";
+  if (stays()) return "The Parent property of a service cannot be changed";
   if (p == this || (p && p->isUnder(this))) return "An object cannot be its own ancestor";
-  hold();   // stays alive while it moves
-  Object *old = parent;
+  return move(p);
+}
+// An event for an object and everything above it. Its handlers may take the tree apart
+static void tellUpwards(Object *a, const Member &event, Object *about) {
+  while (a) {
+    a->hold();
+    if (a->watched) { Value v = Value::of(about); a->fire(event, &v, 1); }
+    Object *up = a->parent; a->release(); a = up;
+  }
+}
+const char *Object::move(Object *p) {
+  if (p && !p->children.reserve(p->children.count + 1)) return "There is not enough memory";   // nothing has changed yet
+  Held self(this), to(p), from(parent); Object *const old = parent;   // all three stay alive while it moves
   if (old) {
-    for (Object *a = old; a; a = a->parent) if (a->watched) { Value v = Value::of(this); a->fire(OBJECT_MEMBERS[M_DescendantRemoving], &v, 1); }
+    tellUpwards(old, OBJECT_MEMBERS[M_DescendantRemoving], this);
+    if (parent != old) return nullptr;   // one of the handlers has moved it itself. That came later, so it counts
     int i = old->children.find(this);
     if (i >= 0) old->children.removeAt(i);
     parent = nullptr;
     old->childRemoved(this);
     Value v = Value::of(this); old->fire(OBJECT_MEMBERS[M_ChildRemoved], &v, 1);
+    if (parent) { release(); return nullptr; }   // the same. The old parent no longer owns it
   }
   if (!p) { world.litter = 2; if (old && !destroyed) for (int i = 0; i < children.count; i++) world.leave(*children[i]); }   // a script that takes only itself out goes on, as in Roblox
   const char *problem = nullptr;
   if (p) {
-    if (p->children.add(this)) { parent = p; hold(); } else problem = "There is not enough memory";
+    if (p->children.add(this)) { parent = p; hold(); } else problem = "There is not enough memory";   // only if a handler has used up the place
   }
   tell(parent && (parent == (Object *)world.workspace || parent->inWorkspace));
   if (parent) {
     p->childAdded(this);
     Value v = Value::of(this); p->fire(OBJECT_MEMBERS[M_ChildAdded], &v, 1);
-    for (Object *a = p; a; a = a->parent) if (a->watched) a->fire(OBJECT_MEMBERS[M_DescendantAdded], &v, 1);
+    tellUpwards(p, OBJECT_MEMBERS[M_DescendantAdded], this);
   }
   changedProperty(OBJECT_MEMBERS[M_Parent]);
   if (watched) { Value v[2] = { Value::of(this), Value::of(parent) }; fire(OBJECT_MEMBERS[M_AncestryChanged], v, 2); }
   if (old) release();   // the old parent no longer owns it
-  release();
   return problem;
 }
 
 void Object::destroy() {
-  if (destroyed || cls.flags & Class::SERVICE) return;
+  if (destroyed || stays()) return;
   hold();
   fire(OBJECT_MEMBERS[M_Destroying]);
-  setParent(nullptr);
-  destroyed = true;
-  while (children.count) children[children.count - 1]->destroy();
+  destroyed = true;   // from here on no handler can put it anywhere
+  if (parent) move(nullptr);
+  while (children.count) {
+    Object *c = children[children.count - 1]; Held alive(c);
+    c->destroy();
+    if (c->parent == this) c->move(nullptr);   // it is being destroyed already, further up in the calls
+  }
   if (world.listener && isA(cls, BaseScriptClass) && ((BaseScript *)this)->started) world.listener->left(*this, true);
   if (world.listener) world.listener->gone(*this);   // disconnects its events
   release();
 }
 void Object::clearChildren() {
-  for (int i = children.count - 1; i >= 0; i--) if (i < children.count && !(children[i]->cls.flags & Class::SERVICE)) children[i]->destroy();
+  for (int i = children.count - 1; i >= 0; i--) if (i < children.count && !children[i]->stays()) children[i]->destroy();
 }
 
 Object *Object::findChild(const char *n, bool deep) const {
@@ -181,7 +204,7 @@ void Object::fire(const Member &e, const Value *args, int n) { if (watched && wo
 
 // ---- Copies ----
 static Object *copyTree(const Object &from, List<Object *> &olds, List<Object *> &news, bool &full) {   // full: the memory ran out
-  if (!from.archivable || full) return nullptr;
+  if (!from.canBeCopied() || full) return nullptr;
   Object *to = from.world.create(from.cls);
   if (!to) { full = full || from.cls.create; return nullptr; }   // some classes cannot be made
   to->hold();
@@ -189,10 +212,10 @@ static Object *copyTree(const Object &from, List<Object *> &olds, List<Object *>
   for (const Class *c = &from.cls; c; c = c->base)
     for (int i = 0; i < c->memberCount; i++) {
       const Member &m = c->members[i];
-      if (m.kind == Member::PROPERTY && !(m.flags & (Member::NO_SAVE | Member::READ_ONLY | Member::NO_EFFECT)) && m.type != Type::OBJECT) to->set(m, from.get(m));
+      if (m.kind == Member::PROPERTY && !(m.flags & (Member::NO_SAVE | Member::READ_ONLY | Member::NO_EFFECT)) && m.type != Type::OBJECT && to->set(m, from.get(m))) full = true;
     }
-  to->setName(from.name(), strcmp(from.name(), from.cls.name) ? strlen(from.name()) : 0);
-  for (int i = 0; i < from.attributes.count; i++) to->setAttribute(from.attributes[i]->name.get(), from.getAttribute(*from.attributes[i]));
+  if (!to->setName(from.name(), strcmp(from.name(), from.cls.name) ? strlen(from.name()) : 0)) full = true;
+  for (int i = 0; i < from.attributes.count; i++) if (!to->setAttribute(from.attributes[i]->name.get(), from.getAttribute(*from.attributes[i]))) full = true;
   for (int i = 0; i < from.children.count; i++)
     if (Object *c = copyTree(*from.children[i], olds, news, full)) { if (c->setParent(to)) full = true; c->release(); }
   return to;

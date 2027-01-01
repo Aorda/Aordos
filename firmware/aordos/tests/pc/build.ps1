@@ -5,7 +5,7 @@
 #   build\pc\pcl.exe level.rbxl|game.luau [extra.luau|-] SECONDS [a picture every n seconds] [prefix]
 #     -1 instead of n seconds prints the memory every 2 seconds
 #   build\pc\pcl.exe level.rbxl fuzz 1500 1  feeds 1500 damaged versions of the file to the reader. The last number picks others
-#   build\pc\pcl.exe level.rbxl memory FIRST STEP [PICTURES] [on]  plays again and again, and each time another request of the engine for memory gets nothing. "on": all later ones too
+#   build\pc\pcl.exe level.rbxl|game.luau extra.luau|- memory FIRST STEP [PICTURES] [on]  plays again and again, and each time another request of the engine for memory gets nothing. "on": all later ones too
 # The answer is 0 when all went well, 3 after a crash. In front of the program, these can be set as environment variables:
 #   LIMIT=12000, LUAU=4000   how many KB the engine and Luau may take. Without them it is as on the GIGA
 #   GUARD=1     freed memory, and what lies behind each piece, must not be touched. Finds mistakes that stay hidden otherwise. Not for the largest levels

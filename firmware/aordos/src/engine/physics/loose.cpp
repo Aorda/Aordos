@@ -15,16 +15,16 @@ static V3 turn(const float *m, V3 v) { return { m[0] * v.x + m[1] * v.y + m[2] *
 static V3 easeOf(const Mover &m, const CF &c, V3 v) { return rotate(c, turn(m.ease, unrotate(c, v))); }
 
 // ---- What moves together ----
-void Physics::arrange() {
-  const int top = scene.top();
+bool Physics::arrange() {
+  const int top = scene.top(), all = joints.count + bonds.count; const size_t some = top && all;
+  // For every body, the list of what it is joined to. Edge e belongs to joint or bond e / 2; its last bit says from which side
+  struct Room { int *p; size_t n; Room(size_t c) : p(c ? (int *)take(c * sizeof(int)) : nullptr), n(c) {} ~Room() { giveBack(p, n * sizeof(int)); } } first(some * top), next(some * all * 2), line(some * top);
+  if (some && (!first.p || !next.p || !line.p)) return freeze();
+  bool full = false;
   chain.count = places.count = 0; jointsMoved = true;
   for (int i = 0; i < top; i++) { Body &b = scene[i]; if (b.used) b.root = b.anchored ? i : -1; }
   for (int i = 0; i < walkers.count; i++) if (walkers[i]->body >= 0) scene[walkers[i]->body].root = walkers[i]->body;
-  const int all = joints.count + bonds.count;
-  if (top && all) {
-    // For every body, the list of what it is joined to. Edge e belongs to joint or bond e / 2; its last bit says from which side
-    struct Room { int *p; size_t n; Room(size_t c) : p((int *)take(c * sizeof(int))), n(c) {} ~Room() { giveBack(p, n * sizeof(int)); } } first(top), next(all * 2), line(top);
-    if (!first.p || !next.p || !line.p) return;
+  if (some) {
     for (int i = 0; i < top; i++) first.p[i] = -1;
     auto ends = [&](int k, int &a, int &b) { if (k < joints.count) { a = joints[k]->on ? joints[k]->a : -1; b = joints[k]->b; } else { a = bonds[k - joints.count].a; b = bonds[k - joints.count].b; } return a >= 0 && b >= 0; };
     for (int k = all - 1; k >= 0; k--) {
@@ -40,8 +40,9 @@ void Physics::arrange() {
           int a, b; const int k = e / 2; ends(k, a, b); const int to = e & 1 ? a : b;
           if (scene[to].root >= 0) continue;
           scene[to].root = scene[from].root; line.p[n++] = to;
-          if (k < joints.count) chain.add({ joints[k], (bool)(e & 1), from, to, -1 });
-          else if (!scene[scene[from].root].anchored) { places.add(inverse(scene[from].cf) * scene[to].cf); chain.add({ nullptr, false, from, to, places.count - 1 }); }   // what hangs on something anchored never moves
+          if (k < joints.count) full |= !chain.add({ joints[k], (bool)(e & 1), from, to, -1 });
+          // What hangs on something anchored never moves. Rounding errors must go at once: this is worked out again and again from its own result
+          else if (!scene[scene[from].root].anchored) full |= !places.add(orthonormal(inverse(scene[from].cf) * scene[to].cf)) || !chain.add({ nullptr, false, from, to, places.count - 1 });
         }
       }
     };
@@ -70,15 +71,25 @@ void Physics::arrange() {
     if (b.root != i || b.anchored || b.group) { b.mover = nullptr; continue; }
     if (!b.mover) {
       Mover *m = make<Mover>();
-      if (!m || !movers.add(m)) { drop(m); continue; }
+      if (!m || !movers.add(m)) { drop(m); return freeze(); }
       m->body = i; m->velocity = b.velocity; m->spin = b.spin; m->before = b.cf; b.mover = m;
     }
     b.mover->keep = true; b.mover->parts.count = 0;
   }
   for (int i = movers.count - 1; i >= 0; i--) if (!movers[i]->keep) { drop(movers[i]); movers.removeFast(i); }
-  if (!movers.count) return;
-  for (int i = 0; i < top; i++) { Body &b = scene[i]; if (b.used && !b.anchored) { b.mover = scene[b.root].mover; if (b.mover) b.mover->parts.add(i); } }
+  for (int i = 0; movers.count && i < top; i++) { Body &b = scene[i]; if (b.used && !b.anchored) { b.mover = scene[b.root].mover; if (b.mover) full |= !b.mover->parts.add(i); } }
+  if (full) return freeze();
   for (int i = 0; i < movers.count; i++) weigh(*movers[i]);
+  return true;
+}
+// Without memory, nobody knows any more what belongs together. Half a result would tear things apart, so everything loose
+// stands still where it is. The bodies keep their speed, so it goes on when there is memory again
+bool Physics::freeze() {
+  chain.count = places.count = 0;
+  for (int i = 0; i < movers.count; i++) drop(movers[i]);
+  movers.count = 0;
+  for (int i = 0, top = scene.top(); i < top; i++) { Body &b = scene[i]; b.mover = nullptr; if (b.used) b.root = i; }
+  return false;
 }
 
 void Physics::weigh(Mover &m) {
@@ -105,10 +116,10 @@ void Physics::weigh(Mover &m) {
 }
 
 // ---- Bonds ----
-void Physics::bond(int id, bool (*want)(int, int, V3, void *), void *data) {
+bool Physics::bond(int id, bool (*want)(int, int, V3, void *), void *data) {
   const Body &a = scene[id]; const float E = 0.1f;   // old levels are not built exactly
-  float reach = a.radius + E; List<int> close;   // the ground can have thousands of neighbours
-  near(a.cf.p.x - reach, a.cf.p.z - reach, a.cf.p.x + reach, a.cf.p.z + reach, [&](int k) { if (k != id) { V3 d = scene[k].cf.p - a.cf.p; float r = reach + scene[k].radius; if (dot(d, d) < r * r) close.add(k); } });
+  float reach = a.radius + E; List<int> close; bool all = true;   // the ground can have thousands of neighbours
+  near(a.cf.p.x - reach, a.cf.p.z - reach, a.cf.p.x + reach, a.cf.p.z + reach, [&](int k) { if (k != id) { V3 d = scene[k].cf.p - a.cf.p; float r = reach + scene[k].radius; if (dot(d, d) < r * r) all &= close.add(k); } });
   for (int i = 0; i < close.count; i++) {
     const Body &b = scene[close[i]];
     // Which of the six sides of a looks at b? They must lie on each other there, and overlap in the other two directions
@@ -122,8 +133,9 @@ void Physics::bond(int id, bool (*want)(int, int, V3, void *), void *data) {
     }
     if (side < 0) continue;
     V3 normal = (side == 0 ? a.cf.right() : side == 1 ? a.cf.up() : a.cf.back()) * (at[side] < 0 ? -1.0f : 1.0f);
-    if (want(id, close[i], normal, data)) bonds.add({ (uint16_t)id, (uint16_t)close[i] });
+    if (want(id, close[i], normal, data)) all &= bonds.add({ (uint16_t)id, (uint16_t)close[i] });
   }
+  return all;
 }
 bool Physics::breakBonds(int id) {
   bool any = false;
@@ -239,10 +251,7 @@ void Physics::solve() {
 
 void Physics::moveLoose() {
   looseTouch.count = 0;
-  { List<Contact> t; t.data = lastHits.data; t.count = lastHits.count; t.room = lastHits.room;   // the last contacts become the old ones
-    lastHits.data = hits.data; lastHits.count = hits.count; lastHits.room = hits.room;
-    hits.data = t.data; hits.count = 0; hits.room = t.room;
-    t.data = nullptr; t.count = t.room = 0; }
+  lastHits.swap(hits); hits.count = 0;   // the last contacts become the old ones
   if (!movers.count) { disturbed.count = 0; return; }
   for (int i = 0; i < disturbed.count; i++) {   // something moved: wake what sleeps close to it
     Body &d = scene[disturbed[i]];

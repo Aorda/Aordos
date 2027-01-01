@@ -1,5 +1,6 @@
 #include "classes.h"
 #include "tools.h"
+#include <initializer_list>
 #include <stdio.h>
 #include "world.h"
 
@@ -67,7 +68,7 @@ void BasePart::place(const CF &c, bool tell) {
   cf = c;
   if (body >= 0) {
     Scene &s = world.scene;
-    if (s[body].root != body && world.joints.count) world.findJoints();
+    if (s[body].root != body) world.findJoints();
     int root = s[body].root;
     if (root >= 0 && root != body && s[root].used && !s[root].anchored) {   // it hangs on something that can move: everything goes along
       BasePart *lead = (BasePart *)s[root].owner; CF to = c * inverse(s[body].cf) * s[root].cf;
@@ -90,9 +91,8 @@ void BasePart::changed(const Member &m) {
 }
 void BasePart::entered() {
   body = world.scene.add();
-  if (body < 0) { world.message("There is no room for more parts"); return; }
-  world.scene[body].owner = this;
-  show(); world.scene.place(body, cf); world.physics.added(body);
+  if (body >= 0) { world.scene[body].owner = this; show(); world.scene.place(body, cf); if (!world.physics.added(body)) { world.scene.remove(body); body = -1; } }
+  if (body < 0) { world.full(); return; }
   world.scene[body].velocity = velocity; world.scene[body].spin = spin;
   world.jointsChanged = true;
   if (Humanoid *h = humanOf(*this)) world.scene[body].group = h->walker.group;
@@ -125,12 +125,13 @@ CF Model::pivot() const {
   CF c; V3 s;
   return bounds(c, s) ? c : worldPivot;
 }
-void Model::pivotTo(const CF &to) {
+bool Model::pivotTo(const CF &to) {
   CF move = to * inverse(pivot());
-  List<BasePart *> parts; List<CF> places;   // first work out all places: moving one part may take joined ones along
-  eachPart(*this, [&](BasePart &p) { parts.add(&p); places.add(move * p.where()); });
-  for (int i = 0; i < places.count; i++) parts[i]->place(places[i]);
-  worldPivot = to;
+  struct Goal { BasePart *part; CF cf; }; List<Goal> goals; bool all = true;   // first work out all places: moving one part may take joined ones along
+  eachPart(*this, [&](BasePart &p) { if (goals.add({ &p, move * p.where() })) p.hold(); else all = false; });
+  for (int i = 0; i < goals.count; i++) { BasePart &p = *goals[i].part; if (all && !p.destroyed) p.place(goals[i].cf); p.release(); }   // the events may destroy others
+  if (all) worldPivot = to;
+  return all;
 }
 
 // ==== Joints ====
@@ -148,18 +149,18 @@ void JointInstance::refresh() {
   else { joint.c0 = c0; joint.c1 = c1; }
 }
 void JointInstance::changed(const Member &m) { if (&m == &MOTOR_MEMBERS[0]) { joint.transform = transform; world.physics.jointsMoved = true; } else if (&m > &MOTOR_MEMBERS[0] && &m < MOTOR_MEMBERS + COUNT(MOTOR_MEMBERS)) world.motors = true; else { measured = false; world.jointsChanged = true; } }
-void JointInstance::entered() { joint.a = joint.b = -1; world.physics.joints.add(&joint); world.joints.add(this); world.jointsChanged = true; }
+void JointInstance::entered() { joint.a = joint.b = -1; if (!world.physics.joints.add(&joint) || !world.joints.add(this)) world.full(); world.jointsChanged = true; }
 void JointInstance::left() { world.jointsChanged = true; int i = world.physics.joints.find(&joint); if (i >= 0) world.physics.joints.removeAt(i); i = world.joints.find(this); if (i >= 0) world.joints.removeAt(i); }
 
 // ==== Humanoid ====
 void breakJoints(Object &o) {
-  World &w = o.world; List<JointInstance *> all;
+  World &w = o.world;
   if (w.physics.bonds.count) { if (isA(o.cls, BasePartClass) && ((BasePart &)o).body >= 0 && w.physics.breakBonds(((BasePart &)o).body)) w.jointsChanged = true; else eachPart(o, [&](BasePart &p) { if (p.body >= 0 && w.physics.breakBonds(p.body)) w.jointsChanged = true; }); }
-  for (int i = 0; i < w.joints.count; i++) {
+  for (int i = 0, n = w.joints.count; n > 0 && i < w.joints.count; n--) {
     JointInstance *j = w.joints[i]; Object *a = w.find(j->part0), *b = w.find(j->part1);
-    if (a == &o || b == &o || j->isUnder(&o)) { j->hold(); all.add(j); }
+    if (a != &o && b != &o && !j->isUnder(&o)) { i++; continue; }
+    Held alive(j); j->setParent(nullptr);   // takes it off the list
   }
-  for (int i = 0; i < all.count; i++) { all[i]->setParent(nullptr); all[i]->release(); }
 }
 static Humanoid &human(Object &o) { return (Humanoid &)o; }
 const Member HUMANOID_MEMBERS[] = {
@@ -187,16 +188,17 @@ bool Humanoid::attach() {
   walker.body = r->body; walker.before = r->where(); world.jointsChanged = true;
   for (int i = 0; i < parent->children.count; i++) if (isA(parent->children[i]->cls, BasePartClass)) { int b = ((BasePart *)parent->children[i])->body; if (b >= 0) world.scene[b].group = walker.group; }
   static const char *const JOINTS[4] = { "Right Shoulder", "Left Shoulder", "Right Hip", "Left Hip" };
-  for (int i = 0; i < 4; i++) limbs[i] = World::link(parent->findChild(JOINTS[i], true));
-  neck = World::link(parent->findChild("Neck", true));
-  if (!attached) { world.physics.walkers.add(&walker); attached = true; }
-  return true;
+  auto joint = [&](const char *name, const Class &c) { Object *o = parent->findChild(name, true); return World::link(o && isA(o->cls, c) ? o : nullptr); };   // other things may have the same names
+  for (int i = 0; i < 4; i++) limbs[i] = joint(JOINTS[i], MotorClass);
+  neck = joint("Neck", JointClass);
+  if (!attached) attached = world.physics.walkers.add(&walker);
+  return attached;
 }
 void Humanoid::detach() {
   if (attached) { int i = world.physics.walkers.find(&walker); if (i >= 0) world.physics.walkers.removeAt(i); }
   attached = false; walker.body = -1;
 }
-void Humanoid::entered() { world.humanoids.add(this); }
+void Humanoid::entered() { if (!world.humanoids.add(this)) world.full(); }
 void Humanoid::left() { detach(); int i = world.humanoids.find(this); if (i >= 0) world.humanoids.removeAt(i); }
 void Humanoid::changed(const Member &) {}
 void Humanoid::setState(int s) {
@@ -218,14 +220,14 @@ void Humanoid::setHealth(float h) {
 // Dying takes the joints away. From then on every body part is a loose part of its own
 void Humanoid::fallApart() {
   if (!parent) return;
-  parent->hold();
+  Object *const model = parent; Held alive(model);
   BasePart *r = root(); V3 middle = r ? r->where().p : V3{}, speed = walker.velocity;
   detach();
-  breakJoints(*parent);
+  breakJoints(*model);
   int n = 0;
-  for (int i = 0; i < parent->children.count; i++) {
-    if (!isA(parent->children[i]->cls, BasePartClass)) continue;
-    BasePart &p = *(BasePart *)parent->children[i];
+  for (int i = 0; i < model->children.count; i++) {
+    if (!isA(model->children[i]->cls, BasePartClass)) continue;
+    BasePart &p = *(BasePart *)model->children[i];
     if (p.body < 0) continue;
     Body &b = world.scene[p.body]; b.group = 0;
     if (&p != r && !p.canCollide) { p.canCollide = true; b.solid = true; }   // only a living humanoid keeps its arms and legs from bumping into things
@@ -234,7 +236,6 @@ void Humanoid::fallApart() {
     b.spin = p.spin = { cosf(turn) * 7, sinf(turn * 2) * 4, -sinf(turn) * 7 };
   }
   world.jointsChanged = true;
-  parent->release();
 }
 void Humanoid::before() {
   if (dead) return;
@@ -260,15 +261,15 @@ void Humanoid::before() {
 void Humanoid::after(float dt) {
   if (!attached) return;
   BasePart *r = root();
-  if (!r) return;
-  world.scene[r->body].velocity = walker.velocity;
+  if (!r || r->body < 0) return;
+  world.scene[r->body].velocity = walker.velocity; const bool fell = r->where().p.y < world.workspace->bottom;   // the events below may take the body away
   if (walker.jumped) { jump = false; setState(3); Value v = Value::of(true); fire(HUMANOID_MEMBERS[H_Jumping], &v, 1); }
   if (walker.landed) { jump = false; Value v = Value::of(false); fire(HUMANOID_MEMBERS[H_FreeFalling], &v, 1); setState(7); }
   else if (walker.grounded) setState(8);
   const float pace = walker.grounded ? sqrtf(walker.velocity.x * walker.velocity.x + walker.velocity.z * walker.velocity.z) : 0;
   if (fabsf(pace - toldPace) > 2 || (pace < 0.5f && toldPace > 0.5f)) { toldPace = pace < 0.5f ? 0 : pace; Value v = Value::of((double)toldPace); fire(HUMANOID_MEMBERS[H_Running], &v, 1); }
   else if (walker.velocity.y < -1) { if (state != 5) { setState(5); Value v = Value::of(true); fire(HUMANOID_MEMBERS[H_FreeFalling], &v, 1); } }
-  if (r->where().p.y < world.workspace->bottom && world.workspace->falling && !dead) setHealth(0);
+  if (fell && world.workspace->falling && !dead) setHealth(0);
 }
 void Humanoid::animate(float dt) {
   if (!attached || dead) return;
@@ -294,22 +295,22 @@ CLASS(PlayerClass, "Player", ObjectClass, 0, PLAYER_MEMBERS, Player);
 Player *Players::join(const char *n) {
   Player *p = (Player *)world.create(PlayerClass);
   if (!p) return nullptr;
-  p->hold(); p->setName(n, strlen(n)); p->setParent(this);
+  Held alive(p); p->setName(n, strlen(n));
+  if (p->setParent(this)) return nullptr;
   local = World::link(p);
   Object *gui = world.create(*classNamed("PlayerGui")), *scripts = world.create(*classNamed("PlayerScripts")), *pack = world.create(BackpackClass), *mouse = world.create(MouseClass);
-  if (pack) pack->setParent(p);
   if (mouse) { mouse->hold(); p->mouse = World::link(mouse); }   // it has no parent, as in Roblox
-  if (gui) gui->setParent(p);
-  if (scripts) scripts->setParent(p);
-  p->release();
-  return p;
+  bool all = mouse;
+  for (Object *o : { pack, gui, scripts }) { Held it(o); if (!o || o->setParent(p)) all = false; }
+  return all ? p : nullptr;
 }
 void Players::announce(Player &p) {
   Object *teams = world.service("Teams");   // the first team that takes new players
   for (int i = 0; teams && i < teams->children.count; i++) if (&teams->children[i]->cls == &TeamClass && ((Team *)teams->children[i])->assigns) { p.side = ((Team *)teams->children[i])->color; p.neutral = false; break; }
   Value v = Value::of((Object *)&p); fire(PLAYERS_MEMBERS[PS_PlayerAdded], &v, 1); }
 void Players::spawn(Player &p) {
-  if (Object *old = world.find(p.character)) { Value v = Value::of(old); p.fire(PLAYER_MEMBERS[PL_CharacterRemoving], &v, 1); if (world.workspace->signals == 1) old->setParent(nullptr); else old->destroy(); }   // old scripts may still look at the old one
+  Held alive(&p);
+  if (Object *old = world.find(p.character)) { Held it(old); Value v = Value::of(old); p.fire(PLAYER_MEMBERS[PL_CharacterRemoving], &v, 1); if (world.workspace->signals == 1) old->setParent(nullptr); else old->destroy(); }   // old scripts may still look at the old one
   // Where: a random SpawnLocation, or above the middle of the world
   List<SpawnLocation *> places;
   eachPart(*world.workspace, [&](BasePart &b) { if (&b.cls == &SpawnClass && ((SpawnLocation &)b).enabled && (p.neutral || ((SpawnLocation &)b).neutral || ((SpawnLocation &)b).team == p.side)) places.add((SpawnLocation *)&b); });
@@ -317,9 +318,11 @@ void Players::spawn(Player &p) {
   CF where = at({ 0, 10, 0 });
   if (places.count) { static uint32_t pick = 7; pick = pick * 1103515245 + 12345; SpawnLocation *s = places[(pick >> 16) % places.count]; where = s->where() * at({ 0, s->size.y / 2 + 3.1f, 0 }); }
 
-  Object *model = world.create(ModelClass);
-  if (!model) return;
-  model->hold(); model->setName(p.name(), strlen(p.name()));
+  // Half a character is of no use. Without memory there is none, and a second later the next try
+  Object *model = world.create(ModelClass); Held body(model); bool all = model && model->setName(p.name(), strlen(p.name()));
+  auto put = [&](Object *o, const char *name, Object *into) { Held it(o); if (!o || (name && !o->setName(name, strlen(name))) || o->setParent(into)) all = false; };
+  auto later = [&] { p.respawn = 1; world.full(); };
+  if (!all) { later(); return; }
   struct { const char *name; V3 size, at, color; bool solid; float clear; } const BODY[] = {
     { "HumanoidRootPart", { 2, 2, 1 }, { 0, 0, 0 }, { 0.6f, 0.6f, 0.6f }, false, 1 }, { "Torso", { 2, 2, 1 }, { 0, 0, 0 }, { 0.14f, 0.28f, 0.85f }, true, 0 }, { "Head", { 1.2f, 1.2f, 1.2f }, { 0, 1.6f, 0 }, { 0.96f, 0.8f, 0.19f }, true, 0 },
     { "Right Arm", { 1, 2, 1 }, { 1.5f, 0, 0 }, { 0.96f, 0.8f, 0.19f }, false, 0 }, { "Left Arm", { 1, 2, 1 }, { -1.5f, 0, 0 }, { 0.96f, 0.8f, 0.19f }, false, 0 },
@@ -327,9 +330,9 @@ void Players::spawn(Player &p) {
   BasePart *parts[7] = {};
   for (int i = 0; i < 7; i++) {
     BasePart *b = parts[i] = (BasePart *)world.create(PartClass);
-    if (!b) { model->release(); return; }
-    b->setName(BODY[i].name, strlen(BODY[i].name)); b->size = BODY[i].size; b->color = BODY[i].color; b->transparency = BODY[i].clear; b->canCollide = BODY[i].solid; b->cf = where * at(BODY[i].at);
-    b->setParent(model);
+    if (!b) { later(); return; }
+    b->size = BODY[i].size; b->color = BODY[i].color; b->transparency = BODY[i].clear; b->canCollide = BODY[i].solid; b->cf = where * at(BODY[i].at);
+    put(b, BODY[i].name, model); if (!all) { later(); return; }
   }
   ((Model *)model)->primary = World::link(parts[world.workspace->signals == 1 ? 2 : 0]);   // it used to be the head
   struct { const char *name; int a, b; CF c0, c1; } const JOINTS[] = {   // the same places and turns as Roblox's R6 body
@@ -338,27 +341,26 @@ void Players::spawn(Player &p) {
     { "Right Hip", 1, 5, at({ 1, -1, 0 }) * angles(0, (float)M_PI / 2, 0), at({ 0.5f, 1, 0 }) * angles(0, (float)M_PI / 2, 0) }, { "Left Hip", 1, 6, at({ -1, -1, 0 }) * angles(0, -(float)M_PI / 2, 0), at({ -0.5f, 1, 0 }) * angles(0, -(float)M_PI / 2, 0) } };
   for (auto &j : JOINTS) {
     JointInstance *m = (JointInstance *)world.create(MotorClass);
-    if (!m) continue;
-    m->setName(j.name, strlen(j.name)); m->part0 = World::link(parts[j.a]); m->part1 = World::link(parts[j.b]); m->c0 = j.c0; m->c1 = j.c1;
-    m->setParent(parts[j.a]);
+    if (m) { m->part0 = World::link(parts[j.a]); m->part1 = World::link(parts[j.b]); m->c0 = j.c0; m->c1 = j.c1; }
+    put(m, j.name, parts[j.a]);
   }
-  if (Object *d = world.create(DecalClass)) { d->setName("face", 4); d->setParent(parts[2]); }
-  if (Object *h = world.create(HumanoidClass)) h->setParent(model);
-  model->setParent(world.workspace);
+  put(world.create(DecalClass), "face", parts[2]);
+  put(world.create(HumanoidClass), nullptr, model);
+  if (!all || model->setParent(world.workspace)) { later(); return; }
+  for (BasePart *b : parts) if (b->body < 0) { model->destroy(); later(); return; }   // there was no room for it in the scene
   p.respawn = -1;
   // Everybody starts with copies of what is in StarterPack
   Object *pack = p.findClass(BackpackClass), *starter = world.service("StarterPack");
-  if (pack && starter) { pack->clearChildren(); for (int i = 0; i < starter->children.count; i++) if (Object *c = starter->children[i]->clone()) { c->setParent(pack); world.arrived(*c); c->release(); } }
+  if (pack && starter) { pack->clearChildren(); for (int i = 0; i < starter->children.count; i++) if (Object *c = starter->children[i]->clone()) { if (c->setParent(pack)) world.full(); else world.arrived(*c); c->release(); } else if (starter->children[i]->canBeCopied()) world.full(); }
   p.held = Link(); endMouse(world, p);
   p.set(PLAYER_MEMBERS[PL_Character], Value::of(model));
   if (Object *c = world.find(world.workspace->camera)) ((Camera *)c)->subject = World::link(model->findClass(HumanoidClass));
   Value v = Value::of(model); p.fire(PLAYER_MEMBERS[PL_CharacterAdded], &v, 1);
-  model->release();
 }
 void Players::step(float dt) {
   Player *p = (Player *)world.find(local);
   if (!p) return;
-  holdTool(*p);
+  Held alive(p); holdTool(*p);
   Object *c = world.find(p->character); Humanoid *h = c ? (Humanoid *)c->findClass(HumanoidClass) : nullptr;
   if (p->respawn < 0 && autoLoad && (!c || !c->parent || !h || h->dead)) p->respawn = c ? respawnTime : 0;
   if (p->respawn >= 0 && (p->respawn -= dt) < 0) { p->respawn = -1; if (autoLoad) spawn(*p); }
@@ -478,7 +480,7 @@ bool Tween::step(float dt) {
   if (state != 2) return state == 3;
   Object *o = world.find(target);
   if (!o) { state = 5; return false; }
-  time += dt;
+  Held alive(o); time += dt;
   float round = length * (reverses ? 2 : 1), t = time - delay;
   if (t < 0) return true;
   bool done = repeats >= 0 && t >= round * (repeats + 1);

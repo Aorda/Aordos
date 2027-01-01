@@ -27,6 +27,7 @@ public:
   Players *players = nullptr;
   Lighting *lighting = nullptr;
   List<JointInstance *> joints; bool jointsChanged = false;  // set when parts or joints come, go or change
+  double waitUntil = 0;                                   // there was no memory to work out the joints: not again before this time
   void findJoints();                                      // call before a physics step
   List<Humanoid *> humanoids;                             // all that are in the Workspace
   double time = 0;                                        // seconds since the game started
@@ -35,17 +36,20 @@ public:
   ~World();
   bool open();                                            // false when there is no memory
   Object *create(const Class &c);                         // nullptr when there is no memory
-  Object *service(const char *name);                      // makes it the first time
+  Object *service(const char *name);                      // makes it the first time. Cannot fail for those of prepareServices
+  bool prepareServices();                                 // the ones that the engine itself needs while the game runs. false when there is no memory
   Object *find(Link l) const;
   static Link link(const Object *o) { return { o ? o->id : 0 }; }
   template <class F> void each(F f) { for (int i = 0; i < slots.count; i++) if (slots[i].object) f(*slots[i].object); }
   int objectCount() const { return alive; }
   void message(const char *format, ...) __attribute__((format(printf, 2, 3)));
   void noEffect(const Object &o, const Member &m);        // says so once per property
+  void full();                                            // there was no memory for something that cannot report it. Says so now and then
+  int missing = 0;                                        // how often that happened
 
   // Scripts that came into the world while the game runs, and still have to be started
-  List<Object *> arrivals; void arrived(Object &o) { if (arrivals.add(&o)) o.hold(); }
-  void joinSurfaces(Object &under);                       // bricks whose studs and inlets touch stick together
+  List<Object *> arrivals; void arrived(Object &o) { if (arrivals.add(&o)) o.hold(); else full(); }
+  bool joinSurfaces(Object &under);                       // bricks whose studs and inlets touch stick together. false when there is no memory
   void explode(V3 at, float radius, float pressure, Object *source, float breaks = 1);
   List<Object *> messages;                                // Message and Hint objects that are showing
   List<Object *> explosions, pushers;                     // explosions that are due; and what pushes parts: BodyVelocity and its relatives
@@ -59,15 +63,20 @@ public:
   void afterFrame(float dt);
 
   void cleanUp();                                         // deletes what was released for later
+  void passOn(Object *o);                                 // takes over one reference of the caller until the next clean-up. For new objects: Luau may stop a function in the middle, and then nobody else would know them
+  uint32_t born = 0;                                      // counts tools, for the order of their buttons
   void contact(int bodyA, int bodyB, bool began) override;
   void fell(int body) override;
 
 private:
   friend class Object;
-  struct Slot { Object *object; uint32_t round; };
-  List<Slot> slots; List<int> freeSlots; List<Object *> released; List<const Member *> told;
-  int alive = 0;
-  bool closing = false;
+  // Free slots form a queue, so that each rests as long as possible: after 65,536 times an old link would find a wrong object
+  struct Slot { Object *object; uint16_t round, next; };
+  static const int LAST = 0xFFFF, MAX_SLOTS = 0xFFF0, RESTING = 64;
+  List<Slot> slots; int firstFree = LAST, lastFree = LAST, freeSlots = 0;
+  List<Object *> released; List<const Member *> told; Object *passed = nullptr;
+  int alive = 0; double nextWarning = 0;
+  bool closing = false, someLate = false;
   uint32_t enter(Object *o);
   void leave(uint32_t id);
 };

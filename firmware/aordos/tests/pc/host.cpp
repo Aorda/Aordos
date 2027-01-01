@@ -96,6 +96,20 @@ static bool open() {
   const bool isPlace = place.size() > 8 && !memcmp(place.data(), "<roblox!", 8);
   return isPlace ? engine::game::open("test", extra.data(), extra.size() - 1, error, sizeof error, (const uint8_t *)place.data(), place.size() - 1) : engine::game::open("test", place.data(), place.size() - 1, error, sizeof error);
 }
+// One picture after the other. With WEAPONS=1 it takes every tool in turn and taps into the middle of the screen with it, as a finger would
+struct Player {
+  const bool weapons = getenv("WEAPONS") != 0; int weapon = -1, taps = 0; float nextTap = 1, holdUntil = 0; bool onlyHold = false;   // jet boots need seconds to recover from a short tap
+  static void finger(Event::Kind kind) { Event e = {}; e.kind = kind; e.finger = 1; e.x = 400; e.y = 196; engine::game::input(e); }
+  void step(float t) {
+    if (holdUntil > 0 && t >= holdUntil) { holdUntil = 0; finger(Event::TOUCH_UP); }
+    if (weapons && t >= nextTap) {
+      if (taps == 0) { char name[40]; bool held; if (engine::game::tool(++weapon, name, sizeof name, held)) { if (!quiet) printf("WEAPON %s\n", name); engine::game::equip(weapon); onlyHold = strstr(name, "Boots") || strstr(name, "Ghost"); } else if (weapon < 50) { if (!quiet) puts("WEAPON none"); weapon = 50; } }
+      else if (weapon < 50 && !(onlyHold && taps > 1)) { finger(Event::TOUCH_DOWN); if (taps == 3 || onlyHold) holdUntil = t + 2.5f; else finger(Event::TOUCH_UP); }   // the third time it stays down for a while
+      taps = (taps + 1) % 4; nextTap = t + (taps == 0 ? 3.2f : 0.7f);
+    }
+    fake = t; engine::game::update(1 / 50.0f); if (weapons) engine::game::render();   // a tap aims through the camera of the last picture
+  }
+};
 // See build.ps1 for what can be written behind pcl
 int main(int n, char **a) {
   setvbuf(stdout, 0, _IONBF, 0); ULONG spare = 65536; SetThreadStackGuarantee(&spare); SetUnhandledExceptionFilter(caught);
@@ -103,7 +117,7 @@ int main(int n, char **a) {
   if (!VirtualAlloc((void *)0x20000000, 0x20000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) || !VirtualAlloc((void *)0x30000000, 0x48000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE)) { puts("the places of the GIGA's fast memory are taken"); return 2; }
   if (getenv("GUARD")) { arena = (char *)VirtualAlloc(0, PAGES * PAGE, MEM_RESERVE, PAGE_NOACCESS); if (!arena) { puts("no room for GUARD"); return 2; } pageSize.resize(PAGES); pageBusy.resize(PAGES); }
   engine::memoryLimit = kb("LIMIT", engine::memoryLimit >> 10) * 1024; engine::Scripts::memoryLimit = kb("LUAU", engine::Scripts::memoryLimit >> 10) * 1024;
-  const std::string mode = a[2]; place = load(a[1]); if (mode != "-" && mode != "fuzz" && mode != "memory") extra = load(a[2]); extra.push_back(0); place.push_back(0);
+  const std::string mode = n > 3 && !strcmp(a[3], "memory") ? a[3] : a[2]; place = load(a[1]); if (strcmp(a[2], "-") && mode != "fuzz") extra = load(a[2]); extra.push_back(0); place.push_back(0);
   Vm::begin();
   if (mode == "fuzz") {   // damaged files: must never crash, never lose memory
     quiet = true; int opened = 0, tries = n > 3 ? atoi(a[3]) : 800; uint32_t seed = n > 4 ? atoi(a[4]) : 1; auto r = [&] { seed = seed * 1664525 + 1013904223; return seed >> 8; };
@@ -118,10 +132,10 @@ int main(int n, char **a) {
     printf("%d damaged files, %d still opened, none crashed\n", tries, opened); return 0;
   }
   if (mode == "memory") {   // plays again and again, and each time another request for memory gets nothing. memory-test.ps1 goes through all of them
-    quiet = true; const long first = n > 3 ? atol(a[3]) : 0, step = n > 4 ? atol(a[4]) : 1; const int pictures = n > 5 ? atoi(a[5]) : 10; failOn = n > 6 && !strcmp(a[6], "on"); int runs = 0, opened = 0, lost = 0;
+    quiet = true; const long first = n > 4 ? atol(a[4]) : 0, step = n > 5 ? atol(a[5]) : 1; const int pictures = n > 6 ? atoi(a[6]) : 10; failOn = n > 7 && !strcmp(a[7], "on"); int runs = 0, opened = 0, lost = 0;
     for (long i = first;; i += step) {
       const size_t was = all.now; fake = 0; calls = 0; failAt = i; printf("%ld ", i);
-      if (open()) { opened++; for (int k = 0; k < pictures; k++) { fake += 0.02; engine::game::update(0.02f); } engine::game::render(); }
+      if (open()) { opened++; Player p; for (int k = 0; k < pictures; k++) p.step(k / 50.0f); engine::game::render(); }
       const long used = calls; failAt = -1; engine::game::close(); runs++;
       if (all.now != was) { lost++; printf("LOST %d bytes at request %ld (%s)\n", (int)(all.now - was), i, error); }
       if (used <= i) { printf("\nEND %ld requests, %d runs, %d opened, %d lost memory\n", used, runs, opened, lost); return lost != 0; }
@@ -131,16 +145,9 @@ int main(int n, char **a) {
   uint32_t t0 = hw::micros(); const bool ok = open();
   printf("open: %s, %.1f ms, engine %zu KB (most %zu), Luau and others %zu KB (most %zu)\n", ok ? "ok" : error, (hw::micros() - t0) / 1000.0, engineUse.now / 1024, engineUse.most / 1024, rest.now / 1024, rest.most / 1024);
   uint32_t most = 0; double sum = 0; int count = 0, shot = 0; bool stopped = false;
-  // With WEAPONS=1: takes every tool in turn and taps into the middle of the screen with it, as a finger would
-  int weapon = -1; float nextTap = 1; const bool weapons = getenv("WEAPONS") != 0; int taps = 0; float holdUntil = 0; bool onlyHold = false;   // jet boots need seconds to recover from a short tap
+  Player player;
   if (ok) for (float t = 0; t < seconds; t += 1 / 50.0f, count++) {
-    if (holdUntil > 0 && t >= holdUntil) { holdUntil = 0; Event e = {}; e.kind = Event::TOUCH_UP; e.finger = 1; e.x = 400; e.y = 196; engine::game::input(e); }
-    if (weapons && t >= nextTap) {
-      if (taps == 0) { char name[40]; bool held; if (engine::game::tool(++weapon, name, sizeof name, held)) { printf("WEAPON %s\n", name); engine::game::equip(weapon); onlyHold = strstr(name, "Boots") || strstr(name, "Ghost"); } else if (weapon < 50) { puts("WEAPON none"); weapon = 50; } }
-      else if (weapon < 50 && !(onlyHold && taps > 1)) { Event e = {}; e.kind = Event::TOUCH_DOWN; e.finger = 1; e.x = 400; e.y = 196; engine::game::input(e); if (taps == 3 || onlyHold) holdUntil = t + 2.5f; else { e.kind = Event::TOUCH_UP; engine::game::input(e); } }   // the third time it stays down for a while
-      taps = (taps + 1) % 4; nextTap = t + (taps == 0 ? 3.2f : 0.7f);
-    }
-    fake = t; uint32_t b = hw::micros(); engine::game::update(1 / 50.0f); if (weapons) engine::game::render();   /* a tap aims through the camera of the last picture */ uint32_t d = hw::micros() - b; sum += d; if (d > most) most = d;
+    uint32_t b = hw::micros(); player.step(t); uint32_t d = hw::micros() - b; sum += d; if (d > most) most = d;
     if (engine::game::failure()) { printf("stopped: %s\n", engine::game::failure()); stopped = true; break; }
     if (every < 0 && count % 100 == 0) { auto k = engine::game::numbers(); printf("  %.0f s: parts %d, objects %d, luau %zu KB, engine %zu KB\n", t, k.parts, k.objects, k.luauMemory / 1024, k.engineMemory / 1024); }
     if (every > 0 && t >= shot * every) { engine::game::render(); if (getenv("STATS")) printf("  drawn %d hidden %d faces %d pixels %u\n", engine::render::stats.drawn, engine::render::stats.hidden, engine::render::stats.faces, engine::render::stats.pixels); char name[300]; snprintf(name, sizeof name, "%s%02d.bmp", prefix, shot++); save(name); }

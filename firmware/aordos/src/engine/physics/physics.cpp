@@ -14,14 +14,17 @@ static V3 reach(const Body &b) {   // half the size of the upright box around it
   return { fabsf(r[0]) * h.x + fabsf(r[1]) * h.y + fabsf(r[2]) * h.z, fabsf(r[3]) * h.x + fabsf(r[4]) * h.y + fabsf(r[5]) * h.z, fabsf(r[6]) * h.x + fabsf(r[7]) * h.y + fabsf(r[8]) * h.z };
 }
 
-void Physics::put(int id) {
+bool Physics::put(int id) {   // false: no memory. Then some cells may not know it
   Body &b = scene[id]; V3 r = reach(b);
   int x0 = cellOf(b.cf.p.x - r.x, CELL), x1 = cellOf(b.cf.p.x + r.x, CELL), z0 = cellOf(b.cf.p.z - r.z, CELL), z1 = cellOf(b.cf.p.z + r.z, CELL);
-  b.isLarge = (x1 - x0 + 1) * (z1 - z0 + 1) > 16;
+  const int wide = x1 - x0 + 1, deep = z1 - z0 + 1;
+  b.isLarge = wide > 16 || deep > 16 || wide * deep > 16;   // in this order, because the product of two huge numbers runs over
   b.cell[0] = x0; b.cell[1] = z0; b.cell[2] = x1; b.cell[3] = z1;
   b.inGrid = true;
-  if (b.isLarge) large.add(id);
-  else for (int x = x0; x <= x1; x++) for (int z = z0; z <= z1; z++) grid[(x & (CELLS - 1)) * CELLS + (z & (CELLS - 1))].add(id);
+  if (b.isLarge) return large.add(id);
+  bool all = true;
+  for (int x = x0; x <= x1; x++) for (int z = z0; z <= z1; z++) all &= grid[(x & (CELLS - 1)) * CELLS + (z & (CELLS - 1))].add(id);
+  return all;
 }
 void Physics::takeOut(int id) {
   Body &b = scene[id];
@@ -32,7 +35,12 @@ void Physics::takeOut(int id) {
   b.inGrid = false;
 }
 void Physics::box(int id, V3 r) { const V3 p = scene[id].cf.p; boxes[id] = { p.x - r.x, p.y - r.y, p.z - r.z, p.x + r.x, p.y + r.y, p.z + r.z }; }
-void Physics::added(int id) { while (boxes.count <= id) if (!boxes.add(Box())) return; while (seen.count <= id) if (!seen.add(0)) return; box(id, reach(scene[id])); put(id); }
+bool Physics::added(int id) {
+  while (boxes.count <= id) if (!boxes.add(Box())) return false;
+  while (seen.count <= id) if (!seen.add(0)) return false;
+  box(id, reach(scene[id])); if (put(id)) return true;
+  takeOut(id); return false;
+}
 void Physics::moved(int id) {
   Body &b = scene[id];
   if (!b.mover && !b.group && movers.count && disturbed.count < 128) disturbed.add(id);   // whatever sleeps next to it must wake up
@@ -209,7 +217,7 @@ void Physics::contacts() {
   List<Pair> began;
   auto touch = [&](int a, int b) {
     int k = 0; while (k < touching.count && !((touching[k].a == a && touching[k].b == b) || (touching[k].a == b && touching[k].b == a))) k++;
-    if (k < touching.count) touching[k].still = true; else { touching.add({ a, b, true }); began.add({ a, b, true }); }
+    if (k < touching.count) touching[k].still = true; else if (touching.add({ a, b, true })) began.add({ a, b, true });
   };
   for (int i = 0; i < looseTouch.count && touching.count < 600; i++) touch(looseTouch[i].a, looseTouch[i].b);
   for (int i = 0; i < walkers.count; i++) {
@@ -234,6 +242,7 @@ void Physics::contacts() {
 }
 
 void Physics::step() {
+  scene.rested();
   for (int i = 0; i < walkers.count; i++) if (walkers[i]->body >= 0) walk(*walkers[i]);
   moveLoose();
   holdJoints(false);

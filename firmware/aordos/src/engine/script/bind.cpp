@@ -22,18 +22,19 @@ static int findName(const char *s, size_t n) {
   if (table) for (uint32_t i = hash(s, n) % TABLE; table[i]; i = (i + 1) % TABLE) { const char *k = names[table[i] - 1]; if (!strncmp(k, s, n) && !k[n]) return table[i] - 1; }
   return -1;
 }
-static void addEntry(const char *name, const Entry &e) {
+static bool addEntry(const char *name, const Entry &e) {
   size_t n = strlen(name); int id = findName(name, n);
-  if (id < 0) { id = names.count; names.add(name); firstEntry.add(-1); uint32_t i = hash(name, n) % TABLE; while (table[i]) i = (i + 1) % TABLE; table[i] = id + 1; }
-  Entry x = e; x.next = firstEntry[id]; firstEntry[id] = entries.count; entries.add(x);
+  if (id < 0) { id = names.count; if (!names.add(name) || !firstEntry.add(-1)) return false; uint32_t i = hash(name, n) % TABLE; while (table[i]) i = (i + 1) % TABLE; table[i] = id + 1; }
+  Entry x = e; x.next = firstEntry[id]; firstEntry[id] = entries.count; return entries.add(x);
 }
-void prepareNames() {
-  if (table) return;
+bool prepareNames() {   // false when there is no memory. forgetNames cleans up
+  if (table) return true;
   prepareClasses();
   table = (int16_t *)take(TABLE * sizeof *table);
-  if (!table) return;
-  for (int c = 0; c < classCount(); c++) { const Class &k = classAt(c); for (int i = 0; i < k.memberCount; i++) addEntry(k.members[i].name, { &k, &k.members[i], nullptr, -1 }); }
-  for (int i = 0; i < METHOD_COUNT; i++) addEntry(METHODS[i].name, { METHODS[i].cls, nullptr, METHODS[i].f, -1 });
+  bool all = table;
+  for (int c = 0; all && c < classCount(); c++) { const Class &k = classAt(c); for (int i = 0; all && i < k.memberCount; i++) all = addEntry(k.members[i].name, { &k, &k.members[i], nullptr, -1 }); }
+  for (int i = 0; all && i < METHOD_COUNT; i++) all = addEntry(METHODS[i].name, { METHODS[i].cls, nullptr, METHODS[i].f, -1 });
+  return all;
 }
 void forgetNames() { giveBack(table, TABLE * sizeof *table); table = nullptr; names.clear(); firstEntry.clear(); entries.clear(); }
 static int16_t nameNumber(lua_State *, const char *s, size_t n) { return (int16_t)findName(s, n); }
@@ -161,7 +162,8 @@ static int objectNewIndex(lua_State *L) {
     static const Type TRY[] = { Type::BOOL, Type::VECTOR3, Type::VECTOR2, Type::CFRAME, Type::COLOR, Type::BRICK, Type::OBJECT }; Value v; int t = lua_type(L, 3);
     if (t == LUA_TNUMBER) readValue(L, 3, Type::NUMBER, 0, v); else if (t == LUA_TSTRING) readValue(L, 3, Type::TEXT, 0, v); else if (t != LUA_TNIL) { bool ok = false; for (Type k : TRY) if (readValue(L, 3, k, 0, v)) { ok = true; break; } if (!ok) return 0; }
     if (t == LUA_TNIL) v = Value();
-    o->setAttribute(key, v); return 0;
+    if (!o->setAttribute(key, v)) luaL_error(L, "There is not enough memory");
+    return 0;
   }
   if (!e || !e->member || e->member->kind != Member::PROPERTY) { char path[120]; o->path(path, sizeof path); luaL_error(L, "%s is not a valid member of %s \"%s\"", key, o->cls.name, path); }
   Value v;
@@ -180,16 +182,17 @@ static int objectCall(lua_State *L) {
   luaL_error(L, "%s is not a valid member of %s \"%s\"", key, o->cls.name, path);
 }
 static int objectText(lua_State *L) { lua_pushstring(L, toObject(L, 1)->name()); return 1; }
+void makeRoom(lua_State *L) { lua_gc(L, LUA_GCCOLLECT, 0); Scripts::of(L).world.cleanUp(); }   // objects that no script knows any more can go at once
 static int instanceNew(lua_State *L) {
   lua_settop(L, 2);
   const char *name = luaL_checkstring(L, 1); const Class *c = classNamed(place::relative(name));
   if (!c) luaL_error(L, "Aordos does not support the class \"%s\"", name);
   if (!(c->flags & Class::CREATABLE)) luaL_error(L, "Unable to create an Instance of type \"%s\"", name);
   if (isA(*c, LooseClass)) { World &w = Scripts::of(L).world; const uint64_t bit = 1ull << ((c->first - LooseClass.first) & 63); if (!(w.mentioned & bit)) { w.mentioned |= bit; shell::log("[game] %s objects do nothing on Aordos yet", name); } }   // only for the log
-  Object *o = Scripts::of(L).world.create(*c);
-  if (!o) { lua_gc(L, LUA_GCCOLLECT, 0); o = Scripts::of(L).world.create(*c); }   // perhaps others can go
+  World &world = Scripts::of(L).world; Object *o = world.create(*c);
+  if (!o) { makeRoom(L); o = world.create(*c); }
   if (!o) luaL_error(L, "There is not enough memory for more objects");
-  pushObject(L, o);
+  o->hold(); world.passOn(o); pushObject(L, o);
   if (!lua_isnoneornil(L, 2)) if (const char *problem = o->setParent(toObject(L, 2))) luaL_error(L, "%s", problem);
   return 1;
 }

@@ -36,7 +36,7 @@ public:
   void property(Object &o, const Member &property) override;
   void gone(Object &o) override;
   void message(const char *text) override { say(text, false); }
-  void left(Object &script, bool forGood) override { leaving.add({ World::link(&script), now + (forGood ? 0 : 5) }); }   // it may come back soon
+  void left(Object &script, bool forGood) override { if (!leaving.add({ World::link(&script), now + (forGood ? 0 : 5) })) world.full(); }   // it may come back soon
 
   // ---- For the functions that Luau calls (bind.cpp, library.cpp) ----
   struct Ear { Object *object; uint32_t script; int place; const Member *event, *property; int function; lua_State *waiter; int waiterRef; bool once, on; int owners; Ear *next; };
@@ -53,7 +53,7 @@ public:
   lua_State *thread(lua_State *L, int &ref);               // a new thread; the function to run goes on top of it
   void run(lua_State *thread, int ref, int args, Ear *ear = nullptr);
   void later(lua_State *thread, int ref, int args, Ear *ear);
-  void sleep(const Sleeper &s);
+  bool sleep(const Sleeper &s);                            // false when there is no memory; then everything in s was let go
   bool cancel(lua_State *thread);
   int require(lua_State *L, BaseScript &module);
   List<Render *> renders; List<Tween *> tweens;
@@ -93,6 +93,6 @@ bool readValue(lua_State *L, int arg, Type type, int enumId, Value &v);   // fal
 struct Method { const Class *cls; const char *name; int (*f)(lua_State *); };
 extern const Method METHODS[]; extern const int METHOD_COUNT;             // library.cpp
 void bindLibrary(lua_State *L);
-void prepareNames(); void forgetNames();
+bool prepareNames(); void forgetNames();
 
 }

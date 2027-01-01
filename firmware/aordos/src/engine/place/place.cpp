@@ -63,12 +63,11 @@ struct Loader {
     r.byte();
     int count = (int)r.number(); const uint8_t *ids = count >= 0 && count < 65536 ? r.list(count) : nullptr;
     if (r.bad || !ids || group > 4000) { fail("The file is damaged"); return; }
-    Group g = {}; g.cls = classNamed(relative(name)); g.count = count; g.objects = (Object **)take(count * sizeof(Object *));
     while (groups.count <= (int)group) if (!groups.add(Group())) { fail("There is not enough memory for this level"); return; }
+    if (groups[group].objects) { fail("The file is damaged"); return; }
+    Group g = {}; g.cls = classNamed(relative(name)); g.objects = count ? (Object **)take(count * sizeof(Object *)) : nullptr;
     if (count && !g.objects) { fail("There is not enough memory for this level"); return; }
-    if (groups[group].objects) { giveBack(g.objects, count * sizeof(Object *)); fail("The file is damaged"); return; }
-    for (int i = 0; i < count; i++) g.objects[i] = nullptr;
-    groups[group] = g;
+    g.count = count; groups[group] = g;
     if (g.cls && !g.cls->create) groups[group].cls = g.cls = nullptr;   // not a class of real objects
     if (g.cls && isA(*g.cls, CameraClass)) groups[group].cls = g.cls = nullptr;   // the player brings a camera
     else if (!g.cls) { report.skipped += count; size_t k = strlen(report.skippedNames); if (k + strlen(name) + 3 < sizeof report.skippedNames) snprintf(report.skippedNames + k, sizeof report.skippedNames - k, "%s%s", k ? ", " : "", name); }
@@ -163,7 +162,7 @@ struct Loader {
     }
     const uint8_t *x = r.list(c), *y = r.list(c), *z = r.list(c);
     if (r.bad) fail("The file is damaged");
-    else for (int i = 0; i < c; i++) { all[i].p = { floatFrom(fromList(x, c, i)), floatFrom(fromList(y, c, i)), floatFrom(fromList(z, c, i)) }; Value v = Value::of(all[i]); give(*g.objects[i], m, v); }
+    else for (int i = 0; i < c; i++) { all[i].p = { floatFrom(fromList(x, c, i)), floatFrom(fromList(y, c, i)), floatFrom(fromList(z, c, i)) }; Value v = Value::of(all[i]); if (g.objects[i]) give(*g.objects[i], m, v); }
     giveBack(all, c * sizeof(CF));
   }
 
@@ -177,7 +176,7 @@ struct Loader {
       child += signedFrom(fromList(a, n, i)); parent += signedFrom(fromList(b, n, i));
       Object *o = find(child), *p = parent == -1 ? nullptr : find(parent);
       if (o && p && !(o->cls.flags & Class::SERVICE)) if (const char *why = o->setParent(p)) fail(why);
-      if (o && parent == -1 && !(o->cls.flags & Class::SERVICE) && &o->cls != &DataModelClass) o->setParent(world.workspace);   // a model file: show it
+      if (o && parent == -1 && !(o->cls.flags & Class::SERVICE) && &o->cls != &DataModelClass) if (const char *why = o->setParent(world.workspace)) fail(why);   // a model file: show it
     }
   }
 };

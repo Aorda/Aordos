@@ -5,8 +5,8 @@
 
 namespace engine {
 
-class Tool : public Model { public: bool enabled = true, needsHandle = true, canDrop = true; CF grip = IDENTITY; Text tip, texture; using Model::Model; void regrip(); protected: void changed(const Member &) override { regrip(); } };
-class HopperBin : public Object { public: int kind = 0; Text texture; using Object::Object; };   // the oldest kind of tool: only a script
+class Tool : public Model { public: bool enabled = true, needsHandle = true, canDrop = true; CF grip = IDENTITY; Text tip, texture; uint32_t born; Tool(World &w, const Class &c); void regrip(); protected: void changed(const Member &) override { regrip(); } };
+class HopperBin : public Object { public: int kind = 0; Text texture; uint32_t born; HopperBin(World &w, const Class &c); };   // the oldest kind of tool: only a script
 class MouseObject : public Object { public: V3 hit = {}, from = {}; Link target; float x = 400, y = 240; Text icon; using Object::Object; };
 // The mouse that a tool gets when it is taken. It ends with the tool, and so do the connections that its script made
 Object *newMouse(World &w, Player &p); void endMouse(World &w, Player &p);

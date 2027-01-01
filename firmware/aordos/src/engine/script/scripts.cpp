@@ -13,8 +13,7 @@ Scripts &Scripts::of(lua_State *L) { return *(Scripts *)Vm::of(L).owner; }
 void Scripts::say(const char *text, bool isError) { if (output) output(text, isError); }
 
 bool Scripts::open() {
-  prepareNames();
-  if (!vm.open(this)) return false;
+  if (!prepareNames() || !vm.open(this)) return false;
   world.listener = this;
   lua_State *L = vm.L;
   bindObjects(L); bindLibrary(L);
@@ -68,7 +67,7 @@ void Scripts::run(lua_State *t, int ref, int args, Ear *ear) {
 }
 void Scripts::later(lua_State *t, int ref, int args, Ear *ear) {
   if (eventDepth > 10) { lua_unref(vm.L, ref); if (ear) drop(ear); say("Too many events that cause each other", true); return; }
-  if (!jobs.add({ t, ref, args, ear, eventDepth })) { lua_unref(vm.L, ref); if (ear) drop(ear); }
+  if (!jobs.add({ t, ref, args, ear, eventDepth })) { lua_unref(vm.L, ref); if (ear) drop(ear); world.full(); }
 }
 void Scripts::flush() {
   for (int i = 0; i < jobs.count; i++) {   // new ones may be added while this runs
@@ -79,7 +78,7 @@ void Scripts::flush() {
   }
   jobs.count = 0; eventDepth = 0;
 }
-void Scripts::sleep(const Sleeper &s) { if (!sleepers.add(s)) lua_unref(vm.L, s.ref); }
+bool Scripts::sleep(const Sleeper &s) { if (sleepers.add(s)) return true; lua_unref(vm.L, s.ref); engine::drop(s.name); return false; }
 void Scripts::wake(double t) {
   now = t;
   for (int i = 0, n = sleepers.count; i < n && i < sleepers.count;) {
@@ -116,12 +115,14 @@ void Scripts::drop(Ear *e) {
   engine::drop(e);
 }
 Scripts::Ear *Scripts::listen(lua_State *L, Object &o, const Member *event, const Member *property, int function, bool once) {
+  if (!function) lua_pushthread(L);
+  const int ref = lua_ref(L, function ? function : -1);   // first, because Luau may stop here for lack of memory
+  if (!function) lua_pop(L, 1);
   Ear *e = make<Ear>();
-  if (!e || !ears.add(e)) { engine::drop(e); luaL_error(L, "There is not enough memory for more events"); }
+  if (!e || !ears.add(e)) { engine::drop(e); lua_unref(L, ref); luaL_error(L, "There is not enough memory for more events"); }
   e->place = ears.count - 1; e->script = scriptOf(L);
   e->object = &o; e->event = event; e->property = property; e->once = once; e->on = true; e->owners = 1;
-  if (function) e->function = lua_ref(L, function);
-  else { lua_pushthread(L); e->waiter = L; e->waiterRef = lua_ref(L, -1); lua_pop(L, 1); }
+  if (function) e->function = ref; else { e->waiter = L; e->waiterRef = ref; }
   Ear **last = (Ear **)&o.listeners;
   while (*last) last = &(*last)->next;
   *last = e; o.watched = true;
@@ -143,7 +144,7 @@ template <class F> void Scripts::deliver(Object &o, F wanted, int count, const V
   Ear **at = (Ear **)&o.listeners;
   while (Ear *e = *at) {
     if (!e->on) { *at = e->next; e->next = nullptr; silence(e); drop(e); continue; }   // clean up what was disconnected
-    if (wanted(*e)) { e->owners++; ears.add(e); }
+    if (wanted(*e)) { if (ears.add(e)) e->owners++; else world.full(); }
     at = &e->next;
   }
   o.watched = o.listeners != nullptr;
@@ -205,7 +206,7 @@ bool Scripts::start(BaseScript &s) {
 void Scripts::startUnder(Object &o, bool local) {
   List<BaseScript *> all;   // first collect them: scripts may change the tree
   struct Walk { static void go(Object &o, bool local, List<BaseScript *> &all) {
-    if ((local && &o.cls == &LocalScriptClass) || (!local && &o.cls == &ScriptClass)) { o.hold(); all.add((BaseScript *)&o); }
+    if ((local && &o.cls == &LocalScriptClass) || (!local && &o.cls == &ScriptClass)) { if (all.add((BaseScript *)&o)) o.hold(); else o.world.full(); }
     for (int i = 0; i < o.children.count; i++) go(*o.children[i], local, all); } };
   Walk::go(o, local, all);
   for (int i = 0; i < all.count; i++) { if (!all[i]->destroyed) start(*all[i]); all[i]->release(); }
@@ -222,8 +223,7 @@ void Scripts::clean() {
   if (world.litter && lua_gc(vm.L, LUA_GCSTEP, 6)) world.litter--; }
 void Scripts::startArrivals() {
   if (!world.arrivals.count) return;
-  List<Object *> now; for (int i = 0; i < world.arrivals.count; i++) now.add(world.arrivals[i]);
-  world.arrivals.count = 0;
+  List<Object *> now; now.swap(world.arrivals);
   for (int i = 0; i < now.count; i++) {
     Object &o = *now[i];
     if (!o.destroyed && o.parent) { if (isA(o.cls, BaseScriptClass)) { if (((BaseScript &)o).enabled) start((BaseScript &)o); } else { startUnder(o, false); startUnder(o, true); } }

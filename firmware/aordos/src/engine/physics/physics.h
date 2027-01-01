@@ -55,12 +55,12 @@ public:
 
   Physics(Scene &s);
   ~Physics();
-  void added(int body);           // call after any of these changed the scene
+  bool added(int body);           // call after any of these changed the scene. false: no memory, and it has no place in the grid
   void moved(int body);
   void removed(int body);
-  void arrange();                 // works out which parts move together; after joints, bonds, anchoring or parts changed
+  bool arrange();                 // works out which parts move together; after joints, bonds, anchoring or parts changed. false: no memory. Then nothing loose moves until it is called again
   List<Bond> bonds;
-  void bond(int body, bool (*want)(int a, int b, V3 normal, void *data), void *data);   // sticks it to everything that touches one of its sides, if want agrees. The normal points from a to b
+  bool bond(int body, bool (*want)(int a, int b, V3 normal, void *data), void *data);   // sticks it to everything that touches one of its sides, if want agrees. The normal points from a to b. false: no memory
   bool breakBonds(int body);      // false if it had none
   bool isHeld(int body) const { const Body &b = scene[body]; return b.root >= 0 && scene[b.root].anchored; }   // it hangs on something that cannot move
   void wake(int body);
@@ -87,7 +87,7 @@ private:
   List<Link> chain;                                       // in the order in which the positions follow from each other
   struct Contact { int ia, ib; Mover *a, *b; V3 at, n, ra, rb, t1, t2; float depth, wanted, rub, massN, mass1, mass2, sumN, sum1, sum2, apart, sumA; };
   List<Contact> hits, lastHits; List<Pair> looseTouch; List<int> disturbed;
-  void put(int body); void takeOut(int body);
+  bool put(int body); void takeOut(int body); bool freeze();
   struct Box { float x0, y0, z0, x1, y1, z1; }; List<Box> boxes;   // the upright box around every body, in one small table: looking at the bodies themselves takes ten times as long
   void box(int id, V3 reach);
   template <class F> void near(float x0, float z0, float x1, float z1, F f, float y0 = -1e9f, float y1 = 1e9f);

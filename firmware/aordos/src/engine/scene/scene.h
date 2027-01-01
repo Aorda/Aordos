@@ -32,7 +32,7 @@ struct Body {
   uint16_t group;      // bodies of one character share a group and do not collide with each other; 0 = none
   void *owner;         // for the object layer; the scene never looks at it
   V3 velocity, spin;   // studs and radians per second
-  int root;            // parts that are joined move as one; this is the body that leads them
+  int root;            // parts that are joined move as one; this is the body that leads them. While the number is free: the next free one
   Mover *mover;        // what makes them fall and roll; nullptr for anchored parts and characters
   int16_t cell[4];     // cells of the collision grid: x0, z0, x1, z1
   bool inGrid, isLarge;
@@ -51,7 +51,8 @@ public:
   Light light; View view;
 
   int add();                                             // -1 when full
-  void remove(int id);
+  void remove(int id);                                   // its number rests until the next rested(), so that whoever still has it finds nothing, and not something new
+  void rested();                                         // the physics calls this before each step
   Body &operator[](int id) { return blocks[id / BLOCK][id % BLOCK]; }
   int top() const { return highest; }                    // ids run from 0 to top() - 1; skip those not "used"
   int count() const { return alive; }
@@ -62,8 +63,8 @@ public:
 
 private:
   Body *blocks[MAX_BLOCKS] = {};
-  int highest = 0, alive = 0;
-  List<int> free;
+  int highest = 0, alive = 0, firstFree = -1, firstResting = -1, lastResting = -1;
+  bool grows();
 };
 
 }

@@ -40,7 +40,7 @@ public:
   const uint32_t id;
   Object *parent = nullptr;
   List<Object *> children;
-  bool archivable = true, destroyed = false, watched = false;   // watched: a script listens to one of its events
+  bool archivable = true, destroyed = false, watched = false, late = false;   // watched: a script listens to one of its events. late: see releaseLater
   void *listeners = nullptr;                                    // belongs to the script layer
   List<Attribute *> attributes;
 
@@ -50,18 +50,20 @@ public:
   static void operator delete(void *p, size_t n) { giveBack(p, n); }
 
   const char *name() const { return ownName.size() ? ownName.get() : cls.name; }
-  bool setName(const char *s, int n) { return ownName.set(s, n); }
+  bool setName(const char *s, int n);                           // false when there is no memory
   void path(char *out, int size) const;                         // "Workspace.Tower.Door"
 
   void hold() { owners++; }
   void release();                                               // may delete the object
-  void releaseLater();                                          // for moments when nothing may be deleted, such as Luau's clean-up
+  void releaseLater();                                          // for moments when nothing may be deleted, such as Luau's clean-up. Cannot fail
 
   // Each returns nullptr when it worked, or the reason as text
   const char *setParent(Object *p);
   void destroy();
   void clearChildren();
-  Object *clone();                                              // without parent, held once by the caller; nullptr if not archivable
+  Object *clone();                                              // without parent, held once by the caller; nullptr if it cannot be copied or there is no memory
+  bool stays() const;                                           // a service, or the game itself: cannot be moved, destroyed or copied
+  bool canBeCopied() const { return archivable && !stays(); }
 
   bool isUnder(const Object *ancestor) const;
   Object *findChild(const char *name, bool deep = false) const;
@@ -86,8 +88,12 @@ private:
   Text ownName;
   bool inWorkspace = false;
   void tell(bool nowIn);
+  const char *move(Object *p);
   void finish();
 };
+
+// Holds an object while this lives, for code that fires events and goes on with it afterwards. A handler may remove anything
+struct Held { Object *o; Held(Object *x) : o(x) { if (o) o->hold(); } ~Held() { if (o) o->release(); } Held(const Held &) = delete; };
 
 extern Class ObjectClass;
 extern const Member OBJECT_MEMBERS[];

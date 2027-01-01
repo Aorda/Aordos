@@ -66,13 +66,16 @@ bool open(const char *name, const char *source, size_t size, char *error, int er
   if (file) {
     place::Report r; world->workspace->signals = 1;   // old games expect events at once. A place that wants them deferred says so
     if (const char *why = loadPlace(file, fileSize, r)) return fail(why);
-    world->joinSurfaces(*world->workspace); world->findJoints(); world->physics.settle();
+    const bool joined = world->joinSurfaces(*world->workspace); world->findJoints(); world->physics.settle();
+    if (!joined || world->jointsChanged || world->missing) return fail("There is not enough memory for this level");
     shell::log("[game] %d objects, %d parts, %d scripts%s%s", r.objects, r.parts, r.scripts, r.skipped ? " | left out: " : "", r.skippedNames);
   }
+  if (!world->prepareServices()) return fail("There is not enough memory for this game.");
   Player *player = world->players->join("Player1");
   BaseScript *main = (BaseScript *)world->create(ScriptClass);
   if (!player || !main || !main->source.set(source, size)) return fail("There is not enough memory for this game.");
-  main->hold(); main->setName(name, strlen(name)); main->setParent(world->service("ServerScriptService")); main->release();
+  main->hold(); main->setName(name, strlen(name)); const bool ready = !main->setParent(world->service("ServerScriptService")); main->release();
+  if (!ready || world->missing) return fail("There is not enough memory for this game.");
   // The same order as in Roblox: the server's scripts build the world, then the player arrives
   scripts->startUnder(*world->service("ServerScriptService"), false);
   scripts->startUnder(*world->workspace, false);
@@ -130,15 +133,16 @@ static bool aim(float x, float y) {
 }
 
 static void mouse(int event) {   // tells both: the player's own one and the one of the tool
-  Player *p = (Player *)world->find(world->players->local); Object *m = world->find(p->mouse), *theirs = world->find(p->toolMouse);
-  if (theirs) theirs->hold();
+  Player *p = (Player *)world->find(world->players->local);
+  if (!p) return;   // a script has removed him
+  Object *m = world->find(p->mouse), *theirs = world->find(p->toolMouse); Held alive(theirs);
   if (m) m->fire(MOUSE_MEMBERS[event]);
-  if (theirs) { theirs->fire(MOUSE_MEMBERS[event]); theirs->release(); }
+  if (theirs) theirs->fire(MOUSE_MEMBERS[event]);
 }
 static void press(float x, float y) {
   if (pressing || !aim(x, y)) return;
   pressing = true;
-  Player *p = (Player *)world->find(world->players->local); MouseObject *m = (MouseObject *)world->find(p->mouse); Humanoid *h = human(); const View &v = world->scene.view;
+  Player *p = (Player *)world->find(world->players->local); MouseObject *m = (MouseObject *)world->find(p->mouse); Humanoid *h = human(); const View &v = world->scene.view; Held alive(p);
   if (Object *t = world->find(m->target)) if (Object *c = t->findClass(ClickDetectorClass)) if (length(t->world.find(m->target) ? ((BasePart *)t)->where().p - (h && h->root() ? h->root()->where().p : v.cf.p) : V3{}) <= ((ClickDetector *)c)->reach + 8) { Value w = Value::of((Object *)p); c->fire(CLICK_MEMBERS[CD_MouseClick], &w, 1); }
   mouse(MO_Button1Down);
   Object *held = world->find(p->held);
@@ -148,7 +152,7 @@ static void press(float x, float y) {
 static void letGo() {
   if (!pressing) return;
   pressing = false;
-  Player *p = (Player *)world->find(world->players->local); Object *held = world->find(p->held);
+  Player *p = (Player *)world->find(world->players->local); Object *held = p ? world->find(p->held) : nullptr;
   if (held && &held->cls == &ToolClass) held->fire(TOOL_MEMBERS[TO_Deactivated]);
   mouse(MO_Button1Up);
   scripts->flush();
@@ -161,13 +165,14 @@ static void holdFingers() {
 // The tools the player has, in the same order all the time: first the one in the hand, if it was the first, and so on
 static Object *toolAt(int i) {
   Player *p = world ? (Player *)world->find(world->players->local) : nullptr; Object *pack = p ? p->findClass(BackpackClass) : nullptr, *c = p ? world->find(p->character) : nullptr;
-  uint32_t last = 0;   // sorted by their numbers, which are given in the order of creation
+  auto born = [](Object *o) { return &o->cls == &ToolClass ? ((Tool *)o)->born : ((HopperBin *)o)->born; };   // in the order of creation
+  uint32_t last = 0;
   for (;; i--) {
     Object *best = nullptr;
     Object *const places[2] = { pack, c };
-    for (Object *o : places) if (o) for (int k = 0; k < o->children.count; k++) { Object *t = o->children[k]; if ((&t->cls == &ToolClass || &t->cls == &HopperBinClass) && t->id > last && (!best || t->id < best->id)) best = t; }
+    for (Object *o : places) if (o) for (int k = 0; k < o->children.count; k++) { Object *t = o->children[k]; if ((&t->cls == &ToolClass || &t->cls == &HopperBinClass) && born(t) > last && (!best || born(t) < born(best))) best = t; }
     if (!best || i == 0) return best;
-    last = best->id;
+    last = born(best);
   }
 }
 bool tool(int i, char *name, int size, bool &held) {
@@ -193,7 +198,7 @@ void input(const Event &e) {
     if (code == 32 && down) askJump();
     if (down && code >= '1' && code <= '9') equip(code - '1');
     if (code == 13 || code == 'f') { if (down) press(400, 200); else letGo(); }
-    if (Player *p = (Player *)world->find(world->players->local)) if (Object *m = world->find(p->mouse)) { char k[2] = { (char)code, 0 }; if (code < 127) { Value v = Value::of(k); m->fire(MOUSE_MEMBERS[down ? MO_KeyDown : MO_KeyUp], &v, 1); if (Object *own = world->find(p->toolMouse)) own->fire(MOUSE_MEMBERS[down ? MO_KeyDown : MO_KeyUp], &v, 1); } }
+    if (Player *p = (Player *)world->find(world->players->local)) if (Object *m = world->find(p->mouse)) { char k[2] = { (char)code, 0 }; if (code < 127) { Held alive(p); Value v = Value::of(k); m->fire(MOUSE_MEMBERS[down ? MO_KeyDown : MO_KeyUp], &v, 1); if (Object *own = world->find(p->toolMouse)) own->fire(MOUSE_MEMBERS[down ? MO_KeyDown : MO_KeyUp], &v, 1); } }
     if (InputObject *o = newInput(8, code, 0, 0)) { scripts->keys(code, down); o->state = down ? 0 : 2; tell(o, down ? I_Began : I_Ended, false); o->release(); }
     return;
   }
@@ -267,7 +272,7 @@ static void follow(float dt) {
 }
 
 static void fire(int event, const Value *v, int n) { world->service("RunService")->fire(RUN_MEMBERS[event], v, n); scripts->flush(); }
-template <class F> static void humans(F f) { for (int i = 0; i < world->humanoids.count; i++) f(*world->humanoids[i]); }
+template <class F> static void humans(F f) { for (int i = 0; i < world->humanoids.count; i++) { Humanoid &h = *world->humanoids[i]; Held alive(&h); f(h); } }   // his own events may remove him
 static float smooth(float &v, uint32_t us) { return v += (us / 1000.0f - v) * 0.1f; }
 
 void update(float dt) {
@@ -344,7 +349,7 @@ Numbers numbers() {
 }
 Costs costs() {
   Costs c = { 0, render::stats.sortUs / 1000.0f, render::stats.drawUs / 1000.0f };
-  if (world) { const uint32_t t = hw::micros(); world->physics.arrange(); c.arrange = (hw::micros() - t) / 1000.0f; }
+  if (world) { const uint32_t t = hw::micros(); if (!world->physics.arrange()) world->jointsChanged = true; c.arrange = (hw::micros() - t) / 1000.0f; }
   return c;
 }
 

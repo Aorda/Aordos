@@ -14,6 +14,8 @@ const Member TOOL_MEMBERS[] = { EVENT("Activated"), EVENT("Deactivated"), EVENT(
   STORED(Tool, grip, "Grip", CFRAME),
   SIDE("GripPos", p, t.grip.p = v.v), SIDE("GripRight", right(), turnGrip(t, 0, v.v)), SIDE("GripUp", up(), turnGrip(t, 1, v.v)), SIDE("GripForward", back() * -1, turnGrip(t, 2, v.v * -1)), STORED(Tool, tip, "ToolTip", TEXT), STORED(Tool, texture, "TextureId", TEXT) };
 CLASS(ToolClass, "Tool", ModelClass, NEW, TOOL_MEMBERS, Tool);
+Tool::Tool(World &w, const Class &c) : Model(w, c), born(++w.born) {}
+HopperBin::HopperBin(World &w, const Class &c) : Object(w, c), born(++w.born) {}
 void Tool::regrip() {   // old swords turn themselves in the hand by changing their grip
   Object *arm = parent ? parent->findChild("Right Arm") : nullptr, *w = arm ? arm->findChild("RightGrip") : nullptr;
   if (!w || &w->cls != &WeldClass) return;
@@ -39,6 +41,7 @@ Object *newMouse(World &w, Player &p) {
 
 // Puts a tool into the hand, or takes it away, when it came into the character or left it in the meantime
 void Players::holdTool(Player &p) {
+  Held alive(&p), character(world.find(p.character)), before(world.find(p.held));
   // Roblox's own animation script waits for a StringValue called "toolanim", plays what it says, and removes it
   if (Object *t = world.find(p.held)) if (Object *a = t->findChild("toolanim")) { Object *c = world.find(p.character); Humanoid *h = c ? (Humanoid *)c->findClass(HumanoidClass) : nullptr; if (h && &a->cls == &StringValueClass && !strcmp(((StringValue *)a)->value.get(), "Slash")) h->swing = 1;   // for "Lunge" the arm stays where it is, pointing forward
     a->destroy(); }
@@ -46,6 +49,7 @@ void Players::holdTool(Player &p) {
   if (old && &old->cls == &HopperBinClass) return;   // these have nothing to hold
   Tool *t = c && c->parent ? (Tool *)c->findClass(ToolClass) : nullptr;
   if ((Object *)t == old && (t || !p.held.id)) return;
+  Held now(t);
   Humanoid *h = c && isA(c->cls, ModelClass) ? ((Model *)c)->human : nullptr;
   Object *arm = c ? c->findChild("Right Arm") : nullptr;
   if (arm) if (Object *grip = arm->findChild("RightGrip")) grip->destroy();
@@ -53,26 +57,29 @@ void Players::holdTool(Player &p) {
   p.held = World::link(t);
   if (old && !old->destroyed) old->fire(TOOL_MEMBERS[TO_Unequipped]);
   endMouse(world, p);
-  if (!t) return;
+  if (!t || t->parent != c) { p.held = Link(); return; }   // an event may have changed everything
+  arm = c->findChild("Right Arm"); h = isA(c->cls, ModelClass) ? ((Model *)c)->human : nullptr;
   Object *handle = t->findChild("Handle");
   if (arm && handle && isA(handle->cls, BasePartClass)) if (JointInstance *w = (JointInstance *)world.create(WeldClass)) {
     w->hold(); w->setName("RightGrip", 9); w->part0 = World::link(arm); w->part1 = World::link(handle); w->c0 = at({ 0, -1, 0 }) * angles(-(float)M_PI / 2, 0, 0); w->c1 = t->grip;
-    w->setParent(arm); w->release();
+    if (w->setParent(arm)) world.full();
+    w->release();
     if (h) {
       h->holding = true;
       struct Walk { static void go(Object &o, uint16_t group) { for (int i = 0; i < o.children.count; i++) { Object *k = o.children[i]; if (isA(k->cls, BasePartClass) && ((BasePart *)k)->body >= 0) { Body &b = o.world.scene[((BasePart *)k)->body]; b.group = group; b.solid = false; } go(*k, group); } } };
       Walk::go(*t, h->walker.group);
     }
   }
-  Value v = Value::of(newMouse(world, p)); t->fire(TOOL_MEMBERS[TO_Equipped], &v, 1);
+  Object *m = newMouse(world, p); Held mouse(m); Value v = Value::of(m); t->fire(TOOL_MEMBERS[TO_Equipped], &v, 1);
 }
 void Players::equip(Player &p, Object *tool) {
   Object *c = world.find(p.character), *pack = p.findClass(BackpackClass), *now = world.find(p.held);
   if (!c || !pack) return;
+  Held alive(&p), character(c), bag(pack), before(now), wanted(tool);
   if (now && &now->cls == &HopperBinClass) { p.held = Link(); now->fire(HOPPER_MEMBERS[HB_Deselected]); endMouse(world, p); }
   for (int i = c->children.count - 1; i >= 0; i--) if (i < c->children.count && &c->children[i]->cls == &ToolClass) c->children[i]->setParent(pack);
   if (tool && tool != now && !tool->destroyed) {
-    if (&tool->cls == &HopperBinClass) { holdTool(p); p.held = World::link(tool); Value v = Value::of(newMouse(world, p)); tool->fire(HOPPER_MEMBERS[HB_Selected], &v, 1); return; }
+    if (&tool->cls == &HopperBinClass) { holdTool(p); p.held = World::link(tool); Object *m = newMouse(world, p); Held mouse(m); Value v = Value::of(m); tool->fire(HOPPER_MEMBERS[HB_Selected], &v, 1); return; }
     tool->setParent(c);
   }
   holdTool(p);
@@ -81,7 +88,7 @@ void Players::equip(Player &p, Object *tool) {
 // ==== Explosions ====
 const Member EXPLOSION_MEMBERS[] = { EVENT("Hit"), STORED(Explosion, position, "Position", VECTOR3), STORED(Explosion, radius, "BlastRadius", FLOAT), STORED(Explosion, pressure, "BlastPressure", FLOAT), STORED(Explosion, breaks, "DestroyJointRadiusPercent", FLOAT), ENUMERATED(Explosion, kind, "ExplosionType", E_ExplosionType) };
 CLASS(ExplosionClass, "Explosion", ObjectClass, NEW, EXPLOSION_MEMBERS, Explosion);
-void Explosion::entered() { if (world.explosions.add(this)) hold(); }   // it goes off with the next physics step
+void Explosion::entered() { if (world.explosions.add(this)) hold(); else world.full(); }   // it goes off with the next physics step
 
 static bool hasShield(Object *part) { Object *m = part ? part->parent : nullptr; return m && m->findClass(ForceFieldClass); }
 void World::explode(V3 where, float radius, float pressure, Object *source, float breaks) {
@@ -97,7 +104,7 @@ void World::explode(V3 where, float radius, float pressure, Object *source, floa
     if (length(out) <= radius) hit.add(id);
   }
   List<Object *> parts;
-  for (int i = 0; i < hit.count; i++) if (Object *o = (Object *)scene[hit[i]].owner) { o->hold(); parts.add(o); }
+  for (int i = 0; i < hit.count; i++) if (Object *o = (Object *)scene[hit[i]].owner) if (parts.add(o)) o->hold();
   // Scripts hear of it first, so they can still mark whoever is about to die
   if (source) for (int i = 0; i < parts.count; i++) { V3 d = ((BasePart *)parts[i])->where().p - where; Value v[2] = { Value::of(parts[i]), Value::of((double)length(d)) }; source->fire(EXPLOSION_MEMBERS[EX_Hit], v, 2); }
   for (int i = 0; i < parts.count; i++) {   // then everything comes loose, and is thrown about
@@ -105,7 +112,7 @@ void World::explode(V3 where, float radius, float pressure, Object *source, floa
     if (p.body < 0 || p.anchored || hasShield(&p)) continue;
     if (length(p.where().p - where) <= radius * breaks + scene[p.body].radius) breakJoints(p);
   }
-  for (int i = 0; i < humanoids.count; i++) humanoids[i]->before();   // who lost his neck dies now, so that his parts fly as well
+  for (int i = 0; i < humanoids.count; i++) { Held alive(humanoids[i]); humanoids[i]->before(); }   // who lost his neck dies now, so that his parts fly as well
   findJoints();
   // What sleeps does not give way in the first moment, so it would swallow the whole blast
   for (int i = 0; i < physics.movers.count; i++) { Mover &m = *physics.movers[i]; if (m.asleep && length(scene[m.body].cf.p - where) < radius * 2.5f + scene[m.body].radius) physics.wake(m.body); }
@@ -135,7 +142,7 @@ Class BodyMoverClass = { "BodyMover", &ObjectClass, 0, nullptr, 0, nullptr };
 Class BodyVelocityClass = { "BodyVelocity", &BodyMoverClass, NEW, MOVER_V, COUNT(MOVER_V), [](World &w) -> Object * { BodyMover *m = new BodyMover(w, BodyVelocityClass); if (m) m->goal = { 0, 2, 0 }; return m; } };
 CLASS(BodyForceClass, "BodyForce", BodyMoverClass, NEW, MOVER_F, BodyMover);
 Class BodyPositionClass = { "BodyPosition", &BodyMoverClass, NEW, MOVER_P, COUNT(MOVER_P), [](World &w) -> Object * { BodyMover *m = new BodyMover(w, BodyPositionClass); if (m) { m->goal = { 0, 50, 0 }; m->strength = 10000; } return m; } };
-void BodyMover::entered() { world.pushers.add(this); }
+void BodyMover::entered() { if (!world.pushers.add(this)) world.full(); }
 void BodyMover::left() { int i = world.pushers.find(this); if (i >= 0) world.pushers.removeFast(i); }
 // A character walks by itself and is no loose part, but jet boots and sword lunges push it all the same
 void BodyMover::pushPlayer(float dt) {
@@ -170,7 +177,7 @@ CLASS(ClickDetectorClass, "ClickDetector", ObjectClass, NEW, CLICK_MEMBERS, Clic
 static const Member MESSAGE_MEMBERS[] = { STORED(Message, text, "Text", TEXT) };
 CLASS(MessageClass, "Message", ObjectClass, NEW, MESSAGE_MEMBERS, Message);
 PLAIN(HintClass, "Hint", MessageClass, NEW, Message);
-void Message::entered() { world.messages.add(this); }
+void Message::entered() { if (!world.messages.add(this)) world.full(); }
 void Message::left() { int i = world.messages.find(this); if (i >= 0) world.messages.removeAt(i); }
 
 // ==== Classes that only remember what scripts write into them ====
@@ -185,8 +192,7 @@ LOOSE_SERVICES(X)
 // ==== The world's part in all this ====
 void World::beforeStep(float dt) {
   if (explosions.count) {
-    List<Object *> now; for (int i = 0; i < explosions.count; i++) now.add(explosions[i]);
-    explosions.count = 0;
+    List<Object *> now; now.swap(explosions);
     for (int i = 0; i < now.count; i++) { Explosion &e = *(Explosion *)now[i]; if (e.parent) explode(e.position, e.radius, e.pressure, &e, e.breaks); e.setParent(nullptr); e.release(); }
   }
   if (motors) {   // old motors turn to their angle by themselves
@@ -213,7 +219,7 @@ void World::afterFrame(float dt) {   // fireballs grow and cool down
 }
 
 // Bricks stick together where studs meet inlets, or where one side is made for it
-struct Joining { World *w; const Object *under; };
+struct Joining { World *w; const Object *under; bool all; };
 static int surfaceTowards(const BasePart &p, V3 way) {   // the kind of the side that looks this way
   V3 d = unrotate(p.where(), way); float x = fabsf(d.x), y = fabsf(d.y), z = fabsf(d.z);
   return p.surfaces[x > y && x > z ? (d.x > 0 ? 0 : 3) : y > z ? (d.y > 0 ? 1 : 4) : (d.z > 0 ? 2 : 5)];
@@ -228,10 +234,11 @@ static bool sticks(int a, int b, V3 n, void *data) {
   if (x.shape == BALL || y.shape == BALL) return false;   // studs need a flat side, but a welded trunk holds the ball of a tree
   return (s == 3 && (t == 4 || t == 5)) || (s == 4 && (t == 3 || t == 5)) || (s == 5 && t >= 3 && t <= 5);
 }
-void World::joinSurfaces(Object &under) {
-  Joining j = { this, &under };
-  struct Walk { static void go(Object &o, Joining &j) { if (isA(o.cls, BasePartClass) && ((BasePart &)o).body >= 0) j.w->physics.bond(((BasePart &)o).body, sticks, &j); for (int i = 0; i < o.children.count; i++) go(*o.children[i], j); } };
+bool World::joinSurfaces(Object &under) {
+  Joining j = { this, &under, true };
+  struct Walk { static void go(Object &o, Joining &j) { if (isA(o.cls, BasePartClass) && ((BasePart &)o).body >= 0) j.all &= j.w->physics.bond(((BasePart &)o).body, sticks, &j); for (int i = 0; i < o.children.count; i++) go(*o.children[i], j); } };
   Walk::go(under, j); jointsChanged = true;
+  return j.all;
 }
 
 }
