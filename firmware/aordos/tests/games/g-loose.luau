@@ -17,7 +17,7 @@ local function weld(a, b, c0)
 	return w
 end
 local function near(a, b) return math.abs(a - b) < 0.3 end
-local function wait(n) for _ = 1, n * 50 do task.wait() end end
+local wait = task.wait
 part(0, 99.5, 0, true, Vector3.new(400, 1, 400)) -- a floor: its top is at 100
 
 -- anchoring, letting go, growing
@@ -99,6 +99,8 @@ for round = 1, 2 do
 	check("a car " .. round, near(wheels[1].Position.X, 50 * round - 3) and near(wheels[4].Position.X, 50 * round + 3))
 	wait(0.2)
 end
+local you = game.Players.LocalPlayer
+repeat wait() until you.Character and you.Character.Parent and you.Character.Humanoid.Health > 0 -- he falls for ever, and may just be on his way back
 local who = game.Players.LocalPlayer.Character
 who:MoveTo(Vector3.new(-50, 104, 0))
 check("teleport", near(who.Torso.Position.X, -50) and math.abs(who.Torso.Position.Y - 103) < 2 and near(who["Left Leg"].Position.X, -50.5))
