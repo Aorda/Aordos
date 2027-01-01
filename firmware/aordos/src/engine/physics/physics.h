@@ -114,9 +114,10 @@ public:
 
 private:
   static const int CELL = 16, CELLS = 32;                 // the world is folded onto 32 x 32 columns of 16 studs
-  // What stands in a column, with its height in steps of 4 studs: most of it is far above or below, and then nothing else of it
-  // has to be fetched from the slow memory
-  struct Level { uint16_t id; int16_t y0, y1; };
+  // What stands in a column, with its height in steps of 4 studs, and in which fold of the world: most of it is far above, below
+  // or away, and then nothing else of it has to be fetched from the slow memory
+  struct Level { uint16_t id; int16_t y0, y1; uint16_t fold; };
+  static uint16_t foldOf(int x, int z) { return (uint16_t)((x >> 5 & 255) << 8 | (z >> 5 & 255)); }   // of a cell; >> 5 because of 32 cells
   List<Level> *grid = nullptr; List<int> large;
   uint32_t stamp = 0; List<uint32_t> seen;
   struct Pair { int a, b; bool still, sleeps; uint8_t missed; };
@@ -159,11 +160,13 @@ template <class F> void Physics::near(float ax, float az, float bx, float bz, F 
   auto inside = [&](int id) { const Box &b = boxes[id]; return b.x0 <= bx && b.x1 >= ax && b.z0 <= bz && b.z1 >= az && b.y0 <= by && b.y1 >= ay; };
   for (int i = 0; i < large.count; i++) if (inside(large[i])) f(large[i]);
   int x0 = cellOf(ax, CELL), x1 = cellOf(bx, CELL), z0 = cellOf(az, CELL), z1 = cellOf(bz, CELL);
+  const bool every = x1 - x0 >= CELLS || z1 - z0 >= CELLS;   // wider than one fold: then all of them count
   if (x1 - x0 >= CELLS) x1 = x0 + CELLS - 1;
   if (z1 - z0 >= CELLS) z1 = z0 + CELLS - 1;
   for (int x = x0; x <= x1; x++) for (int z = z0; z <= z1; z++) {
     const List<Level> &l = grid[(x & (CELLS - 1)) * CELLS + (z & (CELLS - 1))];
-    for (int i = 0; i < l.count; i++) { const Level e = l[i]; if (e.y0 <= high && e.y1 >= low && inside(e.id) && seen[e.id] != stamp) { seen[e.id] = stamp; f(e.id); } }
+    const uint16_t fold = foldOf(x, z);
+    for (int i = 0; i < l.count; i++) { const Level e = l[i]; if ((e.fold == fold || every) && e.y0 <= high && e.y1 >= low && inside(e.id) && seen[e.id] != stamp) { seen[e.id] = stamp; f(e.id); } }
   }
 }
 

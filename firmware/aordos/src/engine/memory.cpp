@@ -3,7 +3,7 @@
 #include "../hw/hw.h"
 
 namespace engine {
-size_t memoryLimit = 4096 * 1024;
+size_t memoryLimit = 4608 * 1024;
 bool refused = false;
 bool (*luauAgrees)(size_t) = nullptr;
 static size_t used = 0;

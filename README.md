@@ -17,7 +17,7 @@ I made Aordos 1.0 in high school: a tiny black and white screen with Pong and a 
 - **The home screen is a small planet.** Every app is a building on it.
 - **It compiles its own apps.** They're written in Luau, and the Arduino compiles them itself.
 - **It has its own 3D engine**, with parts, physics, characters and Roblox-style scripts.
-- **It opens real Roblox place files.** Crossroads has 1,766 parts and runs at about 25 frames per second. Its scripts are the originals, except for five weapons that weren't in the file, so I wrote new ones.
+- **It opens real Roblox place files.** 16 classic levels are included. Crossroads has 1,766 parts and runs at about 25 frames per second. The largest, Pirates Heaven, has almost 13,000. The scripts are the originals, except for five weapons that weren't in the files, so I wrote new ones.
 
 The core and the engine are C++. Apps and games are Luau.
 
@@ -25,7 +25,7 @@ The core and the engine are C++. Apps and games are Luau.
 
 - Screen and touch work. The keyboard, battery, speaker and memory card aren't connected yet.
 - There's no sound, and no textures or meshes. Modern Roblox games won't look or play right.
-- Levels with more than about 2,700 parts don't fit yet. I'm working on that in the branches `streaming` and `loading`. Both are unfinished.
+- Levels with up to about 13,000 parts fit. Larger worlds don't yet.
 
 ## Try it
 

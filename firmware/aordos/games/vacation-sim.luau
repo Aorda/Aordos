@@ -1,5 +1,5 @@
 --@game
---@name Builderman's Vacation Sim
+--@name Vacation Sim
 --@by the Roblox community, 2009
 --@color #123A5C
 --@part Cylinder 0,0.1,0.2 0.2,6.8,5.8 #1E6FA8 0,0,90

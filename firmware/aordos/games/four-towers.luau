@@ -1,6 +1,6 @@
 --@game
 --@name Four Towers
---@by Briguy9876, Intile, Gamehero, Jacob6441443, PRG, 2008
+--@by Briguy9876, Intile and others, 2008
 --@color #2A55A8
 --@part Block -2.6,3,-1.8 1.5,6,1.5 #2A55E0
 --@part Block 2.6,3,-1.8 1.5,6,1.5 #C4281C

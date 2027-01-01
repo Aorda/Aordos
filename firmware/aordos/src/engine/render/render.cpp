@@ -54,7 +54,7 @@ static const int LARGE = 24, TILE = 16;
 // Microseconds for a picture. Together with everything else that Aordos does for it, it should be on the screen after two
 // refreshes, which are 39.3 ms: 25.5 pictures a second. When the rest alone takes too long for that, three will do
 static float others = 0; static bool slower = false;     // others: what the rest takes, or 0 if nobody said so, as on the PC
-static float aim() { return others > 0 ? clampf(hw::REFRESH_US * (slower ? 3 : 2) * 0.97f - others, 12000, 32000) : 27000; }
+static float aim() { return others > 0 ? clampf(hw::REFRESH_US * (slower ? 3 : 2) * 0.92f - others, 12000, 32000) : 27000; }   // 0.92: below what keepPace in shell.cpp wants to see before it goes faster again
 void restTook(float us) {
   static float mean = 0; us = fminf(us, 45000);           // once in a while the physics takes much longer
   mean = others > 0 ? mean + (us - mean) * 0.06f : us;

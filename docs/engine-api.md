@@ -17,7 +17,8 @@ Aordos reads Roblox's own binary place files (`.rbxl`) directly on the GIGA: par
 - Both kinds of packing work, LZ4 and the newer zstd. All 14,791 packed pieces in the files that come with Roblox Studio were unpacked without a mistake on the PC, and one of those places was opened on the GIGA.
 - The old text format (XML) has to be converted on the PC; Aordos says so. `push` takes files up to 512 KB.
 - `py tools/roblox-levels/levels.py pack big.rbxl small.rbxl` converts it and leaves out what Aordos does not use. `sync` and `put` then pack the whole file with zstd: Crossroads goes from 4.4 MB to 25 KB.
-- Credits: `--@by` in the `.luau` shows the makers in Worlds. The six classic levels and their licence are listed in `firmware/aordos/games/CLASSIC-LEVELS.md`.
+- While a large level opens, the screen shows its icon and a bar. Joining the parts takes most of the time, reading the chip almost none.
+- Credits: `--@by` in the `.luau` shows the makers in Worlds (up to 39 characters). The 16 classic levels and their licence are listed in `firmware/aordos/games/CLASSIC-LEVELS.md`.
 - `tools/roblox-levels/levels.py` reads both formats on the PC and writes small binary files. `tools/roblox-levels/brick_battle.py` builds the level Brick Battle with it.
 - 7,300 damaged files and 61,800 damaged zstd pieces were tried on the PC: none crashed the reader.
 
@@ -26,7 +27,8 @@ Aordos reads Roblox's own binary place files (`.rbxl`) directly on the GIGA: par
 - Events in place files arrive at once, as they did then (`SignalBehavior` is `Immediate`). In plain scripts they are deferred, as in new places.
 - Bricks hold on to each other where studs meet inlets, or where a side is set to weld or glue. `MakeJoints` and `BreakJoints` work. `BreakJoints` of a model also breaks what joins its parts to others.
 - `Tool` with `Handle`, `Grip`, `Activated`, `Equipped`, `Unequipped`; `HopperBin`; `Backpack` and `StarterPack`; `Humanoid.TargetPoint`, `EquipTool`, `UnequipTools`; `Player:GetMouse()`. A StringValue called `toolanim` in the tool swings the arm.
-- `Elasticity` and `Friction`, `Team` and `TeamColor`, `Motor` with `DesiredAngle` and `MaxVelocity`, `UDim2`, and the events of `Humanoid`.
+- The player joins the first team that takes new players, and starts at its `SpawnLocation`s. If no starting point fits, any will do.
+- `Elasticity` and `Friction`, `Team` and `TeamColor`, `Players.NumPlayers`, `Player.Chatted` (which never fires), `Motor` with `DesiredAngle` and `MaxVelocity`, `UDim2`, and the events of `Humanoid`.
 - Tools appear as buttons at the bottom of the screen, up to nine, or on the keys 1 to 9. A short tap in the world uses the tool at that place, and a finger that rests in one place holds the button down, for jet boots and the like; `f` and Enter use it straight ahead.
 - `Explosion` with `Hit`, `ForceField`, `BodyVelocity`, `BodyForce`, `BodyPosition`, `ClickDetector`, `Message`, `Hint`, `Ray.new` with `FindPartOnRay`, `BrickColor`.
 - A head with a `Decal` called `face` shows two eyes and a smile. Sounds, other decals, meshes, fire, smoke, lights, hats and ScreenGuis may be created and changed, so that scripts go on, but nothing is seen or heard yet. The log mentions each class once.
@@ -86,7 +88,7 @@ Aordos says so when a script uses something it does not have: unknown classes, s
 | | |
 |---|---|
 | Luau memory | 2 MB per game |
-| Objects and parts | 4 MB together, and 5.2 MB together with Luau. Pirate's Heaven, with 12,981 parts and 20,460 objects, needs 3.8 MB (measured on the PC, with the sizes of the GIGA) |
+| Objects and parts | 4.5 MB together, and 5.2 MB together with Luau. Pirate's Heaven, with 12,981 parts and 20,460 objects, needs 3.8 MB (measured on the PC, with the sizes of the GIGA) |
 | Parts in the Workspace | 16,384 |
 | Objects | 65,520 |
 | One script without waiting | 2 seconds, then it is stopped |
@@ -103,8 +105,9 @@ Measured on the GIGA, 29 December 2026:
 | A made-up level with 2,133 parts, up to 887 in view (1 January 2027) | 21 ms, a steady 25.5 pictures a second |
 | Sky Steps: 122 parts, 115 in view | 14 ms of the 19.6 ms for one picture, so 50.9 pictures a second |
 | Loose parts tumbling at the same time | about 25 at the full 50.9 pictures; 45 took 18 ms, so 25 pictures a second. Parts at rest cost almost nothing |
-| Hundreds of loose parts at once | they take turns, so a large collapse runs in slow motion. Not measured on the GIGA yet |
-| Very many small things in view | the smallest on the screen are left out when a picture would take longer than 27 ms. Large and near things and characters always stay. Not measured on the GIGA yet |
+| Hundreds of loose parts at once | they take turns, so a large collapse runs in slow motion |
+| Very many small things in view | the smallest on the screen are left out when a picture would take longer than 39 ms with everything. Large and near things and characters always stay |
+| Large classic levels | see the table below |
 | Drawing 300 parts, with the way to the screen | 11.4 ms |
 | Drawing 1000 parts, with the way to the screen | 19.7 ms |
 | `Instance.new("Part")` | 15 to 37 microseconds |

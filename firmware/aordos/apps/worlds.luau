@@ -29,6 +29,7 @@ local function rgb(hex) return Color3.fromHex(hex) end
 local function mix(a, b, t) return a + (b - a) * t end
 
 local games = system.games()
+table.sort(games, function(a, b) return a.name < b.name end)
 local mode = "menu" -- "menu", "play", "pause" or "problem"
 local current = nil
 local problem = nil
@@ -46,6 +47,8 @@ end
 ---------------------------------------------------------------- The islands
 
 local STEP, SWIPE = 13.5, 420 -- studs from one island to the next, and pixels to swipe
+local DOTS = math.min(20, 420 / math.max(1, #games)) -- pixels from one of the dots at the top to the next
+local function dotX(i) return 450 + (i - (#games + 1) / 2) * DOTS end
 local islands, rocks, arm = {}, {}, nil
 local place, speed, target = 0, 0, 0
 local built = false
@@ -145,7 +148,10 @@ local function start(game)
 	stage.close() -- the engine needs the memory
 	built = false
 	local ok, reason = engine.open(game.id)
-	if ok then setMode("play") else
+	if ok then
+		if system.load("last") ~= game.id then system.save("last", game.id) end
+		setMode("play")
+	else
 		problem = reason
 		setMode("problem")
 	end
@@ -180,7 +186,13 @@ end
 
 function app.start(id)
 	setMode("menu")
-	if not id then return end
+	if not id then -- begins at the island where you were last
+		local last = system.load("last")
+		for i, game in games do
+			if game.id == last then place, target = i - 1, i - 1 end
+		end
+		return
+	end
 	local wanted = { id = id, name = id, color = CARD } -- hidden games are not in the list
 	for i, game in games do
 		if game.id == id then wanted, place, target = game, i - 1, i - 1 end
@@ -235,22 +247,39 @@ local function buttonAt(x, y)
 	return nil
 end
 
+local function dotAt(x) return math.clamp(math.floor((x - dotX(1)) / DOTS + 0.5), 0, #games - 1) end
 local function menuInput(event)
 	if event.kind == "keyDown" then
 		if event.key == "left" then target = math.max(0, target - 1)
 		elseif event.key == "right" then target = math.min(math.max(0, #games - 1), target + 1)
-		elseif (event.key == "enter" or event.key == "space") and games[target + 1] then play(games[target + 1]) end
+		elseif (event.key == "enter" or event.key == "space") and games[target + 1] then play(games[target + 1])
+		elseif #event.key == 1 then -- a letter: the next game that begins with it
+			for i = 1, #games do
+				local k = (target + i) % #games
+				if string.lower(string.sub(games[k + 1].name, 1, 1)) == string.lower(event.key) then
+					target = k
+					break
+				end
+			end
+		end
 	elseif event.kind == "touchDown" and not app.finger then
 		app.finger, app.downX, app.x, app.from, app.dragging = event.finger, event.x, event.x, place, false
 		app.onHome = screen.onHomeButton(event.x, event.y)
+		app.onDots = #games > 1 and event.y < 78 and event.x > dotX(1) - 30 and event.x < dotX(#games) + 30
+		if app.onDots then target = dotAt(event.x) end
 	elseif event.finger == app.finger and event.kind ~= "keyUp" then
 		app.x = event.x
+		if app.onDots then -- along the dots a finger passes many islands at once
+			target = dotAt(event.x)
+			if event.kind == "touchUp" then app.finger, app.onDots = nil, false end
+			return
+		end
 		if math.abs(event.x - app.downX) > 14 and not app.onHome then app.dragging = true end
 		if event.kind == "touchUp" then
 			app.finger = nil
 			if app.dragging then
 				app.dragging = false
-				target = math.clamp(math.floor(place + math.clamp(speed * 0.2, -0.8, 0.8) + 0.5), 0, math.max(0, #games - 1))
+				target = math.clamp(math.floor(place + math.clamp(speed * (if math.abs(speed) > 5 then 0.4 else 0.2), -5, 5) + 0.5), 0, math.max(0, #games - 1))
 			elseif app.onHome then
 				if screen.onHomeButton(event.x, event.y) then system.home() end
 			else
@@ -458,7 +487,7 @@ function app.draw()
 			end
 		end
 		if #games > 1 then
-			for i = 1, #games do screen.circle(400 + (i - (#games + 1) / 2) * 20, 30, if i - 1 == target then 6 else 4, if i - 1 == target then PAPER else SOFT) end
+			for i = 1, #games do screen.circle(dotX(i), 40, if i - 1 == target then 6 else 4, if i - 1 == target then PAPER else SOFT) end
 		end
 		if #games == 0 then text("No worlds yet", 400, 220, "large") end
 	elseif mode == "problem" then

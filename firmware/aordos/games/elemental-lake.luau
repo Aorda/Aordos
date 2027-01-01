@@ -1,6 +1,6 @@
 --@game
 --@name Elemental Lake
---@by Rocks25, Are92, Andypipkin, ice128, FFJosh, 2008
+--@by Rocks25, Are92 and others, 2008
 --@color #1F7A8C
 --@part Cylinder 0,0.12,0.2 0.24,6.6,5.6 #1FA3B8 0,0,90
 --@part Cylinder 0,0.3,0.2 0.24,1.9,1.9 #E3D2A0 0,0,90

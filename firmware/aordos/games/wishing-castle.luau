@@ -1,6 +1,6 @@
 --@game
 --@name Wishing Castle
---@by Ganswish, PCwiener, Minish, Crooked, Rombom, 2008
+--@by Ganswish, PCwiener and others, 2008
 --@color #6B6FB0
 --@part Block 0,1.3,-0.7 4.4,2.6,2.8 #D7C59A
 --@part Block -2.3,2.3,0.5 1.3,4.6,1.3 #C9B385

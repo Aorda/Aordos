@@ -27,15 +27,15 @@ static V3 reach(const Body &b) {   // half the size of the upright box around it
 Box Physics::boxOf(int id) const { const Body &b = scene[id]; const V3 p = b.cf.p, r = reach(b); return { p.x - r.x, p.y - r.y, p.z - r.z, p.x + r.x, p.y + r.y, p.z + r.z }; }
 Physics::Cells Physics::cellsOf(const Box &b) {
   Cells c = { cellOf(b.x0, CELL), cellOf(b.z0, CELL), cellOf(b.x1, CELL), cellOf(b.z1, CELL), false }; const int wide = c.x1 - c.x0 + 1, deep = c.z1 - c.z0 + 1;
-  c.large = wide > 16 || deep > 16 || wide * deep > 16;   // in this order, because the product of two huge numbers runs over
+  c.large = wide > 31 || deep > 31 || wide * deep > 100;   // in this order, because the product of two huge numbers runs over. Every question goes through all large ones, so there should be few: with 16 instead of 100, Martian Invasion had 721
   return c;
 }
 bool Physics::put(int id) {   // false: no memory. Then some cells may not know it
   const Box &b = boxes[id]; const Cells c = cellsOf(b); scene[id].inGrid = true;
   if (c.large) return large.add(id);
-  const Level l = { (uint16_t)id, (int16_t)heightOf(b.y0), (int16_t)heightOf(b.y1) };
+  Level l = { (uint16_t)id, (int16_t)heightOf(b.y0), (int16_t)heightOf(b.y1), 0 };
   bool all = true;
-  for (int x = c.x0; x <= c.x1; x++) for (int z = c.z0; z <= c.z1; z++) all &= grid[(x & (CELLS - 1)) * CELLS + (z & (CELLS - 1))].add(l);
+  for (int x = c.x0; x <= c.x1; x++) for (int z = c.z0; z <= c.z1; z++) { l.fold = foldOf(x, z); all &= grid[(x & (CELLS - 1)) * CELLS + (z & (CELLS - 1))].add(l); }
   return all;
 }
 void Physics::takeOut(int id) {

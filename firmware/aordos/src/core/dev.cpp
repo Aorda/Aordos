@@ -303,8 +303,8 @@ static void run(char *line) {
   else if (!strcmp(line, "hang")) { say("OK"); for (;;) {} }                                     // to test the watchdog
   else if (!strcmp(line, "restart")) { say("OK"); hw::sleep(100); hw::restart(); }
   else if (!strcmp(line, "game")) {
-    engine::game::Numbers n = engine::game::numbers();
-    say("parts %d, drawn %d, objects %d | scripts %.2f ms, physics %.2f ms, render %.2f ms, copy %.2f ms (longest %.1f) | Luau %u KB, engine %u KB", n.parts, n.drawn, n.objects, n.scriptMs, n.physicsMs, n.renderMs, n.copyMs, hw::longestCopy() / 1000.0, (unsigned)(n.luauMemory / 1024), (unsigned)(n.engineMemory / 1024));
+    engine::game::Numbers n = engine::game::numbers(); const char *why = engine::game::failure();
+    say("parts %d, drawn %d, objects %d | scripts %.2f ms, physics %.2f ms, render %.2f ms, copy %.2f ms (longest %.1f) | Luau %u KB, engine %u KB%s%.*s", n.parts, n.drawn, n.objects, n.scriptMs, n.physicsMs, n.renderMs, n.copyMs, hw::longestCopy() / 1000.0, (unsigned)(n.luauMemory / 1024), (unsigned)(n.engineMemory / 1024), why ? " | stopped: " : "", why ? (int)strcspn(why, "\r\n") : 0, why ? why : "");
   }
   else if (!strcmp(line, "costs")) { const engine::game::Costs c = engine::game::costs(); say("arrange %.2f ms, prepare %.2f ms, draw %.2f ms | arranged %d times, %d of %d loose pieces move, %d small parts left out", c.arrange, c.prepare, c.draw, c.arranged, c.awake, c.pieces, c.leftOut); }
   else if (!strcmp(line, "stat")) {

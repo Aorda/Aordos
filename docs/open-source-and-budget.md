@@ -40,12 +40,12 @@ No, even with the compiler on board. The sketch has 1,792 KB of usable storage (
 
 **Since 1 January 2027 the program holds only what Aordos needs to start or to repair itself:** 1,038,124 bytes (1,014 KB, 66% of 1,536 KB). Before, it was 1,207,252 bytes (1,179 KB) with all games and pictures in it. 207 KB moved to the chip; files, and the commands and tests for them, cost about 42 KB.
 
-| On the built-in chip | Size |
+| On the built-in chip (2 January 2027) | Size |
 |---|---|
-| 7 classic and own levels, packed | 113 KB |
-| 3 apps, and the texts of 8 games | 73 KB |
+| 17 classic and own levels, packed | 643 KB |
+| 3 apps, and the texts of 18 games | 84 KB |
 | 4 pictures | 21 KB |
-| All 23 files, as the chip counts them (whole blocks of 4 KB) | 288 of 7,168 KB |
+| All 43 files, as the chip counts them (whole blocks of 4 KB) | 880 of 7,168 KB |
 
 **Speed of files on the chip** (measured with `do "files speed"`): 1 MB is loaded in 0.19 s. Saving 1 MB takes 2.5 s where the chip is still empty and about 20 s where older files were, because the chip needs 68 ms to erase 4 KB. So plan 5 to 40 s for a level of 2 MB, *worked out, not tried*. Before 1 January 2027 it was 13.4 and 30.8 s for 1 MB. Details in `prototypes/chip-test/README.md`. With 50 files in one folder a small save now and then takes up to 1.5 s, because LittleFS then tidies up the list of the folder.
 
@@ -95,7 +95,7 @@ These views show nearly the whole map, the worst case. During play less is visib
 
 - **Start with Sword Fight in the Dark:** few parts and 21 KB of scripts. Rocket Fight Advanced is smaller still (88 parts).
 - **Crossroads is the one to show people.**
-- Since 1 January 2027 the GIGA reads place files itself and has the weapons, characters and old API calls that such levels use, tested with our own level Brick Battle. A made-up level with 2,133 parts ran at a steady 25.5 fps on the board. All 30 levels (without Ro-Quake) were downloaded with Arda's OK on 1 January 2027 and tried on the PC: 18 load, the other 12 need more memory than a game gets there (they have 6,000 to 20,000 objects). Six come with Aordos: Crossroads, Rocket Arena, Sword Fight in the Dark, Chaos Canyon, Haunted Mansion, and Timmy and the Killbots. Glass Houses, Pinball Wizards and Rocket Fight Advanced also run without script errors. There is room for them on the built-in chip now: a packed level takes 6 to 33 KB.
+- Since 1 January 2027 the GIGA reads place files itself and has the weapons, characters and old API calls that such levels use, tested with our own level Brick Battle. A made-up level with 2,133 parts ran at a steady 25.5 fps on the board. All 30 levels (without Ro-Quake) were downloaded with Arda's OK on 1 January 2027 and tried on the PC: 18 loaded at first, and since 2 January 2027 all 30 do. 16 come with Aordos, see `firmware/aordos/games/CLASSIC-LEVELS.md`. Glass Houses, Pinball Wizards and Rocket Fight Advanced also run without script errors. There is room for them on the built-in chip now: a packed level takes 6 to 109 KB.
 - Not handled yet: textures, studs, meshes, sounds and partly see-through parts.
 - The repository is MIT licensed by Roblox. Its readme allows using the material in any project. Some levels were made by community members, so credit the author and Roblox. Skip "Ro-Quake DM17", which recreates a map from another company's game.
 

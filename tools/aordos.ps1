@@ -6,13 +6,13 @@
 #   aordos.ps1 put my-level.rbxl     keeps your own app, game or level in the folder "mine" on the chip. NAME.luau and NAME.rbxl beside each other go together
 #   aordos.ps1 push my-app.luau      runs an app on the GIGA at once, until the next restart
 #   aordos.ps1 shot picture.png      saves what is on the screen
-#   aordos.ps1 test [apps|games|cycles|files]   runs the apps in firmware/aordos/tests, which misbehave on purpose, opens and closes apps many times, and restarts the GIGA suddenly while it writes files
+#   aordos.ps1 test [apps|games|cycles|levels|files]   runs the apps in firmware/aordos/tests, which misbehave on purpose, opens and closes apps many times, plays every level (half a minute each; with a second word only that one), and restarts the GIGA suddenly while it writes files
 #   aordos.ps1 do "open pong; wait 500; shot a.png; stat; log"
 #     profile 3 shows where the time goes, for 3 seconds
 #     files (how full the chip is), files list, files remove mine/NAME.luau, files setup (formats our part of an empty chip), files setup again (erases all files)
 #     for tests: files missing (restarts as if there were no chip, until the next restart), files damage NAME, files damage last NAME (its last block), files speed, files many (150 saves in 50 files), files others (checksums of the parts of the chip that are not ours: they must never change)
 #     also: home, tap X Y, down FINGER X Y, up FINGER, key NAME down|up, time, cycle APP TIMES, state, game (speed of the running game), bench3d PARTS, restart, ping, light on|off (off: everything keeps running in the dark until somebody touches the screen), rest, finger X Y (like a real one: it also wakes the screen)
-param([Parameter(Mandatory)][string]$Command, [string]$Argument)
+param([Parameter(Mandatory)][string]$Command, [string]$Argument, [string]$Only)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot; $sketch = "$root\firmware\aordos"; $build = "$root\build\aordos"; $fqbn = 'arduino:mbed_giga:giga'
 $LIMIT_ALL = 1200KB; $LIMIT_LUAU = 650KB   # from docs/open-source-and-budget.md
@@ -31,7 +31,8 @@ function Find-Giga {
 
 # Packs a place file as a whole with zstd, which Windows' own tar can do. In front stand 'AORZ' and the full size
 function Get-PackedPlace([string]$file) {
-  $plain = [IO.File]::ReadAllBytes($file); New-Item -ItemType Directory -Force $build | Out-Null; $to = "$build\place.zst"
+  $plain = [IO.File]::ReadAllBytes($file); if ($plain.Length -gt 1600KB) { return , $plain }   # unpacked as a whole it would take too much memory. Its pieces are packed already, if it comes from Roblox Studio
+  New-Item -ItemType Directory -Force $build | Out-Null; $to = "$build\place.zst"
   & "$env:SystemRoot\System32\tar.exe" --format=raw --options 'zstd:compression-level=19' --zstd -cf $to -C (Split-Path $file) (Split-Path $file -Leaf)
   if ($LASTEXITCODE) { return , $plain }   # an older Windows: then it just stays larger
   $packed = [Text.Encoding]::ASCII.GetBytes('AORZ') + [BitConverter]::GetBytes([uint32]$plain.Length) + [IO.File]::ReadAllBytes($to)
@@ -237,6 +238,27 @@ function Test-Files([int]$restarts) {   # gives a line for each test; those that
   [void](Get-Answer 'restart'); Start-Sleep -Milliseconds 500; Wait-Giga; $same = (Get-Others) -eq $before
   "$(if ($same) { 'ok  ' } else { 'FAIL' })  afterwards: $(Get-Answer 'files')"
 }
+# Opens every game five times, then walks, jumps and uses every tool in it
+function Test-Levels {
+  foreach ($g in Get-ChildItem "$sketch\games\*.luau" | Where-Object { -not $Only -or $_.BaseName -eq $Only } | ForEach-Object BaseName) {
+    [void](Get-Log); Send-Line "cycle worlds $g 5"; $done = $null; for ($i = 0; $i -lt 240 -and -not $done; $i++) { Start-Sleep -Milliseconds 250; $done = Get-Log | Where-Object { $_ -match 'done|stopped|behind' } }
+    $lost = if ("$done" -match 'slow memory ([+-]\d+) bytes') { [int]$Matches[1] } else { 999999 }
+    Send-Line "open worlds $g"; Start-Sleep 1; $slowest = 99.0; $sum = 0; $n = 0; $most = 0; $luau = 0; $bad = ''; $clock = [Diagnostics.Stopwatch]::StartNew(); $k = 0
+    Send-Line 'down 0 130 360'
+    while ($clock.Elapsed.TotalSeconds -lt 26) {
+      $a = $k * 1.1; Send-Line ('down 0 {0} {1}' -f [int](130 + 60 * [Math]::Sin($a)), [int](360 - 60 * [Math]::Cos($a)))   # walks in circles that get nowhere twice
+      if ($k % 3 -eq 1) { Send-Line 'down 1 700 370'; Start-Sleep -Milliseconds 90; Send-Line 'up 1' }
+      if ($k % 4 -eq 2) { Send-Line "key $([int]($k / 4) % 8 + 1) down"; Send-Line "key $([int]($k / 4) % 8 + 1) up" }   # the next tool
+      if ($k % 2) { Send-Line 'down 2 430 200'; Start-Sleep -Milliseconds 60; Send-Line 'up 2' }
+      Start-Sleep -Milliseconds 700; $k++
+      $r = Get-Answer 'game'; if ($r -match 'Luau (\d+) KB, engine (\d+) KB') { $luau = [Math]::Max($luau, [int]$Matches[1]); $most = [Math]::Max($most, [int]$Matches[2]) }; if ($r -match 'stopped: (.+)') { $bad = $Matches[1]; break }
+      if ((Get-Answer 'stat') -match '^fps ([\d.]+)') { $f = [double]$Matches[1]; if ($k -gt 4) { $slowest = [Math]::Min($slowest, $f); $sum += $f; $n++ } }
+    }
+    Send-Line 'up 0'; $state = Get-Answer 'state'; if ($state -ne 'worlds running') { $bad = $state }
+    $log = Get-Log; $open = if (($log -join ' ') -match 'opened in (\d+) ms') { $Matches[1] }; Send-Line 'home'; Start-Sleep 1; if (Get-Log | Where-Object { $_ -match 'left \d+ bytes behind' }) { $bad += ' lost memory' }
+    '{0}  {1,-15} opens in {2,5} ms, pictures a second: {3,4:N1}, at the slowest {4,4:N1}, engine {5,5} KB, Luau {6,4} KB, 5 times opened: {7:+0;-0;0} bytes {8}' -f $(if ($bad -or [Math]::Abs($lost) -ge 400) { 'FAIL' } else { 'ok  ' }), $g, $open, ($sum / [Math]::Max($n, 1)), $slowest, $most, $luau, $lost, $bad
+  }
+}
 function Invoke-Test([string]$which) {
   $bad = 0
   $files = @(); if ($which -in '', 'apps') { $files += Get-ChildItem "$sketch\tests\*.luau" }; if ($which -in '', 'games') { $files += Get-ChildItem "$sketch\tests\games\*.luau" }
@@ -256,6 +278,7 @@ function Invoke-Test([string]$which) {
   foreach ($app in $(if ($which -in '', 'cycles') { 'pong', 'system', 'feed-okan', 'worlds sky-steps', 'worlds sword-fight' })) { [void](Get-Log); Send-Line "cycle $app 50"; $done = $null; for ($i = 0; $i -lt 280 -and -not $done; $i++) { Start-Sleep -Milliseconds 250; $done = Get-Log | Where-Object { $_ -match 'done|stopped|behind' } }
     # The home screen itself may use a few bytes more or less, but losing only 16 bytes per round would already be 800
     $ok = "$done" -match 'slow memory ([+-]\d+) bytes' -and [Math]::Abs([int]$Matches[1]) -lt 400; if (-not $ok) { $bad++ }; '{0}  {1}' -f $(if ($ok) { 'ok  ' } else { 'FAIL' }), "$done" }
+  if ($which -in '', 'levels') { Test-Levels | ForEach-Object { $_; if ($_ -like 'FAIL*') { $bad++ } } }
   if ($which -in '', 'files') { Test-Files 50 | ForEach-Object { $_; if ($_ -like 'FAIL*') { $bad++ } } }
   $m = Get-Answer 'memtest'; if ($m -notmatch ' 0 mistakes, everything back') { $bad++; 'FAIL' }; $m
   Get-Answer 'stat'

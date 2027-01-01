@@ -1,6 +1,6 @@
 --@game
 --@name Roblox HQ 2.0
---@by Koopa, Stealth Pilot, MrDoomBringer, Coelho714, 2008
+--@by Koopa, Stealth Pilot and others, 2008
 --@color #0D69AC
 --@part Block 0,0.25,-0.2 6,0.5,4.4 #6D6E6C
 --@part Block -1,3,-0.7 3.4,5,2.6 #0D69AC
