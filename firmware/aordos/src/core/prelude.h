@@ -1,4 +1,4 @@
-// Luau that runs in every app before the app itself. It adds task.
+// Luau that runs in every app before the app itself. It adds task, and the buttons that look the same everywhere.
 static const char PRELUDE[] = R"LUAU(
 task = {}
 local waiting, now = {}, 0
@@ -28,6 +28,29 @@ end
 function task.wait(seconds)
 	if not coroutine.isyieldable() then error("task.wait only works inside task.spawn or task.delay", 2) end
 	return coroutine.yield(seconds or 0)
+end
+
+-- The way home, for apps that fill the whole screen: a little planet in the top left corner. gray: 0 to 1
+local PAPER, INK, PLANET = Color3.fromHex("#F5EFE1"), Color3.fromHex("#141828"), {}
+for i, hex in { "#FFC93C", "#5DBB63", "#3F9BDC" } do PLANET[i] = Color3.fromHex(hex) end
+function screen.homeButton(pressed, gray)
+	local function tone(i, light) return if gray and gray > 0 then PLANET[i]:Lerp(Color3.new(light, light, light), gray) else PLANET[i] end
+	screen.alpha(if pressed then 0.6 else 0.35)
+	screen.rect(20, 22, 54, 54, INK, 17)
+	screen.alpha(1)
+	screen.rect(39, 32, 7, 14, tone(1, 0.95), 2)
+	screen.circle(47, 53, 12, tone(2, 0.6))
+	screen.circle(43, 56, 4.5, tone(3, 0.5))
+end
+function screen.onHomeButton(x, y) return x < 92 and y < 92 end
+-- A button: text in the middle, darker while a finger is on it
+function screen.button(text, x, y, width, height, color, pressed)
+	screen.alpha(0.35)
+	screen.rect(x, y + 5, width, height, INK, 20)
+	screen.alpha(1)
+	local down = if pressed then 4 else 0
+	screen.rect(x, y + down, width, height, if pressed then color:Lerp(INK, 0.15) else color, 20)
+	screen.text(text, x + width / 2, y + down + height / 2 - 16, PAPER, "normal", "center")
 end
 
 return function(dt)

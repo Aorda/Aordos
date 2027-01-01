@@ -181,6 +181,14 @@ static int paint(lua_State *L) {
   if (!lua_isnoneornil(L, 4)) b.glows = lua_toboolean(L, 4);
   return 0;
 }
+// stage.resize(part, size)
+static int resize(lua_State *L) {
+  Piece &p = pieceAt(L, 1); p.size = vec(L, 2);
+  Group &g = stage->groups[p.group]; g.reach = fmaxf(g.reach, length(p.own.p) + length(p.size) * 0.5f);
+  g.changed = stage->moved = true;
+  return 0;
+}
+static int closeStage(lua_State *) { close(); return 0; }   // stage.close(): everything on it is gone, for example before a game opens
 // stage.light(towardsTheSun, shadowColor, sunColor)
 static int light(lua_State *L) {
   Light &l = get(L).scene.light; types::Color3 a = types::toColor3(L, 2), b = types::toColor3(L, 3);
@@ -270,7 +278,7 @@ static int numbers(lua_State *L) {
 }
 
 void add(lua_State *L) {
-  static const luaL_Reg STAGE[] = { { "group", group }, { "part", part }, { "model", model }, { "mesh", mesh }, { "photo", photo }, { "gray", gray }, { "move", move }, { "show", show }, { "paint", paint },
+  static const luaL_Reg STAGE[] = { { "group", group }, { "part", part }, { "model", model }, { "mesh", mesh }, { "photo", photo }, { "gray", gray }, { "move", move }, { "show", show }, { "paint", paint }, { "resize", resize }, { "close", closeStage },
     { "light", light }, { "sky", sky }, { "camera", camera }, { "backdrop", setBackdrop }, { "draw", draw }, { "find", find }, { "numbers", numbers }, { nullptr, nullptr } };
   luaL_register(L, "stage", STAGE); lua_pop(L, 1);
 }

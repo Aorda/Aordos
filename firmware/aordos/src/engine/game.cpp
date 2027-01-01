@@ -67,11 +67,12 @@ bool open(const char *name, const char *source, size_t size, char *error, int er
   return true;
 }
 void close() {
+  const bool ran = world || scripts;   // without a game, the memory may belong to a stage
   if (scripts) { scripts->close(); drop(scripts); scripts = nullptr; }
   if (world) { world->cleanUp(); drop(world); world = nullptr; }
   forgetNames();
   if (drawing) { render::end(); drawing = false; }
-  if (memoryUsed()) shell::log("the engine left %u bytes behind", (unsigned)memoryUsed());
+  if (ran && memoryUsed()) shell::log("the engine left %u bytes behind", (unsigned)memoryUsed());
 }
 
 // ---- Touch and keys ----

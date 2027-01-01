@@ -548,6 +548,10 @@ void drawSharp(Scene &scene, bool quick) { toDraw = &scene; quickly = quick; hw:
   uint32_t t1 = hw::micros(), waited = hw::waited();
   for (int k = 0; k < strips3; k++) {
     picture = strips + (k & 1) * hw::STRIP * hw::H; first3 = k * hw::STRIP;
+    if (backdrop && !backdropOut && !quickly && firstRef[k] == LAST) {   // nothing in front of the backdrop here: the graphics unit can do it alone
+      uint32_t c = hw::micros(); hw::sendStrip(k, backdrop + first3 * LINE); stats.copyUs += hw::micros() - c;
+      continue;
+    }
     uint32_t a = hw::micros();
     if (backdrop && !backdropOut) {   // a finished picture instead of the sky
       if (quickly) {

@@ -369,7 +369,6 @@ local function foodAt(x, y)
 	end
 	return nil
 end
-local function onHome(x, y) return x < 92 and y < 88 end
 
 function app.input(event)
 	if event.kind == "keyDown" then
@@ -401,7 +400,7 @@ function app.input(event)
 				if f.held and (near or not app.moved) then feed(f) end -- a tap feeds him too
 				f.held = false
 			elseif not app.moved then
-				if onHome(event.x, event.y) then system.home()
+				if screen.onHomeButton(event.x, event.y) then system.home()
 				elseif event.x > 214 and event.x < 450 and event.y > 60 then
 					bounce = 0.6
 					sayOne(if left <= 0 then "hungry" else "happy")
@@ -513,14 +512,7 @@ function app.draw()
 	screen.alpha(1)
 	if full > 0.01 then screen.rect(40, 464, math.max(7, 720 * full), 7, rgb("#FFC93C"):Lerp(PAPER, gray), 3.5) end
 
-	-- the way home
-	local pressed = app.finger and not app.food and onHome(app.downX, app.downY)
-	screen.alpha(if pressed then 0.55 else 0.3)
-	screen.rect(20, 22, 54, 54, INK, 17)
-	screen.alpha(1)
-	screen.rect(39, 32, 7, 14, rgb("#FFC93C"):Lerp(PAPER, gray), 2)
-	screen.circle(47, 53, 12, rgb("#5DBB63"):Lerp(rgb("#9A9A9A"), gray))
-	screen.circle(43, 56, 4.5, rgb("#3F9BDC"):Lerp(rgb("#808080"), gray))
+	screen.homeButton(app.finger and not app.food and screen.onHomeButton(app.downX, app.downY), gray)
 end
 
 return app

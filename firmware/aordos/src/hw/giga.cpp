@@ -150,7 +150,7 @@ void sendWideStrip(int k, const uint16_t *pixels) {
   startCopy((uint32_t)pixels, (uint32_t)out, H);
   secondFrom = (uint32_t)pixels; secondTo = (uint32_t)(out + H);
 }
-void sendStrip(int k, const uint16_t *pixels) {   // they must lie in pictureMemory() in plain mode, because the cache is not cleaned for them
+void sendStrip(int k, const uint16_t *pixels) {   // they must lie in pictureMemory() in plain mode, or not have changed since strip 0, because the cache is not cleaned for the others
   uint16_t *out = frame() + k * STRIP * H;
   if (k == 0) SCB_CleanInvalidateDCache();
   __DSB();

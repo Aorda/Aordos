@@ -41,6 +41,7 @@ static int screenClear(lua_State *S) { gfx::clear(color(S, 1)); return 0; }
 static int screenAlpha(lua_State *S) { gfx::setAlpha(num(S, 1)); return 0; }
 static int screenRect(lua_State *S) { gfx::rect(num(S, 1), num(S, 2), num(S, 3), num(S, 4), color(S, 5), (float)luaL_optnumber(S, 6, 0)); return 0; }
 static int screenCircle(lua_State *S) { gfx::circle(num(S, 1), num(S, 2), num(S, 3), color(S, 4)); return 0; }
+static int screenAround(lua_State *S) { gfx::around(num(S, 1), num(S, 2), num(S, 3), color(S, 4)); return 0; }
 static int screenLine(lua_State *S) { gfx::line(num(S, 1), num(S, 2), num(S, 3), num(S, 4), (float)luaL_optnumber(S, 6, 2), color(S, 5)); return 0; }
 static int screenText(lua_State *S) {
   if (gfx::isIn3D()) luaL_error(S, "text can only be drawn after engine.draw");
@@ -136,7 +137,7 @@ static int systemInfo(lua_State *S) {
   set("fps", frame.fps); set("updateMs", frame.updateMs); set("drawMs", frame.drawMs);
   set("appMemory", vm.memoryUsed()); set("appMemoryLimit", MEMORY_LIMIT);
   set("slowMemory", hw::slowUsed()); set("slowMemoryTotal", hw::slowTotal());
-  set("fastMemoryFree", hw::fastFree());
+  set("fastMemoryFree", hw::fastFree()); set("fastMemoryTotal", 512 * 1024);
   set("programSize", hw::programSize()); set("programSpace", hw::PROGRAM_SPACE);
   return 1;
 }
@@ -150,7 +151,7 @@ static int print(lua_State *S) {
   return 0;
 }
 
-static const luaL_Reg SCREEN[] = { { "clear", screenClear }, { "alpha", screenAlpha }, { "rect", screenRect }, { "circle", screenCircle }, { "line", screenLine },
+static const luaL_Reg SCREEN[] = { { "clear", screenClear }, { "alpha", screenAlpha }, { "rect", screenRect }, { "circle", screenCircle }, { "around", screenAround }, { "line", screenLine },
   { "text", screenText }, { "textSize", screenTextSize }, { "icon", screenIcon }, { nullptr, nullptr } };
 static const luaL_Reg SYSTEM[] = { { "open", systemOpen }, { "home", systemHome }, { "clock", systemClock }, { "apps", systemApps }, { "games", systemGames },
   { "info", systemInfo }, { "save", systemSave }, { "load", systemLoad }, { "notice", systemNotice }, { nullptr, nullptr } };

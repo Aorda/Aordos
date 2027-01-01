@@ -53,7 +53,10 @@ Positions start at the top left. Edges are smooth, and positions may have decima
 | `screen.alpha(amount)` | how solid everything after it is, from 0 to 1. Goes back to 1 for every picture |
 | `screen.rect(x, y, width, height, color, radius?)` | `radius` rounds the corners |
 | `screen.circle(x, y, radius, color)` | |
+| `screen.around(x, y, radius, color)` | fills everything outside a circle |
 | `screen.line(x1, y1, x2, y2, color, thickness?)` | |
+| `screen.button(text, x, y, width, height, color, pressed?)` | a button that looks the same in all apps |
+| `screen.homeButton(pressed?, gray?)`, `screen.onHomeButton(x, y)` | the little planet in the top left corner, for fullscreen apps. Call `system.home()` when a finger goes down and up on it |
 | `screen.text(text, x, y, color, size?, align?)` | size `"small"`, `"normal"`, `"large"` or `"huge"` (digits only); align `"left"`, `"center"`, `"right"` |
 | `screen.textSize(text, size?)` | returns width and height |
 | `screen.icon(appId, x, y, size)` | the icon of an app, 12 to 200 pixels large. The GIGA draws it from the app's model the first time a size is used. An app keeps up to 4 sizes |
@@ -114,9 +117,11 @@ The `stage` library draws 3D at full size with smooth edges. The home screen is 
 | `stage.move(group, position, turn?, size?)` | |
 | `stage.show(group, on)` | |
 | `stage.paint(part, color, solid?, glows?)` | |
+| `stage.resize(part, size)` | |
+| `stage.close()` | everything on the stage is gone. Needed before a game opens, because the engine uses the same memory |
 | `stage.sky(above, atTheHorizon)`, `stage.light(towardsTheSun, colorInTheShade, colorOfTheSun)` | |
 | `stage.camera(eye, target, angle?)` | |
-| `stage.backdrop(group)` | draws this group once and uses the finished picture from then on, so a room full of details costs almost nothing. Everything else must be in front of it. Call it again when something in it has changed, or after `stage.gray`. In quick pictures it is a little softer |
+| `stage.backdrop(group)` | draws this group once and uses the finished picture from then on, so a room full of details costs almost nothing. Where nothing moves in front of it, the graphics unit even does the work alone. Everything else must be in front of it. Call it again when something in it has changed, or after `stage.gray`. In quick pictures it is a little softer |
 | `stage.gray(amount)` | 0 = in colour, 1 = the whole scene in black and white |
 | `stage.draw(quick?)` | draws it all over the whole screen. Everything else comes after it. With `true` it draws only every second column and doubles it, in little more than half the time: use that while things move fast |
 | `stage.find(group, position?)` | where a point of a group is on the screen: x, y and the distance |

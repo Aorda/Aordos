@@ -16,65 +16,165 @@
 --@part Block -2.4,4.4,0.8 0.5,0.5,0.2 #5CE0E6 0,0,45 glow
 --@part Block 2.4,4.4,0.8 0.5,0.5,0.2 #5CE0E6 0,0,45 glow
 --@part Block 0,7.15,1 0.6,0.6,0.2 #5CE0E6 0,0,45 glow
--- Runs 3D games. The engine draws the world; this app draws the menus and controls around it.
+-- Runs 3D games. Behind the portal every game is an island in space. The engine draws the game itself; this app draws
+-- the islands, and the menus and controls around a game.
 
 local app = {}
 
-local BACK = Color3.fromHex("#181230")
-local CARD = Color3.fromHex("#7A3FB5")
-local PAPER = Color3.fromHex("#F5EFE1")
-local SOFT = Color3.fromHex("#A99BD0")
-local INK = Color3.fromHex("#141828")
-local RED = Color3.fromHex("#D8423A")
-local GREEN = Color3.fromHex("#4CB86A")
-local BLUE = Color3.fromHex("#2448D8")
+local PAPER, INK, SOFT = Color3.fromHex("#F5EFE1"), Color3.fromHex("#141828"), Color3.fromHex("#BFAEEA")
+local RED, GREEN, BLUE = Color3.fromHex("#D8423A"), Color3.fromHex("#3FA862"), Color3.fromHex("#2A55E0")
+local BACK, CARD = Color3.fromHex("#1A0F3C"), Color3.fromHex("#7A3FB5")
+local vec = vector.create
+local function rgb(hex) return Color3.fromHex(hex) end
+local function mix(a, b, t) return a + (b - a) * t end
 
 local games = system.games()
 local mode = "menu" -- "menu", "play", "pause" or "problem"
 local current = nil
 local problem = nil
 local showNumbers = false
-local buttons = {} -- for the screen that is showing: { x, y, w, h, action }
+local buttons = {} -- for the screen that is showing: { x, y, w, h, action, text, color }
 local pressed, pressedFinger = nil, nil
 local lastMessages, messageTime = 0, 0
+local time = 0
+local curtain = nil -- the circle between the islands and a game: { from, to, at, seconds, color, info, done }
 
-local function button(x, y, w, h, action)
-	table.insert(buttons, { x = x, y = y, w = w, h = h, action = action })
+local function button(x, y, w, h, action, text, color)
+	table.insert(buttons, { x = x, y = y, w = w, h = h, action = action, text = text, color = color })
 end
+
+---------------------------------------------------------------- The islands
+
+local STEP, SWIPE = 13.5, 420 -- studs from one island to the next, and pixels to swipe
+local islands, rocks, arm = {}, {}, nil
+local place, speed, target = 0, 0, 0
+local built = false
+local random = 5
+local function dice(from, to)
+	random = (random * 1103515245 + 12345) % 2147483648
+	return from + (to - from) * (random / 2147483648)
+end
+local UPRIGHT, FACING = vec(0, 0, 90), vec(0, 90, 0)
+local function part(group, shape, x, y, z, sx, sy, sz, color, turn, solid, glows)
+	return stage.part(group, shape, vec(x, y, z), vec(sx, sy, sz), if type(color) == "string" then rgb(color) else color, turn, solid, glows)
+end
+
+local function build()
+	random, islands, rocks = 5, {}, {}
+	local space = stage.group() -- drawn once
+	for _ = 1, 90 do
+		local s = dice(0.12, 0.4)
+		part(space, "Block", dice(-42, 42), dice(-24, 30), -48, s, s, 0.1, Color3.new(1, dice(0.8, 1), 1), vec(0, 0, 45), dice(0.35, 1), true)
+	end
+	for i, at in { { -24, 12, 17, "#7A3FD8" }, { -16, 6, 13, "#A64BE0" }, { 22, -5, 19, "#4B3FD8" }, { 28, 4, 12, "#3F7AE0" }, { 4, 20, 15, "#C24BC8" } } do -- coloured clouds
+		for k = 1, 3 do part(space, "Ball", at[1] + k, at[2] + k * 0.6, -46 + i * 0.1 + k * 0.02, at[3] * (1.35 - k * 0.25), at[3] * (0.95 - k * 0.2), 0.05, at[4], vec(0, 0, 20 * k), 0.09, true) end
+	end
+	-- a planet with a ring
+	part(space, "Ball", 19, 13, -40, 8, 8, 8, "#E8935C")
+	part(space, "Ball", 19, 13.6, -39.6, 8.06, 1.5, 7.9, "#F2B37E")
+	part(space, "Cylinder", 19, 13, -40, 0.06, 17, 17, "#FFDDB0", vec(0, 16, 108), 0.45, true)
+	part(space, "Cylinder", 19, 13, -39.95, 0.07, 13.4, 13.4, "#C98A5C", vec(0, 16, 108), 0.5, true)
+	part(space, "Ball", -21, -9, -38, 3.4, 3.4, 3.4, "#5AB4FF")
+	-- the portal you came through, far behind
+	for ring = 1, 3 do
+		local r = 9.6 - ring * 0.9
+		for i = 0, 31 do
+			local a = i / 32 * 2 * math.pi
+			part(space, "Block", math.sin(a) * r, 5 + math.cos(a) * r, -24 + ring * 0.1, r * 0.2, if ring == 1 then 0.9 else 0.3, 0.3, ({ "#5B3FC0", "#A05CFF", "#E3C8FF" })[ring], vec(0, 0, -i * 11.25), if ring == 1 then 1 else 0.8, true)
+		end
+	end
+	part(space, "Cylinder", 0, 5, -24.4, 0.1, 15.6, 15.6, "#8B4DF0", FACING, 0.22, true)
+	part(space, "Cylinder", 0, 5, -24.3, 0.1, 9.6, 9.6, "#C08BFF", FACING, 0.2, true)
+
+	for i, game in games do
+		local whole = stage.group()
+		part(whole, "Cylinder", 0, -0.3, 0, 0.6, 9.6, 8.6, "#63C46B", UPRIGHT)
+		part(whole, "Cylinder", 0, -1, 0, 0.9, 8.8, 7.8, "#A8744A", UPRIGHT)
+		part(whole, "Cylinder", 0.2, -1.9, 0, 1.1, 6.6, 5.8, "#8F5F3B", UPRIGHT)
+		part(whole, "Ball", 0.1, -2.6, 0, 4.6, 3.4, 4, "#77492D")
+		part(whole, "Ball", -2, -2, 0.8, 2.4, 2.2, 2.2, "#86553A")
+		stage.move(stage.model(game.id, whole), vec(0.3, 0.1, -0.4), nil, 0.84)
+		for _, at in { { -3.9, 1.2 }, { 3.7, 1.7 }, { -2.2, 3.1 }, { 2.3, 3 } } do part(whole, "Ball", at[1], 0.15, at[2], 0.7, 0.6, 0.7, "#3FA558") end
+		islands[i] = { game = game, group = whole, away = 0 }
+	end
+	for i = 1, 6 do -- loose rocks that drift
+		local group = stage.group()
+		part(group, "Ball", 0, 0, 0, dice(0.6, 1.3), dice(0.5, 0.9), dice(0.6, 1), if i % 2 == 0 then "#8672C4" else "#6C59A3")
+		rocks[i] = { group = group, x = (if i % 2 == 0 then 1 else -1) * dice(5.6, 11), y = dice(-3, 8), z = dice(-8, 1), spin = dice(-40, 40) }
+	end
+	local you = stage.group(islands[1] and islands[1].group) -- you came along
+	stage.move(you, vec(-3.1, 0, 2.2), vec(0, 22, 0), 0.95)
+	part(you, "Block", -0.25, 0.5, 0, 0.46, 1, 0.46, "#2E8B57")
+	part(you, "Block", 0.25, 0.5, 0, 0.46, 1, 0.46, "#2E8B57")
+	part(you, "Block", 0, 1.52, 0, 1, 1.05, 0.5, "#2448D8")
+	part(you, "Block", 0, 2.36, 0, 0.66, 0.62, 0.62, "#FFCF4A")
+	for side = -1, 1, 2 do part(you, "Block", side * 0.15, 2.44, 0.31, 0.09, 0.17, 0.04, INK, nil, 1, true) end
+	part(you, "Block", 0, 2.21, 0.31, 0.26, 0.05, 0.04, INK, nil, 1, true) -- a smile
+	for side = -1, 1, 2 do part(you, "Block", side * 0.15, 2.24, 0.31, 0.06, 0.06, 0.04, INK, nil, 1, true) end
+	part(you, "Block", -0.72, 1.55, 0, 0.42, 1, 0.45, "#FFCF4A")
+	arm = stage.group(you)
+	part(arm, "Block", 0, -0.48, 0, 0.42, 1, 0.45, "#FFCF4A")
+
+	stage.sky(rgb("#120A2E"), rgb("#4A2A8C"))
+	stage.light(vec(0.4, 0.8, 0.55), Color3.new(0.58, 0.55, 0.72), Color3.new(0.5, 0.46, 0.42))
+	stage.camera(vec(0, 5.6, 23), vec(0, 2.1, 0), 36)
+	stage.backdrop(space)
+	built = true
+end
+
+local function drawIslands()
+	if not built then build() end
+	for i, island in islands do
+		local away = i - 1 - place
+		island.away = away
+		stage.show(island.group, math.abs(away) < 1.6)
+		stage.move(island.group, vec(away * STEP, 0.6 + math.sin(time * 1.1 + i) * 0.22 - math.abs(away) * 1.2, -math.abs(away) * 7), vec(0, math.sin(time * 0.35 + i) * 9 - away * 30, 0), 1)
+	end
+	for i, r in rocks do stage.move(r.group, vec(r.x - place * 3, r.y + math.sin(time * 0.6 + i * 2) * 0.4, r.z), vec(time * r.spin, time * r.spin * 0.7, 0)) end
+	if arm then stage.move(arm, vec(0.72, 2.02, 0), if time < 3 then vec(0, 0, 152 + math.sin(time * 14) * 22) else vec(0, 0, 0)) end
+	stage.draw(app.dragging or math.abs(speed) > 0.03 or curtain ~= nil)
+end
+
+---------------------------------------------------------------- Starting and leaving a game
 
 local setMode
 
-local function play(game)
+local function start(game)
 	current = game
 	lastMessages = 0
+	stage.close() -- the engine needs the memory
+	built = false
 	local ok, reason = engine.open(game.id)
 	if ok then setMode("play") else
 		problem = reason
 		setMode("problem")
 	end
 end
+local function play(game)
+	if curtain then return end
+	curtain = { from = 0, to = 480, at = 0, seconds = 0.3, color = game.color, info = game, done = function()
+		start(game)
+		curtain = { from = 480, to = 0, at = 0, seconds = 0.28, color = game.color }
+	end }
+end
 
 local function leave()
 	engine.close()
 	setMode("menu")
+	curtain = { from = 480, to = 0, at = 0, seconds = 0.28, color = if current then current.color else CARD }
 end
 
 function setMode(new)
 	mode, buttons, pressed = new, {}, nil
-	if mode == "menu" then
-		button(0, 0, 200, 64, system.home)
-		for i, game in games do
-			button(40 + (i - 1) % 4 * 186, 104 + (i - 1) // 4 * 206, 162, 200, function() play(game) end)
-		end
-	elseif mode == "play" then
+	if mode == "play" then
 		button(12, 12, 64, 64, function() setMode("pause") end)
 	elseif mode == "pause" then
-		button(250, 130, 300, 60, function() setMode("play") end)
-		button(250, 202, 300, 60, function() play(current) end)
-		button(250, 274, 300, 60, function() showNumbers = not showNumbers setMode("play") end)
-		button(250, 346, 300, 60, leave)
-	else
-		button(250, 340, 300, 64, leave)
+		button(148, 246, 244, 70, function() setMode("play") end, "Continue", GREEN)
+		button(408, 246, 244, 70, function() start(current) end, "Start again", BLUE)
+		button(148, 332, 244, 70, function() showNumbers = not showNumbers setMode("play") end, if showNumbers then "Hide numbers" else "Show numbers", CARD)
+		button(408, 332, 244, 70, leave, "Leave", RED)
+	elseif mode == "problem" then
+		button(270, 372, 260, 70, leave, "Back", BLUE)
 	end
 end
 
@@ -82,15 +182,17 @@ function app.start(id)
 	setMode("menu")
 	if not id then return end
 	local wanted = { id = id, name = id, color = CARD } -- hidden games are not in the list
-	for _, game in games do
-		if game.id == id then wanted = game end
+	for i, game in games do
+		if game.id == id then wanted, place, target = game, i - 1, i - 1 end
 	end
-	play(wanted)
+	start(wanted)
 end
 
 function app.stop()
 	engine.close()
 end
+
+---------------------------------------------------------------- Touch and keys
 
 local function buttonAt(x, y)
 	for _, b in buttons do
@@ -99,7 +201,39 @@ local function buttonAt(x, y)
 	return nil
 end
 
+local function menuInput(event)
+	if event.kind == "keyDown" then
+		if event.key == "left" then target = math.max(0, target - 1)
+		elseif event.key == "right" then target = math.min(math.max(0, #games - 1), target + 1)
+		elseif (event.key == "enter" or event.key == "space") and games[target + 1] then play(games[target + 1]) end
+	elseif event.kind == "touchDown" and not app.finger then
+		app.finger, app.downX, app.x, app.from, app.dragging = event.finger, event.x, event.x, place, false
+		app.onHome = screen.onHomeButton(event.x, event.y)
+	elseif event.finger == app.finger and event.kind ~= "keyUp" then
+		app.x = event.x
+		if math.abs(event.x - app.downX) > 14 and not app.onHome then app.dragging = true end
+		if event.kind == "touchUp" then
+			app.finger = nil
+			if app.dragging then
+				app.dragging = false
+				target = math.clamp(math.floor(place + math.clamp(speed * 0.2, -0.8, 0.8) + 0.5), 0, math.max(0, #games - 1))
+			elseif app.onHome then
+				if screen.onHomeButton(event.x, event.y) then system.home() end
+			else
+				local k = math.floor(place + (event.x - 400) / SWIPE + 0.5) -- the island under the finger
+				if games[k + 1] and event.y > 80 then
+					target = k
+					play(games[k + 1])
+				end
+			end
+			app.onHome = false
+		end
+	end
+end
+
 function app.input(event)
+	if curtain then return end
+	if mode == "menu" then menuInput(event) return end
 	if event.kind == "touchDown" and not pressed then
 		pressed = buttonAt(event.x, event.y)
 		pressedFinger = event.finger
@@ -116,6 +250,29 @@ function app.input(event)
 end
 
 function app.update(dt)
+	time += dt
+	if curtain then
+		local c = curtain
+		c.at += dt / c.seconds
+		if c.at >= 1.05 then
+			curtain = nil
+			if c.done then c.done() end
+		end
+	end
+	if mode == "menu" then
+		local before = place
+		if app.dragging then
+			place = math.clamp(app.from - (app.x - app.downX) / SWIPE, -0.35, math.max(0, #games - 1) + 0.35)
+			speed = speed * 0.7 + (place - before) / math.max(dt, 0.005) * 0.3
+		else
+			for _ = 1, 4 do
+				speed += (70 * (target - place) - 16.7 * speed) * dt / 4
+				place += speed * dt / 4
+			end
+			if math.abs(target - place) < 0.002 and math.abs(speed) < 0.02 then place, speed = target, 0 end
+		end
+		return
+	end
 	if mode ~= "play" then return end
 	engine.update(dt)
 	messageTime -= dt
@@ -130,26 +287,7 @@ function app.update(dt)
 	end
 end
 
-local function label(b, text, color)
-	local inset = if b == pressed then 4 else 0
-	screen.rect(b.x + inset, b.y + inset, b.w - 2 * inset, b.h - 2 * inset, color, 14)
-	screen.text(text, b.x + b.w / 2, b.y + b.h / 2 - 16, PAPER, "normal", "center")
-end
-
-local function drawMenu()
-	screen.clear(BACK)
-	screen.text("← Home", 20, 14, if pressed == buttons[1] then SOFT else PAPER)
-	screen.text("Worlds", 400, 34, PAPER, "large", "center")
-	for i, game in games do
-		local b = buttons[i + 1]
-		if not b then break end
-		screen.alpha(if b == pressed then 0.7 else 1)
-		screen.icon(game.id, b.x, b.y, b.w)
-		screen.alpha(1)
-		screen.text(game.name, b.x + b.w / 2, b.y + b.w + 6, PAPER, "small", "center")
-	end
-	if #games == 0 then screen.text("No games installed", 400, 220, SOFT, "normal", "center") end
-end
+---------------------------------------------------------------- Drawing around a game
 
 -- See-through shapes go into the small 3D picture, before it is enlarged: a quarter of the work
 local function drawControls(state)
@@ -186,7 +324,10 @@ local function drawBehind(state)
 	for i in state.stats do screen.rect(600, 12 + (i - 1) * 36, 188, 32, INK, 8) end
 	eachMessage(function(text, isError, y) screen.rect(400 - #text * 6 - 10, y, #text * 12 + 20, 28, if isError then RED else INK, 8) end)
 	if showNumbers then screen.rect(0, 452, 800, 28, INK) end
-	if mode == "pause" then screen.rect(0, 0, 800, 480, INK) end
+	if mode == "pause" then
+		screen.alpha(0.6)
+		screen.rect(0, 0, 800, 480, INK)
+	end
 end
 
 local function drawAround(state)
@@ -213,13 +354,41 @@ local function drawAround(state)
 	end
 end
 
+local function text(s, x, y, size, color)
+	screen.alpha(0.5)
+	screen.text(s, x, y + 3, INK, size, "center")
+	screen.alpha(1)
+	screen.text(s, x, y, color or PAPER, size, "center")
+end
+local function drawButtons()
+	for _, b in buttons do
+		if b.text then screen.button(b.text, b.x, b.y, b.w, b.h, b.color, b == pressed) end
+	end
+end
+
 function app.draw()
 	if mode == "menu" then
-		drawMenu()
+		drawIslands()
+		screen.homeButton(app.onHome)
+		screen.text("Worlds", 92, 24, PAPER, "large")
+		for _, island in islands do
+			local near = 1 - math.abs(island.away) * 2
+			if near > 0 and not curtain then
+				screen.alpha(near)
+				screen.text(island.game.name, 400 + island.away * SWIPE, 392, PAPER, "large", "center")
+				screen.text("Tap to play", 400 + island.away * SWIPE, 444, SOFT, "small", "center")
+				screen.alpha(1)
+			end
+		end
+		if #games > 1 then
+			for i = 1, #games do screen.circle(400 + (i - (#games + 1) / 2) * 20, 90, if i - 1 == target then 6 else 4, if i - 1 == target then PAPER else SOFT) end
+		end
+		if #games == 0 then text("No worlds yet", 400, 220, "large") end
 	elseif mode == "problem" then
 		screen.clear(BACK)
-		screen.text(current.name .. " stopped", 400, 90, PAPER, "large", "center")
-		local line, y = "", 170
+		screen.icon(current.id, 352, 26, 96)
+		screen.text(current.name .. " stopped", 400, 134, PAPER, "large", "center")
+		local line, y = "", 204
 		for word in string.gmatch(problem, "%S+") do
 			if #line + #word > 54 then
 				screen.text(line, 400, y, SOFT, "small", "center")
@@ -228,17 +397,27 @@ function app.draw()
 			line ..= word .. " "
 		end
 		screen.text(line, 400, y, SOFT, "small", "center")
-		label(buttons[1], "Back", BLUE)
+		drawButtons()
 	else
 		local state = engine.state()
 		engine.draw(function() drawBehind(state) end)
 		drawAround(state)
 		if mode == "pause" then
-			screen.text(current.name, 400, 62, PAPER, "large", "center")
-			label(buttons[1], "Continue", GREEN)
-			label(buttons[2], "Start again", BLUE)
-			label(buttons[3], if showNumbers then "Hide numbers" else "Show numbers", BLUE)
-			label(buttons[4], "Leave", RED)
+			screen.icon(current.id, 346, 48, 108)
+			screen.text(current.name, 400, 172, PAPER, "large", "center")
+			drawButtons()
+		end
+	end
+
+	if curtain then -- a circle in the colour of the game, growing until it covers all, and then opening again
+		local t = math.clamp(curtain.at, 0, 1)
+		if curtain.info then
+			screen.circle(400, 240, 20 + t * t * 470, curtain.color)
+			screen.alpha(math.min(1, t * 1.6))
+			screen.icon(curtain.info.id, 340, 180, 120)
+			screen.alpha(1)
+		else
+			screen.around(400, 240, t * t * 480, curtain.color)
 		end
 	end
 end

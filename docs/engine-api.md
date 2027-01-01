@@ -5,7 +5,7 @@ Try a game on the GIGA without uploading the firmware. It stays until the next r
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools\aordos.ps1 push my-game.luau
 ```
-The file must have `--@game` among its first lines. `--@name`, `--@color` and `--@|` work as for apps (`docs/apps.md`). To build it in, put it in `firmware/aordos/games`.
+The file must have `--@game` among its first lines. `--@name`, `--@color`, `--@part` and `--@photo` work as for apps (`docs/apps.md`). To build it in, put it in `firmware/aordos/games`.
 
 For now a game is one file. It runs like a `Script` in `ServerScriptService`, before the player's character appears. `Players.LocalPlayer` already exists. Client and server are the same place, so `RunService:IsClient()` and `IsServer()` are both true, and `RemoteEvent`s arrive directly.
 
