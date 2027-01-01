@@ -28,10 +28,20 @@ const Member MOUSE_MEMBERS[] = { EVENT("Button1Down"), EVENT("Button1Up"), EVENT
   STORED(MouseObject, x, "X", FLOAT), STORED(MouseObject, y, "Y", FLOAT), STORED(MouseObject, icon, "Icon", TEXT) };
 CLASS(MouseClass, "Mouse", ObjectClass, 0, MOUSE_MEMBERS, MouseObject);
 
+void endMouse(World &w, Player &p) { if (Object *m = w.find(p.toolMouse)) { p.toolMouse = Link(); m->destroy(); m->release(); } }
+Object *newMouse(World &w, Player &p) {
+  endMouse(w, p);
+  Object *m = w.create(MouseClass); if (!m) return w.find(p.mouse);
+  m->hold(); p.toolMouse = World::link(m);
+  if (MouseObject *now = (MouseObject *)w.find(p.mouse)) { MouseObject &n = *(MouseObject *)m; n.hit = now->hit; n.from = now->from; n.target = now->target; n.x = now->x; n.y = now->y; }
+  return m;
+}
+
 // Puts a tool into the hand, or takes it away, when it came into the character or left it in the meantime
 void Players::holdTool(Player &p) {
   // Roblox's own animation script waits for a StringValue called "toolanim", plays what it says, and removes it
-  if (Object *t = world.find(p.held)) if (Object *a = t->findChild("toolanim")) { Object *c = world.find(p.character); Humanoid *h = c ? (Humanoid *)c->findClass(HumanoidClass) : nullptr; if (h && &a->cls == &StringValueClass && strcmp(((StringValue *)a)->value.get(), "None")) h->swing = 1; a->destroy(); }
+  if (Object *t = world.find(p.held)) if (Object *a = t->findChild("toolanim")) { Object *c = world.find(p.character); Humanoid *h = c ? (Humanoid *)c->findClass(HumanoidClass) : nullptr; if (h && &a->cls == &StringValueClass && !strcmp(((StringValue *)a)->value.get(), "Slash")) h->swing = 1;   // for "Lunge" the arm stays where it is, pointing forward
+    a->destroy(); }
   Object *c = world.find(p.character), *old = world.find(p.held);
   if (old && &old->cls == &HopperBinClass) return;   // these have nothing to hold
   Tool *t = c && c->parent ? (Tool *)c->findClass(ToolClass) : nullptr;
@@ -42,6 +52,7 @@ void Players::holdTool(Player &p) {
   if (h) h->holding = false;
   p.held = World::link(t);
   if (old && !old->destroyed) old->fire(TOOL_MEMBERS[TO_Unequipped]);
+  endMouse(world, p);
   if (!t) return;
   Object *handle = t->findChild("Handle");
   if (arm && handle && isA(handle->cls, BasePartClass)) if (JointInstance *w = (JointInstance *)world.create(WeldClass)) {
@@ -53,15 +64,15 @@ void Players::holdTool(Player &p) {
       Walk::go(*t, h->walker.group);
     }
   }
-  Object *mouse = world.find(p.mouse); Value v = Value::of(mouse); t->fire(TOOL_MEMBERS[TO_Equipped], &v, 1);
+  Value v = Value::of(newMouse(world, p)); t->fire(TOOL_MEMBERS[TO_Equipped], &v, 1);
 }
 void Players::equip(Player &p, Object *tool) {
-  Object *c = world.find(p.character), *pack = p.findClass(BackpackClass), *now = world.find(p.held), *mouse = world.find(p.mouse);
+  Object *c = world.find(p.character), *pack = p.findClass(BackpackClass), *now = world.find(p.held);
   if (!c || !pack) return;
-  if (now && &now->cls == &HopperBinClass) { p.held = Link(); now->fire(HOPPER_MEMBERS[HB_Deselected]); }
+  if (now && &now->cls == &HopperBinClass) { p.held = Link(); now->fire(HOPPER_MEMBERS[HB_Deselected]); endMouse(world, p); }
   for (int i = c->children.count - 1; i >= 0; i--) if (i < c->children.count && &c->children[i]->cls == &ToolClass) c->children[i]->setParent(pack);
   if (tool && tool != now && !tool->destroyed) {
-    if (&tool->cls == &HopperBinClass) { holdTool(p); p.held = World::link(tool); Value v = Value::of(mouse); tool->fire(HOPPER_MEMBERS[HB_Selected], &v, 1); return; }
+    if (&tool->cls == &HopperBinClass) { holdTool(p); p.held = World::link(tool); Value v = Value::of(newMouse(world, p)); tool->fire(HOPPER_MEMBERS[HB_Selected], &v, 1); return; }
     tool->setParent(c);
   }
   holdTool(p);
@@ -126,10 +137,23 @@ CLASS(BodyForceClass, "BodyForce", BodyMoverClass, NEW, MOVER_F, BodyMover);
 Class BodyPositionClass = { "BodyPosition", &BodyMoverClass, NEW, MOVER_P, COUNT(MOVER_P), [](World &w) -> Object * { BodyMover *m = new BodyMover(w, BodyPositionClass); if (m) { m->goal = { 0, 50, 0 }; m->strength = 10000; } return m; } };
 void BodyMover::entered() { world.pushers.add(this); }
 void BodyMover::left() { int i = world.pushers.find(this); if (i >= 0) world.pushers.removeFast(i); }
+// A character walks by itself and is no loose part, but jet boots and sword lunges push it all the same
+void BodyMover::pushPlayer(float dt) {
+  Humanoid *h = parent->parent && isA(parent->parent->cls, ModelClass) ? ((Model *)parent->parent)->human : nullptr;
+  if (!h || h->dead) return;
+  Walker &w = h->walker; const float MASS = 9.6f, most = dt / MASS; V3 want;   // the mass of Roblox's old body
+  if (&cls == &BodyForceClass) { w.velocity += goal * most; if (goal.y * most > world.physics.gravity * dt) { w.grounded = false; w.sinceGround = 1; } return; }
+  if (&cls == &BodyVelocityClass) want = goal - w.velocity; else want = (goal - ((BasePart *)parent)->where().p) * (strength * most) - w.velocity * fminf(damping * most, 1);
+  if (!w.grounded) want.y += world.physics.gravity * dt;
+  auto cut = [&](float v, float l) { l = fabsf(l) * most; return clampf(v, -l, l); };
+  const V3 v = { cut(want.x, limit.x), cut(want.y, limit.y), cut(want.z, limit.z) };
+  if (w.grounded && v.y <= world.physics.gravity * dt) { w.velocity.x += v.x; w.velocity.z += v.z; return; }   // too weak to lift him
+  w.velocity += v; w.grounded = false; w.sinceGround = 1;
+}
 void BodyMover::push(float dt) {
   if (!parent || !isA(parent->cls, BasePartClass) || ((BasePart *)parent)->body < 0) return;
   Mover *m = world.scene[((BasePart *)parent)->body].mover;
-  if (!m) return;
+  if (!m) { pushPlayer(dt); return; }
   const float most = dt / m->mass;
   if (&cls == &BodyForceClass) { m->velocity += goal * most; if (dot(goal, goal) > 0) m->asleep = false; return; }
   V3 v = m->velocity, want;   // the change of speed that would be needed, also against gravity

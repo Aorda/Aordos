@@ -217,18 +217,32 @@ def known():
     """The classes and properties that the engine has, read from its own source code"""
     import os, glob
     folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'firmware', 'aordos', 'src', 'engine'); text = ''.join(open(p, encoding='utf-8').read() for p in glob.glob(folder + '/objects/*.cpp') + glob.glob(folder + '/objects/*.h') + [folder + '/place/place.cpp'])
-    props = set(re.findall(r'(?:STORED|ENUMERATED|WORKED_OUT)\([^"]*"(\w+)"', text)) | set(re.findall(r'Member::PROPERTY, "(\w+)"', text))
+    props = set(re.findall(r'(?:STORED|ENUMERATED|WORKED_OUT|REFERENCE)\([^"]*"(\w+)"', text)) | set(re.findall(r'Member::PROPERTY, "(\w+)"', text))
     names = re.search(r'FILE_NAMES\[\]\[2\] = \{(.*?)\};', text, re.S).group(1); props |= set(re.findall(r'\{ "(\w+)"', names))
     classes = set(re.findall(r'(?:CLASS|PLAIN)\(\w+, "(\w+)"', text)) | set(re.findall(r'\bX\((\w+)\)', text)) | set(re.findall(r'VALUE\((\w+),', text)) | set(re.findall(r'Class \w+ = \{ "(\w+)"', text))
     relatives = re.search(r'RELATIVES\[\]\[2\] = \{(.*?)\};', text, re.S).group(1); classes |= set(re.findall(r'\{ "(\w+)", "', relatives))
+    missing = { 'CFrame', 'Size', 'size', 'shape', 'Anchored', 'BrickColor', 'PrimaryPart', 'Part0', 'Part1', 'C0', 'C1', 'Source', 'Value', 'Name', 'TopSurface', 'Grip', 'Disabled' } - props; assert not missing, 'the class table is written in a way this does not understand: %s' % missing
     return props - { 'Position', 'Orientation', 'Rotation', 'AssemblyLinearVelocity', 'AssemblyAngularVelocity' }, classes
+# Some scripts are only links to Roblox's website. For the usual weapons there are our own in the folder 'weapons'
+OURS = { b'1014475': 'sword', b'1014654': 'rocket', b'1014611': 'trowel', b'1014618': 'timebomb', b'1014651': 'slingshot' }
+def fill_links(roots):
+    import os
+    for r in roots:
+        for o in list(r.walk()):
+            link = o.props.get('LinkedSource', (0, b''))[1]
+            if not link or o.props.get('Source', (0, b''))[1].strip(): continue
+            name = OURS.get(link.split(b'id=')[-1])
+            if name: o.props['Source'] = (TEXT, open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'weapons', name + '.luau'), 'rb').read().replace(b'\r', b'')); print('our own script for', o.parent.props['Name'][1].decode())
+            else: print('left out, only a link:', o.parent.props['Name'][1].decode() + '.' + o.props['Name'][1].decode()); o.parent.children.remove(o)
 USELESS = { 'Camera', 'Geometry', 'Debris', 'TweenService', 'RunService', 'UserInputService', 'ContextActionService', 'ContentProvider', 'InsertService', 'BadgeService', 'GamePassService', 'JointsService', 'MarketplaceService', 'TeleportService', 'PhysicsService', 'Chat', 'TestService', 'PointsService', 'GuiService', 'CollectionService', 'HttpService' }
 def strip(roots):
     props, classes = known(); usual = { k: v for k, v in MISSING.items() }; usual.update(Anchored=False, Transparency=0.0, Disabled=False, Locked=None, Elasticity=0.5, Friction=0.3, Name=None)
     def keep(o):
         o.children = [c for c in o.children if keep(c)]
+        if o.cls == 'HopperBin' and not any('Script' in c.cls for c in o.walk()): return False   # a tool of Roblox's own old editor
         if (o.cls not in classes or o.cls in USELESS) and not (o.children and o.cls in classes): return False
         o.props = { k: v for k, v in o.props.items() if k in props and not (k == 'Name' and v[1].decode('latin1') == o.cls) and not (k in ('Locked', 'Archivable', 'archivable', 'AttributesSerialize', 'Tags')) and not (k in usual and usual[k] is not None and v[1] == usual[k]) and not (v[0] == VECTOR3 and k in ('Velocity', 'RotVelocity') and v[1] == (0, 0, 0)) }
+        for k in [k for k, v in o.props.items() if v[0] == REF and (v[1] is None or v[1].cls in USELESS)]: del o.props[k]
         if 'CFrame' in o.props and 'CoordinateFrame' in o.props: del o.props['CoordinateFrame']
         if 'Color3uint8' in o.props and 'BrickColor' in o.props: del o.props['Color3uint8' if o.props['BrickColor'][1] else 'BrickColor']
         return True
@@ -239,4 +253,4 @@ if __name__ == '__main__':
     if what == 'info':
         print(len(nodes), 'objects'); print(', '.join('%s %d' % x for x in collections.Counter(o.cls for o in nodes).most_common()))
         src = [o.props['Source'][1] for o in nodes if 'Source' in o.props and o.props['Source'][1]]; print(len(src), 'scripts,', sum(map(len, src)), 'characters, different ones:', len(set(src)))
-    elif what == 'pack': print(write(strip(roots), sys.argv[3], plain=True), 'bytes')
+    elif what == 'pack': fill_links(roots); print(write(strip(roots), sys.argv[3], plain=True), 'bytes')

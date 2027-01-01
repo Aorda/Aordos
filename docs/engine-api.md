@@ -16,6 +16,8 @@ Aordos reads Roblox's own binary place files (`.rbxl`) directly on the GIGA: par
 - Some classes become a simpler relative: `Seat`, `VehicleSeat`, `TrussPart`, `MeshPart` and unions become a `Part` (so a mesh shows as its box), `Actor` a `Model`, `Motor` a `Motor6D`, `Snap` and `Glue` a `Weld`.
 - Both kinds of packing work, LZ4 and the newer zstd. All 14,791 packed pieces in the files that come with Roblox Studio were unpacked without a mistake on the PC, and one of those places was opened on the GIGA.
 - The old text format (XML) has to be converted on the PC; Aordos says so. `push` takes files up to 512 KB.
+- `py tools/roblox-levels/levels.py pack big.rbxl small.rbxl` converts it and leaves out what Aordos does not use. The build then packs the whole file with zstd: Crossroads goes from 4.4 MB to 25 KB.
+- Credits: `--@by` in the `.luau` shows the makers in Worlds. The six classic levels and their licence are listed in `firmware/aordos/games/CLASSIC-LEVELS.md`.
 - `tools/roblox-levels/levels.py` reads both formats on the PC and writes small binary files. `tools/roblox-levels/brick_battle.py` builds the level Brick Battle with it.
 - 7,300 damaged files and 61,800 damaged zstd pieces were tried on the PC: none crashed the reader.
 
@@ -24,9 +26,12 @@ Aordos reads Roblox's own binary place files (`.rbxl`) directly on the GIGA: par
 - Events in place files arrive at once, as they did then (`SignalBehavior` is `Immediate`). In plain scripts they are deferred, as in new places.
 - Bricks hold on to each other where studs meet inlets, or where a side is set to weld or glue. `MakeJoints` and `BreakJoints` work.
 - `Tool` with `Handle`, `Grip`, `Activated`, `Equipped`, `Unequipped`; `HopperBin`; `Backpack` and `StarterPack`; `Humanoid.TargetPoint`, `EquipTool`, `UnequipTools`; `Player:GetMouse()`. A StringValue called `toolanim` in the tool swings the arm.
-- Tools appear as buttons at the bottom of the screen, or on the keys 1 to 9. A short tap in the world uses the tool at that place; `f` and Enter use it straight ahead.
+- `Elasticity` and `Friction`, `Team` and `TeamColor`, `Motor` with `DesiredAngle` and `MaxVelocity`, `UDim2`, and the events of `Humanoid`.
+- Tools appear as buttons at the bottom of the screen, up to nine, or on the keys 1 to 9. A short tap in the world uses the tool at that place, and a finger that rests in one place holds the button down, for jet boots and the like; `f` and Enter use it straight ahead.
 - `Explosion` with `Hit`, `ForceField`, `BodyVelocity`, `BodyForce`, `BodyPosition`, `ClickDetector`, `Message`, `Hint`, `Ray.new` with `FindPartOnRay`, `BrickColor`.
 - A head with a `Decal` called `face` shows two eyes and a smile. Sounds, other decals, meshes, fire, smoke, lights, hats and ScreenGuis may be created and changed, so that scripts go on, but nothing is seen or heard yet. The log mentions each class once.
+
+**Testing levels:** `firmware/aordos/tests/pc/weapons.luau` with `WEAPONS=1` takes every weapon of a level, fires it at a dummy and tells what happened. "No script errors" proves nothing: on 1 January 2027 five weapons without any code passed for working that way.
 
 ## Objects
 | Kind | Classes |
@@ -68,6 +73,10 @@ Aordos says so when a script uses something it does not have: unknown classes, s
 - For a third of a second after an explosion, the parts it threw only bump into anchored parts. Otherwise the middle of a wall would be held back by its own pieces.
 - `Touched` fires for characters and loose parts, not between two anchored parts, as in Roblox. For parts that do not collide it is exact for boxes and balls and close for the other shapes.
 - A property such as `ObjectValue.Value` or `Player.Character` does not keep a removed object alive.
+- When a model is taken out of the game (`Parent = nil`), the scripts in it stop after 5 seconds, and start anew if it comes back. In Roblox they go on for ever, but here the memory is small. `Destroy` stops them at once, as in Roblox. A script that takes only itself out goes on.
+- `CurrentCamera`, `Part0`, `Part1`, `PrimaryPart` and `Player.Character` refuse objects of the wrong class.
+- Things in a place file that touch something start at rest, and only move when something disturbs them.
+- Ladders and trusses cannot be climbed yet, seats do not hold anybody, and vehicles do not drive.
 - `RaycastParams` takes up to 32 objects.
 - A module cannot wait while it loads.
 
@@ -84,6 +93,9 @@ Measured on the GIGA, 29 December 2026:
 | | |
 |---|---|
 | Brick Battle: 299 parts, 256 in view (1 January 2027) | 16 ms in the slowest view while it is calm, so 50.9 pictures a second. In a fight mostly 25.5; the worst moment of a minute of non-stop explosions was 16.5, with 21 ms of physics for the pieces |
+| Crossroads: 1,767 parts, up to 1,149 in view (1 January 2027) | 30 ms, a steady 25.5 pictures a second |
+| Haunted Mansion: 2,738 parts, 359 in view | 27 ms, 25.5 |
+| Rocket Arena (1,797 parts) and Sword Fight in the Dark (208) | 13 and 9 ms, 50.9 |
 | A made-up level with 2,133 parts, up to 887 in view (1 January 2027) | 21 ms, a steady 25.5 pictures a second |
 | Sky Steps: 122 parts, 115 in view | 14 ms of the 19.6 ms for one picture, so 50.9 pictures a second |
 | Loose parts tumbling at the same time | about 25 at the full 50.9 pictures; 45 took 18 ms, so 25 pictures a second. Parts at rest cost almost nothing |
@@ -97,4 +109,4 @@ Measured on the GIGA, 29 December 2026:
 | `CFrame * CFrame.Angles(...)` | 11 |
 
 ## Tests
-`aordos.ps1 test games` runs `tests/games/selftest.luau`, which checks 88 things against Roblox's behaviour, `tests/games/classics.luau` with 27 for old levels, and nine games that misbehave on purpose. Add a check to the self-test for everything new.
+`aordos.ps1 test games` runs `tests/games/selftest.luau`, which checks 88 things against Roblox's behaviour, `tests/games/classics.luau` with 39 for old levels, and nine games that misbehave on purpose. Add a check to the self-test for everything new.

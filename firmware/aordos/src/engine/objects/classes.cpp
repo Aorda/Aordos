@@ -84,7 +84,9 @@ void BasePart::changed(const Member &m) {
   if (body < 0) { size = { fmaxf(size.x, 0.05f), fmaxf(size.y, 0.05f), fmaxf(size.z, 0.05f) }; return; }
   size = { fmaxf(size.x, 0.05f), fmaxf(size.y, 0.05f), fmaxf(size.z, 0.05f) };
   if (world.scene[body].anchored != anchored || strcmp(m.name, "Size") == 0 || strcmp(m.name, "Shape") == 0) world.jointsChanged = true;   // it may start or stop falling, or weigh something else
-  show(); world.physics.moved(body); world.physics.wake(body);
+  show();
+  static const char *const MATTERS[] = { "Size", "Shape", "Anchored", "CanCollide" };   // a new colour moves nothing: once, lightning in a level woke up all its furniture
+  for (const char *n : MATTERS) if (!strcmp(m.name, n)) { world.physics.moved(body); world.physics.wake(body); break; }
 }
 void BasePart::entered() {
   body = world.scene.add();
@@ -276,9 +278,9 @@ void Humanoid::animate(float dt) {
   amount += ((walking ? fminf(1, speed / 14) : 0) - amount) * fminf(1, dt * 12);
   float s = sinf(stride) * 0.95f * amount, air = walker.grounded ? 0 : 1;
   float turn[4] = { s + air * 2.8f, s - air * 2.8f, -s, -s };   // the joints on the left are mirrored
-  if (holding) {   // the arm with the tool points forward; for a blow it goes up and then down
-    swing = fmaxf(swing - dt / 0.32f, 0);
-    const float t = 1 - swing; turn[0] = (float)M_PI / 2 + (t < 0.3f ? t / 0.3f * 1.4f : t < 0.7f ? 1.4f - (t - 0.3f) / 0.4f * 2 : (1 - t) / 0.3f * -0.6f);
+  if (holding) {   // the arm with the tool points forward. For a blow it comes down to the side, as in Roblox, so that a sword that stood upright sweeps forward
+    swing = fmaxf(swing - dt / 0.5f, 0);
+    const float t = 1 - swing; turn[0] = (float)M_PI / 2 * (t < 0.3f ? 1 - t / 0.3f : t < 0.65f ? 0 : (t - 0.65f) / 0.35f);
   }
   for (int i = 0; i < 4; i++) if (JointInstance *j = (JointInstance *)world.find(limbs[i])) { j->transform = angles(0, 0, turn[i]); j->joint.transform = j->transform; }
 }
@@ -347,7 +349,7 @@ void Players::spawn(Player &p) {
   // Everybody starts with copies of what is in StarterPack
   Object *pack = p.findClass(BackpackClass), *starter = world.service("StarterPack");
   if (pack && starter) { pack->clearChildren(); for (int i = 0; i < starter->children.count; i++) if (Object *c = starter->children[i]->clone()) { c->setParent(pack); world.arrived(*c); c->release(); } }
-  p.held = Link();
+  p.held = Link(); endMouse(world, p);
   p.set(PLAYER_MEMBERS[PL_Character], Value::of(model));
   if (Object *c = world.find(world.workspace->camera)) ((Camera *)c)->subject = World::link(model->findClass(HumanoidClass));
   Value v = Value::of(model); p.fire(PLAYER_MEMBERS[PL_CharacterAdded], &v, 1);

@@ -84,7 +84,7 @@ These views show nearly the whole map, the worst case. During play less is visib
 
 - **Start with Sword Fight in the Dark:** few parts and 21 KB of scripts. Rocket Fight Advanced is smaller still (88 parts).
 - **Crossroads is the one to show people.**
-- Since 1 January 2027 the GIGA reads place files itself and has the weapons, characters and old API calls that such levels use, tested with our own level Brick Battle. A made-up level with 2,133 parts ran at a steady 25.5 fps on the board. The real classic levels have not been tried yet.
+- Since 1 January 2027 the GIGA reads place files itself and has the weapons, characters and old API calls that such levels use, tested with our own level Brick Battle. A made-up level with 2,133 parts ran at a steady 25.5 fps on the board. All 30 levels (without Ro-Quake) were downloaded with Arda's OK on 1 January 2027 and tried on the PC: 18 load, the other 12 need more memory than a game gets there (they have 6,000 to 20,000 objects). Six are built in: Crossroads, Rocket Arena, Sword Fight in the Dark, Chaos Canyon, Haunted Mansion, and Timmy and the Killbots. Glass Houses, Pinball Wizards and Rocket Fight Advanced also run without script errors; they wait for the SD card, because storage is nearly at its limit.
 - Not handled yet: textures, studs, meshes, sounds and partly see-through parts.
 - The repository is MIT licensed by Roblox. Its readme allows using the material in any project. Some levels were made by community members, so credit the author and Roblox. Skip "Ro-Quake DM17", which recreates a map from another company's game.
 

@@ -83,7 +83,7 @@ public:
 
 class Camera : public Object { public: CF cf = lookAt({ 0, 20, 30 }, { 0, 5, 0 }), focus = IDENTITY; float fov = 70; int type = 5; Link subject; using Object::Object; };
 class Team : public Object { public: int color = 1, score = 0; bool assigns = true, colors = true; using Object::Object; };
-class Player : public Object { public: Link character, team, mouse, held; int side = 194; bool neutral = true; double userId = 1; float respawn = -1; using Object::Object; };   // side: the colour of their team
+class Player : public Object { public: Link character, team, mouse, toolMouse, held; int side = 194; bool neutral = true; double userId = 1; float respawn = -1; using Object::Object; };   // side: the colour of their team
 class Players : public Object { public: Link local; bool autoLoad = true; float respawnTime = 5; using Object::Object; Player *join(const char *name); void announce(Player &p); void spawn(Player &p); void step(float dt); void holdTool(Player &p); void equip(Player &p, Object *tool); };
 class Workspace : public Model { public: Link camera; float gravity = 196.2f, bottom = -500; bool falling = true; int signals = 2; using Model::Model; protected: void changed(const Member &m) override; };
 class Lighting : public Object {

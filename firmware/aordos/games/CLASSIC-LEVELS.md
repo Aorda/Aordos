@@ -1,5 +1,7 @@
 # The classic levels in this folder
-These levels come from https://github.com/Roblox/Old-Open-Source-Levels, published by Roblox under the MIT licence below. Only what Aordos does not use was left out (`tools/roblox-levels/levels.py pack`); the parts and scripts are the originals.
+These levels come from https://github.com/Roblox/Old-Open-Source-Levels, published by Roblox under the MIT licence below. Only what Aordos does not use was left out (`tools/roblox-levels/levels.py pack`); the parts and scripts are the originals, with one exception:
+
+**Five weapons in Crossroads and Chaos Canyon have scripts by us**: sword, slingshot, rocket launcher, trowel and time bomb. In the files they are only links to Roblox's website, without code. Ours are in `tools/roblox-levels/weapons`. They look like the originals, but how hard and how fast they hit is our guess.
 
 | File | Level | Made by | Published |
 |---|---|---|---|

@@ -12,6 +12,10 @@ local function check(name, value)
 	end
 end
 
+-- What leaderboards from the first years do
+local arrived = nil
+game.Players.ChildAdded:connect(function(p) arrived = p.Character ~= nil end)
+
 -- Old names
 local model = Instance.new("Model", workspace)
 model.Name = "Old"
@@ -60,6 +64,19 @@ smooth.Size, smooth.Position, smooth.Parent = Vector3.new(4, 1.2, 2), Vector3.ne
 smooth:MakeJoints()
 check("smooth sides do not", smooth.AssemblyRootPart == smooth)
 
+-- Who sleeps stays asleep when something only changes its colour, even if it is as large as the sky
+local sleeper = Instance.new("Part", workspace)
+sleeper.Size, sleeper.Position = Vector3.new(2, 2, 2), Vector3.new(530, 1, 0)
+local sky = Instance.new("Part")
+sky.Anchored, sky.CanCollide, sky.Transparency, sky.Size, sky.Position, sky.Parent = true, false, 0.5, Vector3.new(300, 300, 300), Vector3.new(530, 0, 0), workspace
+task.wait(1.2)
+local still = sleeper.Position
+sky.Color = Color3.new(1, 1, 0)
+task.wait(0.1)
+check("a colour moves nothing", sleeper.AssemblyLinearVelocity == Vector3.zero and sleeper.Position == still)
+sleeper:Destroy()
+sky:Destroy()
+
 -- Explosions
 local seen, far = {}, 0
 local boom = Instance.new("Explosion")
@@ -85,6 +102,7 @@ task.wait(0.3)
 check("without it, it falls", rocket.Position.Y < 19.5)
 
 -- Tools
+check("Players.ChildAdded comes, and the character is there", arrived == true)
 local player = game.Players.LocalPlayer
 local character = player.Character or player.CharacterAdded:Wait()
 local human = character:WaitForChild("Humanoid")
@@ -107,6 +125,29 @@ human:UnequipTools()
 task.wait(0.1)
 check("UnequipTools", tool.Parent == player.Backpack and table.concat(log, " ") == "Equipped Activated Unequipped")
 check("GetMouse", player:GetMouse() ~= nil and typeof(player:GetMouse().Hit) == "CFrame")
+
+-- Jet boots: BodyVelocity lifts the player's own body
+local root = character.HumanoidRootPart
+root.CFrame = CFrame.new(475, 4, 30)
+task.wait(0.5)
+local ground = root.Position.Y
+local thrust = Instance.new("BodyVelocity")
+thrust.maxForce, thrust.velocity, thrust.Parent = Vector3.new(0, 4000, 0), Vector3.new(0, 12, 0), character.Torso
+task.wait(0.6)
+check("BodyVelocity lifts a character", root.Position.Y > ground + 3)
+thrust:Destroy()
+-- A fast ball turns around within one step, and has touched all the same
+local target = Instance.new("Part")
+target.Anchored, target.Size, target.Position, target.Parent = true, Vector3.new(1, 12, 12), Vector3.new(640, 30, 0), workspace
+local ball = Instance.new("Part")
+ball.Shape, ball.Size, ball.Position, ball.Velocity, ball.Elasticity = Enum.PartType.Ball, Vector3.new(2, 2, 2), Vector3.new(610, 31, 0), Vector3.new(200, 0, 0), 1
+local bounced = false
+ball.Touched:Connect(function(p) if p == target then bounced = true end end)
+ball.Parent = workspace
+task.wait(0.4)
+check("Touched for something fast", bounced and ball.Velocity.X < 0)
+ball:Destroy()
+target:Destroy()
 
 -- Somebody else's body, copied
 local other = Instance.new("Model")

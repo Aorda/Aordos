@@ -31,13 +31,14 @@ void Physics::takeOut(int id) {
   else for (int x = b.cell[0]; x <= b.cell[2]; x++) for (int z = b.cell[1]; z <= b.cell[3]; z++) drop(grid[(x & (CELLS - 1)) * CELLS + (z & (CELLS - 1))]);
   b.inGrid = false;
 }
-void Physics::added(int id) { while (seen.count <= id) if (!seen.add(0)) return; put(id); }
+void Physics::box(int id, V3 r) { const V3 p = scene[id].cf.p; boxes[id] = { p.x - r.x, p.y - r.y, p.z - r.z, p.x + r.x, p.y + r.y, p.z + r.z }; }
+void Physics::added(int id) { while (boxes.count <= id) if (!boxes.add(Box())) return; while (seen.count <= id) if (!seen.add(0)) return; box(id, reach(scene[id])); put(id); }
 void Physics::moved(int id) {
   Body &b = scene[id];
   if (!b.mover && !b.group && movers.count && disturbed.count < 128) disturbed.add(id);   // whatever sleeps next to it must wake up
   if (b.anchored) jointsMoved = true;
   if (!b.inGrid) return;
-  V3 r = reach(b);
+  V3 r = reach(b); box(id, r);
   if (cellOf(b.cf.p.x - r.x, CELL) == b.cell[0] && cellOf(b.cf.p.z - r.z, CELL) == b.cell[1] && cellOf(b.cf.p.x + r.x, CELL) == b.cell[2] && cellOf(b.cf.p.z + r.z, CELL) == b.cell[3]) return;
   takeOut(id); put(id);
 }
@@ -67,7 +68,7 @@ bool Physics::raycast(V3 from, V3 dir, Hit &hit, bool (*want)(int, void *), void
   if (pieces > 32) pieces = 32;
   for (int i = 0; i < pieces && (hit.body < 0 || best > (float)i / pieces); i++) {
     V3 a = from + dir * ((float)i / pieces), b = from + dir * ((float)(i + 1) / pieces);
-    near(fminf(a.x, b.x), fminf(a.z, b.z), fmaxf(a.x, b.x), fmaxf(a.z, b.z), test);
+    near(fminf(a.x, b.x), fminf(a.z, b.z), fmaxf(a.x, b.x), fmaxf(a.z, b.z), test, fminf(a.y, b.y), fmaxf(a.y, b.y));
   }
   if (hit.body < 0) return false;
   hit.point = from + dir * best; hit.distance = best * far;
@@ -116,7 +117,7 @@ void Physics::collide(Walker &w, V3 &p) {
     if (!b.solid || b.group == w.group || n == 48) return;
     V3 d = b.cf.p - p; float r = b.radius + 4;
     if (dot(d, d) < r * r) close[n++] = id;
-  });
+  }, p.y - w.height - 1, p.y + TOP + 1);
   for (int round = 0; round < 4; round++) {
     float worst = 0.001f; V3 push = {}; int what = -1;
     for (int i = 0; i < n; i++) {
@@ -220,7 +221,7 @@ void Physics::contacts() {
       if (b.group == w.group) { if (m < 24 && b.touchable) own[m++] = id; return; }
       V3 d = b.cf.p - p; float r = b.radius + 5;
       if (b.touchable && n < 64 && dot(d, d) < r * r) close[n++] = id;
-    });
+    }, p.y - 5 - w.height, p.y + 5);
     for (int a = 0; a < n; a++) for (int o = 0; o < m; o++) {
       if (overlap(own[o], close[a], 0.08f)) touch(own[o], close[a]);
     }

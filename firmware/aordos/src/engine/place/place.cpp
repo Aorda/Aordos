@@ -132,7 +132,7 @@ struct Loader {
         case FLOAT: v = Value::of((double)floatFrom(fromList(a, c, i))); break;
         case NUMBER: { double x; memcpy(&x, a + i * 8, 8); v = Value::of(x); break; }
         case ENUM: v = Value::of(findItem(ENUMS[m->enumId], (int)fromList(a, c, i))); break;
-        case REF: id += signedFrom(fromList(a, c, i)); v = Value::of(find(id)); if (id != -1 && !v.object) continue; break;   // it points to something that was left out, like the camera
+        case REF: id += signedFrom(fromList(a, c, i)); v = Value::of(find(id)); if (!v.object) continue; break;   // it points to nothing, or to something that was left out, like the camera. New objects point to nothing anyway
         case VECTOR2: v = Value::of(V3{ floatFrom(fromList(a, c, i)), floatFrom(fromList(b, c, i)), 0 }); v.type = Type::VECTOR2; break;
         case VECTOR3: v = Value::of(V3{ floatFrom(fromList(a, c, i)), floatFrom(fromList(b, c, i)), floatFrom(fromList(d, c, i)) }); break;
         case COLOR: v = Value::color({ floatFrom(fromList(a, c, i)), floatFrom(fromList(b, c, i)), floatFrom(fromList(d, c, i)) }); break;

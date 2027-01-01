@@ -14,6 +14,7 @@
 #include "core/compiler.h"
 #include "core/vm.h"
 #include "engine/game.h"
+#include "core/events.h"
 #include "engine/render/render.h"
 static size_t slow = 0, peak = 0; static uint64_t pics[24576]; static bool quiet = false;
 static double fake = 0;   // time runs with the pictures, so results are the same every time
@@ -73,8 +74,16 @@ int main(int n, char **a) {
   printf("open: %s, %.1f ms, slow memory %zu KB (most %zu)\n", ok ? "ok" : error, (hw::micros() - t0) / 1000.0, slow / 1024, peak / 1024);
   if (!ok) return 1;
   uint32_t most = 0; double sum = 0; int count = 0, shot = 0;
+  // With WEAPONS=1: takes every tool in turn and taps into the middle of the screen with it, as a finger would
+  int weapon = -1; float nextTap = 1; const bool weapons = getenv("WEAPONS") != 0; int taps = 0; float holdUntil = 0; bool onlyHold = false;   // jet boots need seconds to recover from a short tap
   for (float t = 0; t < seconds; t += 1 / 50.0f, count++) {
-    fake = t; uint32_t b = hw::micros(); engine::game::update(1 / 50.0f); uint32_t d = hw::micros() - b; sum += d; if (d > most) most = d;
+    if (holdUntil > 0 && t >= holdUntil) { holdUntil = 0; Event e = {}; e.kind = Event::TOUCH_UP; e.finger = 1; e.x = 400; e.y = 196; engine::game::input(e); }
+    if (weapons && t >= nextTap) {
+      if (taps == 0) { char name[40]; bool held; if (engine::game::tool(++weapon, name, sizeof name, held)) { printf("WEAPON %s\n", name); engine::game::equip(weapon); onlyHold = strstr(name, "Boots") || strstr(name, "Ghost"); } else if (weapon < 50) { puts("WEAPON none"); weapon = 50; } }
+      else if (weapon < 50 && !(onlyHold && taps > 1)) { Event e = {}; e.kind = Event::TOUCH_DOWN; e.finger = 1; e.x = 400; e.y = 196; engine::game::input(e); if (taps == 3 || onlyHold) holdUntil = t + 2.5f; else { e.kind = Event::TOUCH_UP; engine::game::input(e); } }   // the third time it stays down for a while
+      taps = (taps + 1) % 4; nextTap = t + (taps == 0 ? 3.2f : 0.7f);
+    }
+    fake = t; uint32_t b = hw::micros(); engine::game::update(1 / 50.0f); if (weapons) engine::game::render();   /* a tap aims through the camera of the last picture */ uint32_t d = hw::micros() - b; sum += d; if (d > most) most = d;
     if (engine::game::failure()) { printf("stopped: %s\n", engine::game::failure()); break; }
     if (every < 0 && count % 100 == 0) { auto k = engine::game::numbers(); printf("  %.0f s: parts %d, objects %d, luau %zu KB, engine %zu KB\n", t, k.parts, k.objects, k.luauMemory / 1024, k.engineMemory / 1024); }
     if (every > 0 && t >= shot * every) { engine::game::render(); if (getenv("STATS")) printf("  drawn %d hidden %d faces %d pixels %u\n", engine::render::stats.drawn, engine::render::stats.hidden, engine::render::stats.faces, engine::render::stats.pixels); char name[200]; sprintf(name, "%s%02d.bmp", prefix, shot++); save(name); }

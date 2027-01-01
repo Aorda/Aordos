@@ -132,6 +132,20 @@ bool Physics::breakBonds(int id) {
 }
 
 // ---- Pushing and waking ----
+void Physics::settle() {
+  for (int i = 0; i < movers.count; i++) {
+    Mover &m = *movers[i];
+    if (dot(m.velocity, m.velocity) > 0.01f) continue;
+    bool rests = false;
+    for (int k = 0; k < m.parts.count && !rests; k++) {
+      const int id = m.parts[k]; const Body &b = scene[id]; const float r = b.radius + 0.1f; int close[64], n = 0;
+      if (!b.solid) continue;
+      near(b.cf.p.x - r, b.cf.p.z - r, b.cf.p.x + r, b.cf.p.z + r, [&](int o) { const Body &q = scene[o]; if (q.solid && q.root != b.root && !q.group && n < 64) close[n++] = o; }, b.cf.p.y - r, b.cf.p.y + r);
+      for (int j = 0; j < n && !rests; j++) rests = overlap(id, close[j], 0.1f);
+    }
+    if (rests) { m.asleep = true; m.calm = 1; }
+  }
+}
 void Physics::wake(int id) { if (Mover *m = scene[id].mover) { m->asleep = false; m->calm = 0; } }
 void Physics::push(int id, V3 impulse, V3 at) {
   Mover *m = scene[id].mover;
@@ -163,14 +177,21 @@ void Physics::findHits(int ia, int ib) {
 
 // ---- Changing the speeds so that nothing moves into anything ----
 void Physics::solve() {
+  for (int i = 0; i < movers.count; i++) {   // how easily each one turns, as it lies now: R * ease * R turned around
+    Mover &m = *movers[i];
+    if (m.asleep) continue;
+    const float *r = scene[m.body].cf.r, *e = m.ease; float h[9];
+    for (int a = 0; a < 3; a++) for (int b = 0; b < 3; b++) h[a * 3 + b] = r[a * 3] * e[b] + r[a * 3 + 1] * e[3 + b] + r[a * 3 + 2] * e[6 + b];
+    for (int a = 0; a < 3; a++) for (int b = 0; b < 3; b++) m.turned[a * 3 + b] = h[a * 3] * r[b * 3] + h[a * 3 + 1] * r[b * 3 + 1] + h[a * 3 + 2] * r[b * 3 + 2];
+  }
   auto speedAt = [&](const Contact &c) { V3 v = c.a->velocity + cross(c.a->spin, c.ra); return c.b ? v - c.b->velocity - cross(c.b->spin, c.rb) : v; };
   auto apply = [&](const Contact &c, V3 j) {
-    c.a->velocity += j * (1 / c.a->mass); c.a->spin += easeOf(*c.a, scene[c.a->body].cf, cross(c.ra, j));
-    if (c.b) { c.b->velocity += j * (-1 / c.b->mass); c.b->spin += easeOf(*c.b, scene[c.b->body].cf, cross(c.rb, -j)); }
+    c.a->velocity += j * (1 / c.a->mass); c.a->spin += turn(c.a->turned, cross(c.ra, j));
+    if (c.b) { c.b->velocity += j * (-1 / c.b->mass); c.b->spin += turn(c.b->turned, cross(c.rb, -j)); }
   };
   auto shift = [&](const Contact &c, V3 j) {
-    c.a->shift += j * (1 / c.a->mass); c.a->twist += easeOf(*c.a, scene[c.a->body].cf, cross(c.ra, j));
-    if (c.b) { c.b->shift += j * (-1 / c.b->mass); c.b->twist += easeOf(*c.b, scene[c.b->body].cf, cross(c.rb, -j)); }
+    c.a->shift += j * (1 / c.a->mass); c.a->twist += turn(c.a->turned, cross(c.ra, j));
+    if (c.b) { c.b->shift += j * (-1 / c.b->mass); c.b->twist += turn(c.b->turned, cross(c.rb, -j)); }
   };
   for (int i = 0; i < hits.count; i++) {
     Contact &c = hits[i];
@@ -178,8 +199,8 @@ void Physics::solve() {
     if (c.b) c.rb = c.at - toWorld(scene[c.b->body].cf, c.b->middle);
     c.t1 = unit(fabsf(c.n.x) > 0.7f ? cross(c.n, { 0, 1, 0 }) : cross(c.n, { 1, 0, 0 })); c.t2 = cross(c.n, c.t1);
     auto massAlong = [&](V3 d) {
-      float k = 1 / c.a->mass + dot(cross(easeOf(*c.a, scene[c.a->body].cf, cross(c.ra, d)), c.ra), d);
-      if (c.b) k += 1 / c.b->mass + dot(cross(easeOf(*c.b, scene[c.b->body].cf, cross(c.rb, d)), c.rb), d);
+      float k = 1 / c.a->mass + dot(cross(turn(c.a->turned, cross(c.ra, d)), c.ra), d);
+      if (c.b) k += 1 / c.b->mass + dot(cross(turn(c.b->turned, cross(c.rb, d)), c.rb), d);
       return 1 / k;
     };
     c.massN = massAlong(c.n); c.mass1 = massAlong(c.t1); c.mass2 = massAlong(c.t2);
@@ -226,7 +247,11 @@ void Physics::moveLoose() {
   for (int i = 0; i < disturbed.count; i++) {   // something moved: wake what sleeps close to it
     Body &d = scene[disturbed[i]];
     if (!d.used) continue;
-    for (int k = 0; k < movers.count; k++) if (movers[k]->asleep) { V3 g = scene[movers[k]->body].cf.p - d.cf.p; float r = scene[movers[k]->body].radius + d.radius + 0.5f; if (dot(g, g) < r * r) { movers[k]->asleep = false; movers[k]->calm = 0; } }
+    const Box x = boxes[disturbed[i]]; const float E = 0.5f;
+    for (int k = 0; k < movers.count; k++) if (movers[k]->asleep) for (int p = 0; p < movers[k]->parts.count; p++) {
+      const Box &y = boxes[movers[k]->parts[p]];
+      if (x.x0 - E < y.x1 && x.x1 + E > y.x0 && x.y0 - E < y.y1 && x.y1 + E > y.y0 && x.z0 - E < y.z1 && x.z1 + E > y.z0) { movers[k]->asleep = false; movers[k]->calm = 0; break; }
+    }
   }
   disturbed.count = 0;
   List<int> bumped;
@@ -246,7 +271,7 @@ void Physics::moveLoose() {
         if (q.mover && !q.mover->asleep && q.mover < &m) return;   // that pair was already looked at from the other side
         V3 d = q.cf.p - b.cf.p; float s = q.radius + r;
         if (dot(d, d) < s * s) close[n++] = o;
-      });
+      }, b.cf.p.y - r, b.cf.p.y + r);
       for (int j = 0; j < n; j++) {
         Body &q = scene[close[j]];
         if (b.solid && q.solid) {
@@ -260,6 +285,8 @@ void Physics::moveLoose() {
     }
   }
   if (hits.count) solve();
+  // Something fast turns around at the surface within this one step, and is never seen close to it. The push it got tells
+  for (int i = 0; i < hits.count; i++) { const Contact &c = hits[i]; if (c.sumN > 0 && c.depth <= -NEAR && scene[c.ia].touchable && scene[c.ib].touchable) looseTouch.add({ c.ia, c.ib, true }); }
 
   for (int i = 0; i < movers.count; i++) {
     Mover &m = *movers[i];

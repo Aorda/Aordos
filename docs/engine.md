@@ -46,6 +46,10 @@ Same order as Roblox:
 
 Classes that Aordos cannot show yet (`Sound`, `Decal`, ...) have the flag `LOOSE`: they accept any property and method and do nothing, so that old scripts go on. They are listed in `objects/tools.h`. When one of them gets real behaviour, take it off that list.
 
+Scripts with the same text, such as the one in every rocket, are compiled once and share the code (`Scripts::load`). Every thread knows the number of its script, so a script that leaves the game can be stopped with all its connections.
+
+A property that holds an object says in the class table which class it needs (`REFERENCE`). The engine relies on that, so use it for every new one.
+
 The compiler is told which names can change in a game (`workspace`, `script`, ...). Without that, Luau looks up `workspace.Map` once when the script loads and keeps the old map for ever.
 
 ## Loose parts
@@ -54,6 +58,7 @@ The compiler is told which names can change in a game (`workspace`, `script`, ..
 - **Together** : joined parts form one piece. The anchored part, the character or the largest part leads, and the others follow along the joints. `Physics::arrange` works that out again when parts or joints change.
 - **Bonds** (`Physics::bond`): bricks that hold on to each other by their studs. A bond only remembers two bodies, 4 bytes, and no joint object. What hangs on an anchored part this way costs nothing.
 - **Explosions** (`objects/tools.cpp`): everything near wakes up, joints and bonds break, and for a third of a second the thrown parts bump into anchored parts only. Otherwise a wall is held back by its own pieces.
+- **Boxes**: a small table holds the upright box around every body (`Physics::boxes`). Searching it is about ten times as fast as looking at the bodies themselves, which lie in slow memory.
 - **Resting**: a piece that is quiet for half a second sleeps, until something bumps it or moves next to it.
 - `tests/physics` runs the same code on the PC. Use it for every change to the physics; most mistakes show there within seconds.
 
@@ -61,6 +66,7 @@ The compiler is told which names can change in a game (`workspace`, `script`, ..
 - 400x240, 16-bit colour, stored **in the screen's order**: one line in memory is one column of the picture, from bottom to top. That makes the copy 5.5 ms instead of 15.7, with the processor busy for only 1.2 ms (`prototypes/copy-test`).
 - Depth is 16 bits per pixel, in the main fast memory. Near things are drawn first, so hidden pixels cost little.
 - **Hidden parts are left out.** After the nearest fifth of the parts, and again after half, the renderer notes for each tile of 16x16 pixels how far its farthest pixel is. A part that lies behind all tiles it could touch is skipped. Inside a castle that was 138 of 228 parts. The picture is exactly the same.
+- **When a picture appears** is worked out from the line that the display chip is drawing (`untilRefresh` in `giga.cpp`). Before, Aordos took the moment when it noticed, often too late, and at 25.5 pictures a second it lost every fourth one.
 - `show3d` may return before the copy is finished; whoever needs the memory next waits. So the copy can later run in the background without changing any other code.
 
 ## Sharp pictures

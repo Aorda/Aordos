@@ -32,6 +32,7 @@ struct Mover {
   List<int> parts;                // all of them
   float mass = 1; V3 middle = {}; // its centre of mass, in the space of the leading body
   float ease[9] = {};             // how easily it turns (the inverse of its inertia), in the same space
+  float turned[9] = {};           // the same as it lies now, worked out at the beginning of each step
   V3 velocity = {}, spin = {};    // of the centre of mass
   V3 shift = {}, twist = {};      // moves overlapping parts apart in this step only, without giving them speed
   float calm = 0; bool asleep = false, keep = false, squeezed = false;
@@ -63,6 +64,7 @@ public:
   bool breakBonds(int body);      // false if it had none
   bool isHeld(int body) const { const Body &b = scene[body]; return b.root >= 0 && scene[b.root].anchored; }   // it hangs on something that cannot move
   void wake(int body);
+  void settle();                  // a saved level lies still: everything that touches something falls asleep at once
   void push(int body, V3 impulse, V3 at);
   void setMotion(int body, V3 velocity, V3 spin);
   bool jointsMoved = true;        // a joint of anchored parts has to be worked out again
@@ -86,23 +88,26 @@ private:
   struct Contact { int ia, ib; Mover *a, *b; V3 at, n, ra, rb, t1, t2; float depth, wanted, rub, massN, mass1, mass2, sumN, sum1, sum2, apart, sumA; };
   List<Contact> hits, lastHits; List<Pair> looseTouch; List<int> disturbed;
   void put(int body); void takeOut(int body);
-  template <class F> void near(float x0, float z0, float x1, float z1, F f);
+  struct Box { float x0, y0, z0, x1, y1, z1; }; List<Box> boxes;   // the upright box around every body, in one small table: looking at the bodies themselves takes ten times as long
+  void box(int id, V3 reach);
+  template <class F> void near(float x0, float z0, float x1, float z1, F f, float y0 = -1e9f, float y1 = 1e9f);
   void walk(Walker &w); void collide(Walker &w, V3 &p); void contacts();
   void moveLoose(); void findHits(int part, int other); void solve(); void weigh(Mover &m);
   void holdJoints(bool drawn);
 };
 
 inline int cellOf(float v, int size) { return (int)floorf(clampf(v, -500000, 500000) / size); }
-// Calls f for every body whose cells lie in this rectangle, seen from above. f must not ask for others in the meantime
-template <class F> void Physics::near(float ax, float az, float bx, float bz, F f) {
+// Calls f for every body whose box reaches into this one. f must not ask for others in the meantime
+template <class F> void Physics::near(float ax, float az, float bx, float bz, F f, float ay, float by) {
   stamp++;
-  for (int i = 0; i < large.count; i++) f(large[i]);
+  auto inside = [&](int id) { const Box &b = boxes[id]; return b.x0 <= bx && b.x1 >= ax && b.z0 <= bz && b.z1 >= az && b.y0 <= by && b.y1 >= ay; };
+  for (int i = 0; i < large.count; i++) if (inside(large[i])) f(large[i]);
   int x0 = cellOf(ax, CELL), x1 = cellOf(bx, CELL), z0 = cellOf(az, CELL), z1 = cellOf(bz, CELL);
   if (x1 - x0 >= CELLS) x1 = x0 + CELLS - 1;
   if (z1 - z0 >= CELLS) z1 = z0 + CELLS - 1;
   for (int x = x0; x <= x1; x++) for (int z = z0; z <= z1; z++) {
     List<int> &l = grid[(x & (CELLS - 1)) * CELLS + (z & (CELLS - 1))];
-    for (int i = 0; i < l.count; i++) { int id = l[i]; if (seen[id] != stamp) { seen[id] = stamp; f(id); } }
+    for (int i = 0; i < l.count; i++) { int id = l[i]; if (seen[id] != stamp) { seen[id] = stamp; if (inside(id)) f(id); } }
   }
 }
 

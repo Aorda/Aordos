@@ -273,7 +273,7 @@ static int brickNew(lua_State *L) {
   if (lua_type(L, 1) == LUA_TNUMBER && lua_gettop(L) >= 3) c = nearestBrickColor({ (float)luaL_checknumber(L, 1), (float)luaL_checknumber(L, 2), (float)luaL_checknumber(L, 3) });
   else if (lua_type(L, 1) == LUA_TNUMBER) c = brickColor(lua_tointeger(L, 1));
   else if (Color3 *p = (Color3 *)lua_touserdatatagged(L, 1, COLOR3)) c = nearestBrickColor({ p->r, p->g, p->b });
-  else c = brickColor(luaL_checkstring(L, 1));
+  else if (!lua_isnoneornil(L, 1)) c = brickColor(luaL_checkstring(L, 1));   // old scripts sometimes pass nothing
   pushBrick(L, c);   // an unknown one gives Medium stone grey, as in Roblox
   return 1;
 }

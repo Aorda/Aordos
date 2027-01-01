@@ -81,13 +81,18 @@ void begin() {
 }
 static bool swapping = false;       // a finished picture is waiting for the next refresh
 static uint32_t lastSwap = 0;       // when the last one appeared
+static uint32_t willSwap = 0;       // when the waiting one will appear
+static uint32_t untilRefresh() {    // microseconds. The display chip tells which line it is drawing; new pictures appear after the last visible one
+  const int all = (LTDC->TWCR & 0x7FF) + 1, last = (LTDC->AWCR & 0x7FF) + 1, now = LTDC->CPSR & 0xFFFF;
+  return (uint32_t)((last - now + all) % all) * REFRESH_US / all;
+}
 static int pace = 1;
 static uint32_t waiting = 0, longest = 0;
 static void waitForSwap() {
   if (!swapping) return;
   uint32_t t = ::micros();
   while (LTDC->SRCR & LTDC_SRCR_VBR) {}
-  lastSwap = ::micros(); swapping = false; waiting += lastSwap - t;
+  waiting += ::micros() - t; lastSwap = willSwap; swapping = false;   // not the time now: often it appeared long ago, and then the next one would come too late
 }
 uint32_t waited() { return waiting; }
 uint16_t *frame() { waitForSwap(); return (uint16_t *)dsi_getCurrentFrameBuffer(); }
@@ -100,6 +105,7 @@ void show() {
   // With a slower pace, let the earlier refreshes pass first
   while (pace > 1 && ::micros() - lastSwap < (pace - 1) * REFRESH_US + 1000) {}
   dsi_drawCurrentFrameBuffer(false);
+  willSwap = ::micros() + untilRefresh();
   LTDC->SRCR = LTDC_SRCR_VBR;
   swapping = true; waiting = 0;
 }
