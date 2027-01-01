@@ -74,6 +74,7 @@ Aordos says so when a script uses something it does not have: unknown classes, s
 - `Touched` fires for characters and loose parts, not between two anchored parts, as in Roblox. For parts that do not collide it is exact for boxes and balls and close for the other shapes.
 - A property such as `ObjectValue.Value` or `Player.Character` does not keep a removed object alive.
 - `Clone` of a service gives `nil`. One old level says `script.Parent:clone()` in the Workspace; once, that made a second copy of everything.
+- `Workspace.Terrain` from a place file is there and holds what is welded to it, but nobody can see or touch it: Aordos has no voxel terrain.
 - When a model is taken out of the game (`Parent = nil`), the scripts in it stop after 5 seconds, and start anew if it comes back. In Roblox they go on for ever, but here the memory is small. `Destroy` stops them at once, as in Roblox. A script that takes only itself out goes on.
 - `CurrentCamera`, `Part0`, `Part1`, `PrimaryPart` and `Player.Character` refuse objects of the wrong class.
 - Things in a place file that touch something start at rest, and only move when something disturbs them.

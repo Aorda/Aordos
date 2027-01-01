@@ -211,7 +211,7 @@ void Physics::holdJoints(bool drawn) {
     else if (from.mover && from.mover->asleep) continue;
     CF at = drawn ? from.drawn : from.cf;
     if (!link.joint) at = at * places[link.place];
-    else { const Joint &j = *link.joint; CF own = j.c0 * j.transform * inverse(j.c1); at = at * (link.back ? inverse(own) : own); }
+    else { const CF own = link.joint->between(); at = at * (link.back ? inverse(own) : own); }
     if (drawn) to.drawn = at; else { to.cf = at; to.drawn = at; moved(link.to); }
   }
 }

@@ -19,7 +19,9 @@ HopperBin::HopperBin(World &w, const Class &c) : Object(w, c), born(++w.born) {}
 void Tool::regrip() {   // old swords turn themselves in the hand by changing their grip
   Object *arm = parent ? parent->findChild("Right Arm") : nullptr, *w = arm ? arm->findChild("RightGrip") : nullptr;
   if (!w || &w->cls != &WeldClass) return;
-  JointInstance &j = *(JointInstance *)w; j.c1 = j.joint.c1 = grip; world.physics.jointsMoved = true;
+  JointInstance &j = *(JointInstance *)w; if (!j.c1.set(grip)) world.full();
+  if (!j.moves) j.moves = world.jointsChanged = true;
+  world.physics.jointsMoved = true;
 }
 const Member HOPPER_MEMBERS[] = { EVENT("Selected"), EVENT("Deselected"), STORED(HopperBin, kind, "BinType", INT), STORED(HopperBin, texture, "TextureId", TEXT) };
 CLASS(HopperBinClass, "HopperBin", ObjectClass, NEW, HOPPER_MEMBERS, HopperBin);
@@ -61,8 +63,8 @@ void Players::holdTool(Player &p) {
   arm = c->findChild("Right Arm"); h = isA(c->cls, ModelClass) ? ((Model *)c)->human : nullptr;
   Object *handle = t->findChild("Handle");
   if (arm && handle && isA(handle->cls, BasePartClass)) if (JointInstance *w = (JointInstance *)world.create(WeldClass)) {
-    w->hold(); w->setName("RightGrip", 9); w->part0 = World::link(arm); w->part1 = World::link(handle); w->c0 = at({ 0, -1, 0 }) * angles(-(float)M_PI / 2, 0, 0); w->c1 = t->grip;
-    if (w->setParent(arm)) world.full();
+    w->hold(); w->setName("RightGrip", 9); w->part0 = World::link(arm); w->part1 = World::link(handle); w->moves = true;
+    if (!w->c0.set(at({ 0, -1, 0 }) * angles(-(float)M_PI / 2, 0, 0)) || !w->c1.set(t->grip) || w->setParent(arm)) world.full();
     w->release();
     if (h) {
       h->holding = true;
@@ -109,7 +111,7 @@ void World::explode(V3 where, float radius, float pressure, Object *source, floa
   if (source) for (int i = 0; i < parts.count; i++) { V3 d = ((BasePart *)parts[i])->where().p - where; Value v[2] = { Value::of(parts[i]), Value::of((double)length(d)) }; source->fire(EXPLOSION_MEMBERS[EX_Hit], v, 2); }
   for (int i = 0; i < parts.count; i++) {   // then everything comes loose, and is thrown about
     BasePart &p = *(BasePart *)parts[i];
-    if (p.body < 0 || p.anchored || hasShield(&p)) continue;
+    if (p.body < 0 || p.look->anchored || hasShield(&p)) continue;
     if (length(p.where().p - where) <= radius * breaks + scene[p.body].radius) breakJoints(p);
   }
   for (int i = 0; i < humanoids.count; i++) { Held alive(humanoids[i]); humanoids[i]->before(); }   // who lost his neck dies now, so that his parts fly as well
@@ -120,10 +122,10 @@ void World::explode(V3 where, float radius, float pressure, Object *source, floa
     BasePart &p = *(BasePart *)parts[i];
     V3 d = p.where().p - where; float far = length(d);
     if (p.body >= 0 && !hasShield(&p)) if (Mover *m = scene[p.body].mover) {
-      float speed = clampf(pressure / 500000, 0, 4) * 62 * (1 - 0.6f * clampf(far / fmaxf(radius, 0.1f), 0, 1)), mass = p.size.x * p.size.y * p.size.z * 0.7f; V3 way = unit(unit(d) + V3{ 0, 0.6f, 0 });
+      float speed = clampf(pressure / 500000, 0, 4) * 62 * (1 - 0.6f * clampf(far / fmaxf(radius, 0.1f), 0, 1)), mass = p.mass(); V3 way = unit(unit(d) + V3{ 0, 0.6f, 0 });
       m->flying = 0.35f;
-      float twist = p.body * 2.4f;   // where it is hit, so that it tumbles
-      physics.push(p.body, way * (speed * fminf(mass, m->mass)), p.where().p + V3{ sinf(twist) * p.size.x * 0.22f, cosf(twist * 1.7f) * p.size.y * 0.22f, cosf(twist) * p.size.z * 0.22f });
+      float twist = p.body * 2.4f; const V3 size = p.look->size;   // where it is hit, so that it tumbles
+      physics.push(p.body, way * (speed * fminf(mass, m->mass)), p.where().p + V3{ sinf(twist) * size.x * 0.22f, cosf(twist * 1.7f) * size.y * 0.22f, cosf(twist) * size.z * 0.22f });
     }
   }
   for (int i = 0; i < parts.count; i++) parts[i]->release();
@@ -198,11 +200,11 @@ void World::beforeStep(float dt) {
   if (motors) {   // old motors turn to their angle by themselves
     motors = false;
     for (int i = 0; i < joints.count; i++) {
-      JointInstance &j = *joints[i];
+      MotorInstance &j = *(MotorInstance *)joints[i];
       if (&j.cls != &MotorClass || j.desired == j.current) continue;
       const float most = fabsf(j.fastest) * 30 * dt, way = j.desired - j.current;
       j.current = fabsf(way) <= most ? j.desired : j.current + (way > 0 ? most : -most);
-      j.transform = j.joint.transform = angles(0, 0, j.current); physics.jointsMoved = true; if (most > 0 && j.current != j.desired) motors = true;
+      j.transform = angles(0, 0, j.current); physics.jointsMoved = true; if (most > 0 && j.current != j.desired) motors = true;
     }
   }
   if (pushers.count) { findJoints(); for (int i = 0; i < pushers.count; i++) ((BodyMover *)pushers[i])->push(dt); }
@@ -222,11 +224,12 @@ void World::afterFrame(float dt) {   // fireballs grow and cool down
 struct Joining { World *w; const Object *under; bool all; };
 static int surfaceTowards(const BasePart &p, V3 way) {   // the kind of the side that looks this way
   V3 d = unrotate(p.where(), way); float x = fabsf(d.x), y = fabsf(d.y), z = fabsf(d.z);
-  return p.surfaces[x > y && x > z ? (d.x > 0 ? 0 : 3) : y > z ? (d.y > 0 ? 1 : 4) : (d.z > 0 ? 2 : 5)];
+  return p.look->surfaces[x > y && x > z ? (d.x > 0 ? 0 : 3) : y > z ? (d.y > 0 ? 1 : 4) : (d.z > 0 ? 2 : 5)];
 }
 static bool sticks(int a, int b, V3 n, void *data) {
   Joining &j = *(Joining *)data; const Body &x = j.w->scene[a], &y = j.w->scene[b];
   if (!x.owner || !y.owner || x.group || y.group || (x.anchored && y.anchored)) return false;
+  if (&((Object *)x.owner)->cls == &TerrainClass || &((Object *)y.owner)->cls == &TerrainClass) return false;   // it has no sides
   if (b < a && ((Object *)y.owner)->isUnder(j.under)) return false;   // it was asked already, from the other side
   int s = surfaceTowards(*(BasePart *)x.owner, n), t = surfaceTowards(*(BasePart *)y.owner, -n);
   auto glue = [](int k) { return k == 1 || k == 2; };

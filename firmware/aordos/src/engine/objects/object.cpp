@@ -157,7 +157,7 @@ Object *Object::findClass(const Class &c, bool exact, bool deep) const {
 // ---- Properties, all through the class table ----
 Value Object::get(const Member &m) const {
   if (m.get) return m.get(*this);
-  const char *at = (const char *)this + m.offset;
+  const char *at = (m.flags & Member::SHARED ? (const char *)((const BasePart *)this)->look : (const char *)this) + m.offset;
   Value v; v.type = m.type;
   switch (m.type) {
     case Type::BOOL: v.b = *(const bool *)at; break;
@@ -166,7 +166,7 @@ Value Object::get(const Member &m) const {
     case Type::NUMBER: v.n = *(const double *)at; break;
     case Type::TEXT: v.text = ((const Text *)at)->get(); v.length = ((const Text *)at)->size(); break;
     case Type::VECTOR3: case Type::COLOR: case Type::VECTOR2: v.v = *(const V3 *)at; break;
-    case Type::CFRAME: v.cf = *(const CF *)at; break;
+    case Type::CFRAME: v.cf = m.flags & Member::FRAME ? ((const Frame *)at)->get() : *(const CF *)at; break;
     case Type::ENUM: v.item = findItem(ENUMS[m.enumId], *(const int *)at); break;
     case Type::OBJECT: v.object = world.find(*(const Link *)at); break;
     case Type::NIL: case Type::BRICK: break;
@@ -174,26 +174,38 @@ Value Object::get(const Member &m) const {
   return v;
 }
 
-const char *Object::set(const Member &m, const Value &v) {
-  if (&m == &OBJECT_MEMBERS[M_Parent]) return setParent(v.type == Type::NIL ? nullptr : v.object);
-  if (m.flags & Member::READ_ONLY) return "it can only be read";
-  if (m.flags & Member::NO_EFFECT) world.noEffect(*this, m);
-  if (m.set) { m.set(*this, v); changedProperty(m); return nullptr; }
-  char *at = (char *)this + m.offset;
+static const char FULL[] = "there is not enough memory";
+// Writes a value where the table says. same: it was there already
+static const char *store(char *at, const Member &m, const Value &v, bool &same) {
+  auto put = [&](auto &to, auto x) { if (to == x) same = true; else to = x; };
   switch (m.type) {
-    case Type::BOOL: if (*(bool *)at == v.b) return nullptr; *(bool *)at = v.b; break;
-    case Type::INT: { int n = (int)clampf(v.n, -2.147e9f, 2.147e9f); if (*(int *)at == n) return nullptr; *(int *)at = n; break; }
-    case Type::FLOAT: { float n = (float)v.n; if (*(float *)at == n) return nullptr; *(float *)at = n; break; }
-    case Type::NUMBER: if (*(double *)at == v.n) return nullptr; *(double *)at = v.n; break;
-    case Type::TEXT: { Text &t = *(Text *)at; if (t.size() == v.length && !memcmp(t.get(), v.text, v.length)) return nullptr; if (!t.set(v.text, v.length)) return "there is not enough memory"; break; }
-    case Type::VECTOR3: case Type::COLOR: case Type::VECTOR2: { V3 &o = *(V3 *)at; if (o.x == v.v.x && o.y == v.v.y && o.z == v.v.z) return nullptr; o = v.v; break; }
-    case Type::CFRAME: *(CF *)at = v.cf; break;
-    case Type::ENUM: if (*(int *)at == v.item->value) return nullptr; *(int *)at = v.item->value; break;
+    case Type::BOOL: put(*(bool *)at, v.b); break;
+    case Type::INT: put(*(int *)at, (int)clampf(v.n, -2.147e9f, 2.147e9f)); break;
+    case Type::FLOAT: put(*(float *)at, (float)v.n); break;
+    case Type::NUMBER: put(*(double *)at, v.n); break;
+    case Type::TEXT: { Text &t = *(Text *)at; if (t.size() == v.length && !memcmp(t.get(), v.text, v.length)) same = true; else if (!t.set(v.text, v.length)) return FULL; break; }
+    case Type::VECTOR3: case Type::COLOR: case Type::VECTOR2: { V3 &o = *(V3 *)at; if (o.x == v.v.x && o.y == v.v.y && o.z == v.v.z) same = true; else o = v.v; break; }
+    case Type::CFRAME: if (!(m.flags & Member::FRAME)) *(CF *)at = v.cf; else if (!((Frame *)at)->set(v.cf)) return FULL; break;
+    case Type::ENUM: put(*(int *)at, v.item->value); break;
     case Type::OBJECT:
       if (v.type != Type::NIL && v.object && m.enumId) { const Class *const NEED[] = { nullptr, &BasePartClass, &ModelClass, &CameraClass }; if (!isA(v.object->cls, *NEED[m.enumId])) return "it cannot hold an object of this class"; }
       *(Link *)at = World::link(v.type == Type::NIL ? nullptr : v.object); break;
     case Type::NIL: case Type::BRICK: break;
   }
+  return nullptr;
+}
+const char *Object::set(const Member &m, const Value &v) {
+  if (&m == &OBJECT_MEMBERS[M_Parent]) return setParent(v.type == Type::NIL ? nullptr : v.object);
+  if (m.flags & Member::READ_ONLY) return "it can only be read";
+  if (m.flags & Member::NO_EFFECT) world.noEffect(*this, m);
+  if (m.set) { m.set(*this, v); changedProperty(m); return nullptr; }
+  bool same = false; const char *problem;
+  if (m.flags & Member::SHARED) {
+    BasePart &p = *(BasePart *)this; Look own = *p.look;
+    problem = store((char *)&own + m.offset, m, v, same);
+    if (!problem && !same && !p.wear(own)) problem = FULL;
+  } else problem = store((char *)this + m.offset, m, v, same);
+  if (problem || same) return problem;
   changed(m);
   changedProperty(m);
   return nullptr;
@@ -209,10 +221,11 @@ static Object *copyTree(const Object &from, List<Object *> &olds, List<Object *>
   if (!to) { full = full || from.cls.create; return nullptr; }   // some classes cannot be made
   to->hold();
   if (!olds.add(const_cast<Object *>(&from)) || !news.add(to)) { if (olds.count > news.count) olds.count--; full = true; return to; }
+  if (isA(from.cls, BasePartClass)) share(((BasePart *)to)->look, ((const BasePart &)from).look);
   for (const Class *c = &from.cls; c; c = c->base)
     for (int i = 0; i < c->memberCount; i++) {
       const Member &m = c->members[i];
-      if (m.kind == Member::PROPERTY && !(m.flags & (Member::NO_SAVE | Member::READ_ONLY | Member::NO_EFFECT)) && m.type != Type::OBJECT && to->set(m, from.get(m))) full = true;
+      if (m.kind == Member::PROPERTY && !(m.flags & (Member::NO_SAVE | Member::READ_ONLY | Member::NO_EFFECT | Member::SHARED)) && m.type != Type::OBJECT && to->set(m, from.get(m))) full = true;
     }
   if (!to->setName(from.name(), strcmp(from.name(), from.cls.name) ? strlen(from.name()) : 0)) full = true;
   for (int i = 0; i < from.attributes.n(); i++) if (!to->setAttribute(from.attributes[i]->name.get(), from.getAttribute(*from.attributes[i]))) full = true;

@@ -42,8 +42,15 @@ struct Mover {
 // Two parts that simply stick together as they are, like bricks. Costs 4 bytes, so a castle can have thousands
 struct Bond { uint16_t a, b; };
 
-// Holds body B at a fixed place on body A
-struct Joint { int a = -1, b = -1; CF c0 = IDENTITY, c1 = IDENTITY, transform = IDENTITY; bool on = true; };
+// Holds body b at a fixed place on body a
+class Joint {
+public:
+  int a = -1, b = -1;
+  bool on = true, moves = false;          // moves: that place can be another one in every step, like with motors
+  virtual CF between() const = 0;         // how b lies to a
+protected:
+  ~Joint() {}
+};
 
 class Physics {
 public:
@@ -83,7 +90,7 @@ private:
   uint32_t stamp = 0; List<uint32_t> seen;
   struct Pair { int a, b; bool still; };
   List<Pair> touching;
-  struct Link { Joint *joint; bool back; int from, to, place; };   // back: from B to A. Without a joint it is a bond: then place says where in 'places' it is
+  struct Link { Joint *joint; bool back; int from, to, place; };   // back: from b to a. Without a joint, 'place' says where in 'places' it is
   List<CF> places;
   List<Link> chain;                                       // in the order in which the positions follow from each other
   struct Contact { int ia, ib; Mover *a, *b; V3 at, n, ra, rb, t1, t2; float depth, wanted, rub, massN, mass1, mass2, sumN, sum1, sum2, apart, sumA; };

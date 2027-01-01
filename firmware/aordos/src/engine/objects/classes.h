@@ -2,6 +2,7 @@
 #pragma once
 #include "../physics/physics.h"
 #include "object.h"
+#include "shared.h"
 
 namespace engine {
 
@@ -10,14 +11,16 @@ class Humanoid;
 
 class BasePart : public Object {
 public:
-  CF cf = IDENTITY; V3 size = { 4, 1, 2 }, color = { 0.6392157f, 0.6352941f, 0.6470588f };
-  float transparency = 0, reflectance = 0, elasticity = 0.5f, friction = 0.3f;
-  bool anchored = false, canCollide = true, canTouch = true, canQuery = true, castShadow = true, massless = false, locked = false;
-  int material = 256, form = 0, surfaces[6] = {};   // surfaces: right, top, back, left, bottom, front, like NormalId
-  V3 velocity = {}, spin = {};
-  int body = -1;                              // its place in the scene while it is in the Workspace
-  const CF &where() const;                    // where it is now; cf only counts while it is not in the Workspace
+  const Look *look = &PLAIN_LOOK;             // size, colour and all that: shared with the parts that are like it
+  V3 spot = {}; const Turn *turn = &PLAIN_TURN;   // its place, but only while it is not in the Workspace
+  int body = -1;                              // its number in the scene while it is in the Workspace
   using Object::Object;
+  ~BasePart() { letGo(look); letGo(turn); }
+  CF where() const;                           // where it is now
+  float mass() const { const V3 s = look->size; return s.x * s.y * s.z * 0.7f; }   // without what it is joined to
+  bool keep(const CF &c);                     // remembers its place. false: no memory for the rotation, and the old one stays
+  bool wear(Look l) { l.size = { fmaxf(l.size.x, 0.05f), fmaxf(l.size.y, 0.05f), fmaxf(l.size.z, 0.05f) }; return become(look, l); }   // false: no memory, and nothing has changed
+  template <class F> bool restyle(F f) { Look l = *look; f(l); return wear(l); }   // the same, and f changes what it should
   virtual Shape shape() const { return BOX; }
   void place(const CF &c, bool tell = true);  // moves it
   static void add(Class &c);
@@ -27,14 +30,14 @@ protected:
   void childAdded(Object *) override { if (body >= 0) show(); } void childRemoved(Object *) override { if (body >= 0) show(); }   // perhaps it is a face
   void show();                                // copies everything to the body
 };
-class Part : public BasePart { public: int kind = 1; using BasePart::BasePart; Shape shape() const override; };
+class Part : public BasePart { public: using BasePart::BasePart; Shape shape() const override; };
 class WedgePart : public BasePart { public: using BasePart::BasePart; Shape shape() const override { return WEDGE; } };
 class CornerWedgePart : public BasePart { public: using BasePart::BasePart; Shape shape() const override { return CORNER_WEDGE; } };
-class SpawnLocation : public Part { public: bool enabled = true, neutral = true, changes = false; int duration = 10, team = 194; SpawnLocation(World &w, const Class &c) : Part(w, c) { size = { 12, 1, 12 }; } };
+class SpawnLocation : public Part { public: bool enabled = true, neutral = true, changes = false; int duration = 10, team = 194; using Part::Part; };
 
 class Model : public Object {
 public:
-  Link primary; CF worldPivot = IDENTITY;
+  Link primary; Frame worldPivot;
   Humanoid *human = nullptr;                  // remembered, so that no part has to search for it
   using Object::Object;
   CF pivot() const; bool pivotTo(const CF &c);   // false when there is no memory; then nothing has moved
@@ -43,17 +46,25 @@ protected:
   void childAdded(Object *c) override; void childRemoved(Object *c) override;
 };
 
-class JointInstance : public Object {
+class JointInstance : public Object, public Joint {
 public:
-  float current = 0, desired = 0, fastest = 0;  // Motor6D: CurrentAngle, DesiredAngle and MaxVelocity, which is per step of 1/30 second
-  Link part0, part1; CF c0 = IDENTITY, c1 = IDENTITY, transform = IDENTITY; bool enabled = true;
-  Joint joint;
-  using Object::Object;
   bool measured = false;                      // WeldConstraint: knows how the parts lie to each other
+  Link part0, part1; Frame c0, c1;
+  using Object::Object;
   void refresh();                             // looks up the bodies again
+  CF between() const override { return c0.get() * inverse(c1.get()); }
 protected:
   void changed(const Member &) override;
   void entered() override; void left() override;
+};
+class MotorInstance : public JointInstance {   // it can move in every step
+public:
+  float current = 0, desired = 0, fastest = 0;  // CurrentAngle, DesiredAngle and MaxVelocity, which is per step of 1/30 second
+  CF transform = IDENTITY;
+  MotorInstance(World &w, const Class &c) : JointInstance(w, c) { moves = true; }
+  CF between() const override { return c0.get() * transform * inverse(c1.get()); }
+protected:
+  void changed(const Member &) override;
 };
 
 class Humanoid : public Object {
@@ -120,7 +131,7 @@ public:
 float ease(int style, int direction, float t);
 void breakJoints(Object &o);                  // removes all joints below an object, and those of a part
 
-extern Class TeamClass, StringValueClass, PVInstanceClass, BasePartClass, PartClass, WedgePartClass, CornerWedgeClass, SpawnClass, ModelClass, WorkspaceClass, JointClass, MotorClass, WeldClass, WeldConstraintClass,
+extern Class TeamClass, StringValueClass, PVInstanceClass, BasePartClass, PartClass, WedgePartClass, CornerWedgeClass, SpawnClass, TerrainClass, ModelClass, WorkspaceClass, JointClass, MotorClass, WeldClass, WeldConstraintClass,
   HumanoidClass, CameraClass, PlayerClass, PlayersClass, LightingClass, DataModelClass, BaseScriptClass, ScriptClass, LocalScriptClass, ModuleScriptClass, InputObjectClass, TweenClass,
   RunServiceClass, UserInputServiceClass, BindableEventClass, RemoteEventClass, ValueBaseClass, LuaSourceClass;
 // Events that the engine itself fires

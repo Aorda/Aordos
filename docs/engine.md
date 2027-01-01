@@ -56,6 +56,7 @@ The compiler is told which names can change in a game (`workspace`, `script`, ..
 - **Touching** (`physics/touch.cpp`): first the direction in which two shapes overlap least, then the two sides that face each other are cut against each other. Up to four points are left. This works for every shape with flat sides, so for meshes too.
 - **Moving** (`physics/loose.cpp`): the speeds are corrected at all touching points, ten times per step, starting from the answer of the last step. Overlapping parts are moved apart without giving them speed.
 - **Together** : joined parts form one piece. The anchored part, the character or the largest part leads, and the others follow along the joints. `Physics::arrange` works that out again when parts or joints change.
+- **Joints** (`Joint`) say how one part lies to another. That is worked out once by `arrange`, and again in every step only for motors and for the tool in the hand (`moves`).
 - **Bonds** (`Physics::bond`): bricks that hold on to each other by their studs. A bond only remembers two bodies, 4 bytes, and no joint object. What hangs on an anchored part this way costs nothing.
 - **Explosions** (`objects/tools.cpp`): everything near wakes up, joints and bonds break, and for a third of a second the thrown parts bump into anchored parts only. Otherwise a wall is held back by its own pieces.
 - **Boxes**: a small table holds the upright box around every body (`Physics::boxes`). Searching it is about ten times as fast as looking at the bodies themselves, which lie in slow memory.
@@ -66,6 +67,10 @@ The compiler is told which names can change in a game (`workspace`, `script`, ..
 Levels repeat themselves, so what many objects have in common is kept once and counted (`objects/shared.cpp`).
 
 - **Texts** (`Text`): names, script sources, values. In Martian Invasion, 579 KB of scripts shrink to 85.
+- **Looks** (`Look`): everything about a part but its place. A castle of 2,000 bricks may have 40 different looks. With that a part takes 64 bytes instead of 228. A look that more than one part uses is never changed: who wants another one calls `BasePart::wear` or `restyle`.
+- **Rotations** (`Turn`): most parts are turned in one of a few ways. They are kept exactly, because scripts compare them. A `Frame` is a CFrame that shares its rotation, in 16 bytes instead of 48; joints use it, so a weld takes 96 bytes instead of 396.
+- **Whoever is the only one that uses a look or a rotation can always change it**, without any memory. Everybody else may get nothing, and then nothing has changed.
+- A property of parts is still one line in the class table: a field in `Look`, and `LOOKS`, `LOOKU` (no effect yet) or `LOOKE` (an Enum) instead of `STORED`, `UNUSED` and `ENUMERATED`. Looks are compared as plain bytes, so there must be no gaps between the fields. `levels.py` reads the same table and knows these words.
 - The tables that find them again belong to the one `World`, and are the last thing it gives back.
 - There is only ever one game, so `World` lies in a fixed place (`World::begin`), and objects need no pointer to it.
 - `Few` in `memory.h` is a list of pointers that costs 4 bytes while it holds none or one. Most objects have no child or just one.

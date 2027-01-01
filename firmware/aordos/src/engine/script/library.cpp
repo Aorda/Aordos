@@ -100,11 +100,11 @@ METHOD(moveTo) { Model *m = (Model *)toObject(L, 1); CF c = m->pivot(); c.p = to
 METHOD(translateBy) { Model *m = (Model *)toObject(L, 1); CF c = m->pivot(); c.p += toVector3(L, 2); turnTo(L, c); return 0; }
 METHOD(getBounds) { CF c = IDENTITY; V3 s = {}; ((Model *)toObject(L, 1))->bounds(c, s); pushCFrame(L, c); push(L, s); return 2; }
 METHOD(getExtents) { CF c; V3 s = {}; ((Model *)toObject(L, 1))->bounds(c, s); push(L, s); return 1; }
-METHOD(getMass) { V3 s = ((BasePart *)toObject(L, 1))->size; lua_pushnumber(L, s.x * s.y * s.z * 0.7f); return 1; }
+METHOD(getMass) { lua_pushnumber(L, ((BasePart *)toObject(L, 1))->mass()); return 1; }
 static void pushBodies(lua_State *L, World &w, const int *ids, int n, int skip) { lua_newtable(L); int k = 0; for (int i = 0; i < n; i++) if (ids[i] != skip) { pushObject(L, (Object *)w.scene[ids[i]].owner); lua_rawseti(L, -2, ++k); } }
 METHOD(getTouching) {
   BasePart *p = (BasePart *)toObject(L, 1); World &w = worldOf(L); int ids[64], n = 0;
-  if (p->body >= 0) { n = w.physics.inBox(p->where(), p->size * 0.5f, ids, 64); int k = 0; for (int i = 0; i < n; i++) if (ids[i] != p->body && w.physics.overlap(p->body, ids[i], 0)) ids[k++] = ids[i]; n = k; }
+  if (p->body >= 0) { n = w.physics.inBox(p->where(), p->look->size * 0.5f, ids, 64); int k = 0; for (int i = 0; i < n; i++) if (ids[i] != p->body && w.physics.overlap(p->body, ids[i], 0)) ids[k++] = ids[i]; n = k; }
   pushBodies(L, w, ids, n, p->body); return 1;
 }
 
@@ -153,7 +153,7 @@ METHOD(paramsGet) {
 METHOD(resultGet) {
   RayResult &r = *(RayResult *)check(L, 1, RAYCAST_RESULT, "RaycastResult"); const char *k = luaL_checkstring(L, 2);
   if (!strcmp(k, "Instance")) pushObject(L, r.part); else if (!strcmp(k, "Position")) push(L, r.at); else if (!strcmp(k, "Normal")) push(L, r.normal); else if (!strcmp(k, "Distance")) lua_pushnumber(L, r.distance);
-  else if (!strcmp(k, "Material")) pushItem(L, findItem(ENUMS[E_Material], ((BasePart *)r.part)->material)); else wrongMember(L, "RaycastResult", k);
+  else if (!strcmp(k, "Material")) pushItem(L, findItem(ENUMS[E_Material], ((BasePart *)r.part)->look->material)); else wrongMember(L, "RaycastResult", k);
   return 1;
 }
 static void resultGone(lua_State *, void *p) { ((RayResult *)p)->part->releaseLater(); }

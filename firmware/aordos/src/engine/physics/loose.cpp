@@ -40,9 +40,14 @@ bool Physics::arrange() {
           int a, b; const int k = e / 2; ends(k, a, b); const int to = e & 1 ? a : b;
           if (scene[to].root >= 0) continue;
           scene[to].root = scene[from].root; line.p[n++] = to;
-          if (k < joints.count) full |= !chain.add({ joints[k], (bool)(e & 1), from, to, -1 });
+          const bool stands = scene[scene[from].root].anchored;
+          if (k < joints.count) {   // what moves in every step is worked out only once, if possible. The rest would only take memory
+            const Joint &j = *joints[k]; const bool back = e & 1;
+            if (stands || j.moves) full |= !chain.add({ joints[k], back, from, to, -1 });
+            else { const CF own = j.between(); full |= !places.add(back ? inverse(own) : own) || !chain.add({ nullptr, false, from, to, places.count - 1 }); }
+          }
           // What hangs on something anchored never moves. Rounding errors must go at once: this is worked out again and again from its own result
-          else if (!scene[scene[from].root].anchored) full |= !places.add(orthonormal(inverse(scene[from].cf) * scene[to].cf)) || !chain.add({ nullptr, false, from, to, places.count - 1 });
+          else if (!stands) full |= !places.add(orthonormal(inverse(scene[from].cf) * scene[to].cf)) || !chain.add({ nullptr, false, from, to, places.count - 1 });
         }
       }
     };

@@ -217,7 +217,7 @@ def known():
     """The classes and properties that the engine has, read from its own source code"""
     import os, glob
     folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'firmware', 'aordos', 'src', 'engine'); text = ''.join(open(p, encoding='utf-8').read() for p in glob.glob(folder + '/objects/*.cpp') + glob.glob(folder + '/objects/*.h') + [folder + '/place/place.cpp'])
-    props = set(re.findall(r'(?:STORED|ENUMERATED|WORKED_OUT|REFERENCE)\([^"]*"(\w+)"', text)) | set(re.findall(r'Member::PROPERTY, "(\w+)"', text))
+    props = set(re.findall(r'(?:STORED|ENUMERATED|WORKED_OUT|REFERENCE|FRAMED|LOOKS|LOOKU|LOOKE)\([^"]*"(\w+)"', text)) | set(re.findall(r'Member::PROPERTY, "(\w+)"', text))
     names = re.search(r'FILE_NAMES\[\]\[2\] = \{(.*?)\};', text, re.S).group(1); props |= set(re.findall(r'\{ "(\w+)"', names))
     classes = set(re.findall(r'(?:CLASS|PLAIN)\(\w+, "(\w+)"', text)) | set(re.findall(r'\bX\((\w+)\)', text)) | set(re.findall(r'VALUE\((\w+),', text)) | set(re.findall(r'Class \w+ = \{ "(\w+)"', text))
     relatives = re.search(r'RELATIVES\[\]\[2\] = \{(.*?)\};', text, re.S).group(1); classes |= set(re.findall(r'\{ "(\w+)", "', relatives))

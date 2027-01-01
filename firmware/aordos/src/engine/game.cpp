@@ -315,7 +315,7 @@ void render() {
   if (Camera *c = (Camera *)world->find(world->workspace->camera)) { world->scene.view.cf = c->cf; world->scene.view.fov = clampf(c->fov, 1, 120); }
   // Seen from inside the character's head, its own body would only be in the way
   Humanoid *h = human(); bool close = seen < 1.5f; Camera *cam = (Camera *)world->find(world->workspace->camera);
-  if (h && h->parent) for (int i = 0; i < h->parent->children.n(); i++) { Object *o = h->parent->children[i]; if (isA(o->cls, BasePartClass) && ((BasePart *)o)->body >= 0) world->scene[((BasePart *)o)->body].visible = ((BasePart *)o)->transparency < 0.98f && !(close && cam && cam->type == 5); }
+  if (h && h->parent) for (int i = 0; i < h->parent->children.n(); i++) { Object *o = h->parent->children[i]; if (isA(o->cls, BasePartClass) && ((BasePart *)o)->body >= 0) world->scene[((BasePart *)o)->body].visible = ((BasePart *)o)->look->transparency < 0.98f && !(close && cam && cam->type == 5); }
   uint32_t t0 = hw::micros();
   render::draw(world->scene);
   smooth(count.renderMs, hw::micros() - t0);

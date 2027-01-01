@@ -9,11 +9,11 @@ class Object;
 
 struct Member {
   enum Kind : uint8_t { PROPERTY, EVENT } kind;
-  enum Flag : uint8_t { READ_ONLY = 1, NO_SAVE = 2, NO_EFFECT = 4 };   // NO_EFFECT: remembered, but Aordos does nothing with it yet
+  enum Flag : uint8_t { READ_ONLY = 1, NO_SAVE = 2, NO_EFFECT = 4, SHARED = 8, FRAME = 16 };   // NO_EFFECT: remembered, but Aordos does nothing with it yet. SHARED: it lies in the Look of a part. FRAME: it is stored as a Frame
   const char *name;
   Type type;
   uint8_t flags;
-  uint16_t offset;                                  // where the value is stored in the object, unless there are functions
+  uint16_t offset;                                  // where the value is stored in the object, or in the Look, unless there are functions
   int8_t enumId;                                    // for ENUM
   Value (*get)(const Object &);                     // for values that are worked out
   void (*set)(Object &, const Value &);
@@ -104,6 +104,11 @@ enum { M_ClassName, M_Name, M_Parent, M_Archivable, M_Changed, M_ChildAdded, M_C
 #define STORED(cls, field, name, type) { Member::PROPERTY, name, Type::type, 0, (uint16_t)offsetof(cls, field), 0, nullptr, nullptr }
 #define UNUSED(cls, field, name, type) { Member::PROPERTY, name, Type::type, Member::NO_EFFECT, (uint16_t)offsetof(cls, field), 0, nullptr, nullptr }
 #define ENUMERATED(cls, field, name, e) { Member::PROPERTY, name, Type::ENUM, 0, (uint16_t)offsetof(cls, field), e, nullptr, nullptr }
+#define FRAMED(cls, field, name) { Member::PROPERTY, name, Type::CFRAME, Member::FRAME, (uint16_t)offsetof(cls, field), 0, nullptr, nullptr }
+// The same three for what parts have in common
+#define LOOKS(field, name, type) { Member::PROPERTY, name, Type::type, Member::SHARED, (uint16_t)offsetof(Look, field), 0, nullptr, nullptr }
+#define LOOKU(field, name, type) { Member::PROPERTY, name, Type::type, Member::SHARED | Member::NO_EFFECT, (uint16_t)offsetof(Look, field), 0, nullptr, nullptr }
+#define LOOKE(field, name, e) { Member::PROPERTY, name, Type::ENUM, Member::SHARED, (uint16_t)offsetof(Look, field), e, nullptr, nullptr }
 // A property that holds another object, which must be of this class. Others are refused, so that the engine can rely on it
 enum Needed { ANY_OBJECT, NEEDS_PART, NEEDS_MODEL, NEEDS_CAMERA };
 #define REFERENCE(cls, field, name, needed) { Member::PROPERTY, name, Type::OBJECT, 0, (uint16_t)offsetof(cls, field), needed, nullptr, nullptr }
