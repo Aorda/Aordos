@@ -40,9 +40,17 @@ METHOD(waitForChild) {
   if (!z.name || !z.name->set(name, n)) { drop(z.name); lua_unref(L, z.ref); luaL_error(L, "There is not enough memory"); }
   return rest(L, z);
 }
-METHOD(getChildren) { Object *o = toObject(L, 1); lua_createtable(L, o->children.count, 0); for (int i = 0; i < o->children.count; i++) { pushObject(L, o->children[i]); lua_rawseti(L, -2, i + 1); } return 1; }
+// For a list of n objects. Scripts of old levels ask for all parts again and again, and each time leave a table and its
+// handles behind. Luau cleans up only bit by bit while memory is taken, so it also has to do as much as the lists take
+static void newList(lua_State *L, int n) {
+  int &owed = Scripts::of(L).owed; owed += 40 + n * 100;
+  if (owed >= 1024) { lua_gc(L, LUA_GCSTEP, owed / 1024); owed %= 1024; }
+  lua_createtable(L, n, 0);
+}
+METHOD(getChildren) { Object *o = toObject(L, 1); newList(L, o->children.count); for (int i = 0; i < o->children.count; i++) { pushObject(L, o->children[i]); lua_rawseti(L, -2, i + 1); } return 1; }
 static void descendants(lua_State *L, Object *o, int &n) { luaL_checkstack(L, 4, "too deep"); for (int i = 0; i < o->children.count; i++) { pushObject(L, o->children[i]); lua_rawseti(L, -2, ++n); descendants(L, o->children[i], n); } }
-METHOD(getDescendants) { Object *o = toObject(L, 1); int n = 0; lua_newtable(L); descendants(L, o, n); return 1; }
+static int countBelow(const Object &o) { int n = o.children.count; for (int i = 0; i < o.children.count; i++) n += countBelow(*o.children[i]); return n; }
+METHOD(getDescendants) { Object *o = toObject(L, 1); int n = 0; newList(L, countBelow(*o)); descendants(L, o, n); return 1; }
 METHOD(isAMethod) { lua_pushboolean(L, isA(toObject(L, 1)->cls, classArg(L, 2))); return 1; }
 METHOD(isDescendantOf) { Object *a = lua_isnoneornil(L, 2) ? nullptr : toObject(L, 2), *o = toObject(L, 1); lua_pushboolean(L, a ? o->isUnder(a) : true); return 1; }
 METHOD(isAncestorOf) { lua_pushboolean(L, toObject(L, 2)->isUnder(toObject(L, 1))); return 1; }

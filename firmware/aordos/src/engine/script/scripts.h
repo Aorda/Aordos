@@ -58,6 +58,7 @@ public:
   int require(lua_State *L, BaseScript &module);
   List<Render *> renders; List<Tween *> tweens;
   double now = 0;
+  int owed = 0;                                            // bytes of lists of objects for which Luau has not cleaned up yet
   uint64_t seed = 0;                                       // for Random.new() without a number
 
 private:

@@ -70,6 +70,7 @@ The GIGA has room for a few thousand parts, so every request for memory can get 
 - Taking things apart never needs memory: `release`, `releaseLater`, `Scene::remove`, the list of free numbers.
 - `Physics::arrange` needs some memory for a moment. Without it, everything loose stands still where it is, and Aordos tries again 0.2 seconds later. Half a result would tear pieces apart.
 - A character that cannot be built completely is not built at all. The next try comes a second later.
+- **Luau's own 2 MB:** a list of objects (`GetChildren`, `GetDescendants`) costs about 100 bytes for each object, and old scripts ask for all parts again and again. Before such a list, Luau has to clean up as much as the list takes (`newList` in `library.cpp`). With that, Martian Invasion needs 0.85 MB at most instead of 1.6, and the vacation simulator 1.0 instead of 2.5.
 - Luau may stop a function in the middle for lack of memory. So a new object goes to `World::passOn` before Luau gets it, and `lua_ref` comes before `take`.
 
 ## Numbers and handlers

@@ -57,13 +57,14 @@ static const int ITEMS = -7002;
 void pushObject(lua_State *L, Object *o) {
   if (!o) { lua_pushnil(L); return; }
   lua_rawgeti(L, LUA_REGISTRYINDEX, HANDLES);
-  lua_rawgeti(L, -1, (int)(o->id & 0x7FFFFFFF));
+  const int place = o->id & 0xFFFF;   // without the round, so that the table stays dense: 16 bytes for each object instead of 32. An old handle in the same place belongs to another object
+  lua_rawgeti(L, -1, place);
   Object **h = (Object **)lua_touserdatatagged(L, -1, OBJECT);
   if (h && *h == o) { lua_remove(L, -2); return; }
   lua_pop(L, 1);
   *(Object **)lua_newuserdatataggedwithmetatable(L, sizeof o, OBJECT) = o;
   o->hold();
-  lua_pushvalue(L, -1); lua_rawseti(L, -3, (int)(o->id & 0x7FFFFFFF));
+  lua_pushvalue(L, -1); lua_rawseti(L, -3, place);
   lua_remove(L, -2);
 }
 static Object *maybeObject(lua_State *L, int i) { Object **h = (Object **)lua_touserdatatagged(L, i, OBJECT); return h ? *h : nullptr; }
