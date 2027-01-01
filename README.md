@@ -17,7 +17,7 @@ I made Aordos 1.0 in high school: a tiny black and white screen with Pong and a 
 - **The home screen is a small planet.** Every app is a building on it.
 - **It compiles its own apps.** They're written in Luau, and the Arduino compiles them itself.
 - **It has its own 3D engine**, with parts, physics, characters and Roblox-style scripts.
-- **It opens real Roblox place files.** Crossroads has 1,766 parts and runs at about 25 frames per second, with its original scripts.
+- **It opens real Roblox place files.** Crossroads has 1,766 parts and runs at about 25 frames per second. Its scripts are the originals, except for five weapons that weren't in the file, so I wrote new ones.
 
 The core and the engine are C++. Apps and games are Luau.
 
