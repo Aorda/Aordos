@@ -429,7 +429,11 @@ local function drawAround(state)
 	eachMessage(state, function(text, _, y) screen.text(text, 400, y + 1, PAPER, "small", "center") end)
 	if showNumbers then
 		local n, i = engine.numbers(), system.info()
-		screen.text(string.format("%.0f fps  %d of %d parts  script %.1f  physics %.1f  3D %.1f  copy %.1f ms", i.fps, n.drawn, n.parts, n.scriptMs, n.physicsMs, n.renderMs, n.copyMs), 10, 453, PAPER, "small")
+		local x, one = 10, "%.1f"   -- names and numbers in two colours and close together, so that all of it fits
+		for k, s in { "fps", string.format("%.0f", i.fps), "parts", n.drawn .. "/" .. n.parts, "script", one:format(n.scriptMs), "physics", one:format(n.physicsMs), "3D", one:format(n.renderMs), "copy", one:format(n.copyMs), "ms" } do
+			screen.text(s, x, 453, if k % 2 == 1 then SOFT else PAPER, "small")
+			x += screen.textSize(s, "small") + (if k % 2 == 1 then 6 else 14)
+		end
 	end
 end
 

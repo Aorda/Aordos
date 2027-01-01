@@ -85,7 +85,7 @@ static void receive(const char *id, size_t size) {
 static void sayFiles() { if (files::problem()) say("%s", files::problem()); else say("The files work. %u of %u KB used", (unsigned)(files::used() / 1024), (unsigned)(files::total() / 1024)); }
 static void receiveFile(const char *name, size_t size, uint32_t expected) {
   if (files::inUse(name)) shell::reload();
-  if (files::work() && size + 64 * 1024 > files::total() - files::used()) { say("ERR there is not enough room on the chip"); return; }
+  if (files::work() && size > 500 && size + 64 * 1024 > files::total() - files::used()) { say("ERR there is not enough room on the chip"); return; }
   files::File *f = files::create(name);
   if (!f) { say("ERR %s", files::why()); return; }
   say("READY");
@@ -98,7 +98,7 @@ static void receiveFile(const char *name, size_t size, uint32_t expected) {
   if (ok && files::checksum(f) != expected) { files::abandon(f); say("\nERR it did not arrive well"); return; }
   if (!ok) { const char *why = files::why(); files::abandon(f); say("\nERR %s", why); return; }
   uint32_t sum;
-  if (!files::close(f) || !files::check(name, sum) || sum != expected) say("\nERR it could not be stored: %s", files::why()); else say("\nOK");
+  if (!files::close(f) || !files::check(name, sum) || sum != expected) say("\nERR it could not be stored: %s", files::why()); else { apps::stored(name); say("\nOK"); }
 }
 static void listFiles(const char *folder) {   // reads every file as a whole, to see whether it is damaged
   files::Item *items = (files::Item *)hw::slowAlloc(300 * sizeof(files::Item));
@@ -137,9 +137,28 @@ static void tryRestart(uint32_t us) {
   }
 }
 static void checkTrial() {   // now: the step that the restart cut. The one before it must be complete
-  const uint32_t now = hw::kept(hw::TRIAL), a = stepOf(A), b = stepOf(B), lastA = now / 3 * 3; size_t n;
-  const bool goodA = a == lastA || (now % 3 == 0 && a == now - 3), goodB = now % 3 == 1 ? b == now || !b : now % 3 == 2 ? b == now - 1 || !b : !b, clean = !files::sizeOf("mine/~", n);
-  say("%s step %u cut %s | A is from step %u, B from %u%s", goodA && goodB && clean && files::work() ? "good" : "BAD", (unsigned)now, now % 3 == 2 ? "removing B" : now % 3 ? "saving B" : "saving A", (unsigned)a, (unsigned)b, clean ? "" : " | something unfinished stayed");
+  const uint32_t now = hw::kept(hw::TRIAL), a = stepOf(A), b = stepOf(B), lastA = now / 3 * 3;
+  const bool goodA = a == lastA || (now % 3 == 0 && a == now - 3), goodB = now % 3 == 1 ? b == now || !b : now % 3 == 2 ? b == now - 1 || !b : !b;
+  say("%s step %u cut %s | A is from step %u, B from %u", goodA && goodB && files::work() ? "good" : "BAD", (unsigned)now, now % 3 == 2 ? "removing B" : now % 3 ? "saving B" : "saving A", (unsigned)a, (unsigned)b);
+}
+// Many files in one folder: then LittleFS has to tidy up its list often, and that must not take long
+static void testMany() {
+  const int MANY = 50, SAVES = 150; uint32_t last[MANY] = {}, longest = 0; unsigned bad = 0; char name[40];
+  uint32_t *p = (uint32_t *)hw::slowAlloc(4000);
+  auto call = [&](int i) { snprintf(name, sizeof name, "mine/trial-%d.bin", i); return name; };
+  for (uint32_t k = 1; p && k <= SAVES; k++) {
+    const int i = k * 17 % MANY; const size_t n = k * 379 % 1000;
+    for (size_t j = 0; j < n; j++) p[j] = trialWord(k, j);
+    uint32_t t = hw::millis(); if (files::save(call(i), p, n * 4)) last[i] = k; else bad++;
+    t = hw::millis() - t; if (t > longest) longest = t;
+  }
+  for (int i = 0; i < MANY; i++) if (last[i]) {
+    size_t n; uint32_t *q = (uint32_t *)files::load(call(i), n); bool good = q && n == last[i] * 379 % 1000 * 4;
+    for (size_t j = 0; good && j < n / 4; j++) good = q[j] == trialWord(last[i], j);
+    hw::slowFree(q); bad += !good; files::remove(name);
+  }
+  hw::slowFree(p);
+  say("%s %d saves in %d files: %u mistakes, longest %u ms", p && !bad && longest < 2500 ? "good" : "BAD", SAVES, MANY, bad, (unsigned)longest);
 }
 static void measureFiles() {
   const size_t SIZE = 1024 * 1024; uint32_t seed = 7, t, sum; const char *name = "mine/trial-a.bin";
@@ -171,8 +190,11 @@ static void runFiles(const char *line) {
   else if (!strcmp(line, "setup") || !strcmp(line, "setup again")) { shell::reload(); bool ok = files::setup(line[5]); shell::reload(); answer(ok); }
   // For tests
   else if (!strcmp(line, "missing")) { say("OK"); hw::sleep(100); files::hideChip(); }   // restarts as if there were no chip, until the next restart
-  else if (sscanf(line, "damage %63s", name) == 1) answer(files::damage(name));
+  else if (sscanf(line, "damage last %63s", name) == 1) answer(files::damage(name, true));
+  else if (sscanf(line, "damage %63s", name) == 1) answer(files::damage(name, false));
   else if (!strcmp(line, "speed")) measureFiles();
+  else if (!strcmp(line, "many")) testMany();
+  else if (!strcmp(line, "others")) { uint32_t a, b; if (files::sumOfOthers(a, b)) say("The parts of Wi-Fi and Arduino: %08x before ours, %08x behind it", (unsigned)a, (unsigned)b); else say("ERR %s", files::why()); }
   else if (!strcmp(line, "trial begin")) { files::remove(A); files::remove(B); hw::keep(hw::TRIAL, 2); say("OK"); }
   else if (sscanf(line, "trial %u", &size) == 1) { say("OK"); hw::sleep(50); tryRestart(size); }
   else if (!strcmp(line, "trial")) checkTrial();

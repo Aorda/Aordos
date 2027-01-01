@@ -2,6 +2,7 @@
 #include <Luau.h>
 #include <string.h>
 #include "../engine/game.h"
+#include "../engine/place/source.h"
 #include "../hw/hw.h"
 #include "apps.h"
 #include "gfx.h"
@@ -17,7 +18,7 @@ static int open(lua_State *L) {
   uint32_t began = hw::millis();
   bool ok = apps::load(*a, c, error, sizeof error);
   uint32_t loaded = hw::millis() - began;
-  if (ok) { ok = game::open(a->name, c.source, c.size, error, sizeof error, c.level, c.levelSize); apps::giveBack(c); }
+  if (ok) { place::InMemory level(c.level, c.levelSize); ok = game::open(a->name, c.source, c.size, error, sizeof error, c.level ? &level : nullptr); apps::giveBack(c); }
   if (ok) shell::log("[game] opened in %u ms, %u of them for reading the chip", (unsigned)(hw::millis() - began), (unsigned)loaded);
   lua_pushboolean(L, ok);
   if (ok) return 1;

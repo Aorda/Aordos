@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <stdarg.h>
 #include <chrono>
+#include <map>
 #include <string>
 #include <thread>
 #include <vector>
@@ -18,6 +19,8 @@
 #include "core/vm.h"
 #include "engine/game.h"
 #include "core/events.h"
+#include "core/files.h"
+#include "engine/place/source.h"
 #include "engine/render/render.h"
 #include "engine/script/scripts.h"
 static bool quiet = false;
@@ -62,9 +65,11 @@ struct Use {
   void add(size_t n) { now += n; pieces++; heads += head(n); if (now > most) most = now; if (now + heads > mostWithHeads) mostWithHeads = now + heads; } void take(size_t n) { now -= n; pieces--; heads -= head(n); }
 };
 static Use all, engineUse, rest;   // rest: nearly all of it is Luau's
+static size_t largest = ~(size_t)0, refused = 0;   // requests of the engine above the first get nothing, and those of exactly the second from anyone
 static bool forEngine = false; static long calls = 0, failAt = -1; static bool failOn = false;   // the request that gets nothing, and perhaps all after it
 namespace hw {
 void *slowAlloc(size_t n) {   // in front of every piece: its size, and who has it
+  if ((forEngine && n > largest) || n == refused) return 0;
   size_t *p = (size_t *)(arena ? guarded(n + 8) : malloc(n + 8)); if (!p) return 0;
   p[0] = n; p[1] = forEngine; all.add(n); (forEngine ? engineUse : rest).add(n); if (!arena) memset(p + 2, 0xCD, n); return p + 2;
 }
@@ -100,10 +105,27 @@ static void draw(float times = 1) {
   static uint32_t seed = 1; seed = seed * 1664525 + 1013904223; static const float per = getenv("PACE") ? atof(getenv("PACE")) : 0.001f, noise = getenv("NOISE") ? atof(getenv("NOISE")) / 100 : 0;
   engine::render::pace = per * times * (1 + noise * ((seed >> 8 & 0xFFFF) / 32768.0f - 1)); engine::game::render();
 }
-static std::vector<char> place, extra; static char error[300];
+// ---- Files: the real ones of the PC, as far as the engine needs them. They count as undamaged ----
+namespace files {
+struct File { FILE *f; size_t size; };
+static const char *reason = "";
+File *open(const char *name) { FILE *f = fopen(name, "rb"); if (!f) { reason = "there is no such file"; return nullptr; } fseek(f, 0, SEEK_END); return new File{ f, (size_t)ftell(f) }; }
+size_t size(const File *f) { return f->size; }
+size_t read(File *f, size_t at, void *to, size_t n) { fseek(f->f, (long)at, SEEK_SET); return fread(to, 1, n, f->f); }
+bool close(File *f) { fclose(f->f); delete f; return true; }
+bool check(const char *name, uint32_t &sum) { File *f = open(name); sum = 0; return f && close(f); }
+const char *why() { return reason; }
+}
+// A file in the memory that is read with copies, as from the chip, and gives nothing any more after so many times
+struct Ending : engine::place::InMemory { using InMemory::InMemory; long left = -1; bool read(size_t at, void *to, size_t n) override { const uint8_t *p = left ? InMemory::look(at, n) : nullptr; if (left > 0) left--; if (p) memcpy(to, p, n); return p; } const uint8_t *look(size_t, size_t) override { return nullptr; } };
+
+static std::vector<char> place, extra; static char error[300]; static const char *fileName;
+static bool isPlace() { return place.size() > 8 && (!memcmp(place.data(), "<roblox!", 8) || !memcmp(place.data(), "AORZ", 4)); }
 static bool open() {
-  const bool isPlace = place.size() > 8 && !memcmp(place.data(), "<roblox!", 8);
-  return isPlace ? engine::game::open("test", extra.data(), extra.size() - 1, error, sizeof error, (const uint8_t *)place.data(), place.size() - 1) : engine::game::open("test", place.data(), place.size() - 1, error, sizeof error);
+  if (!isPlace()) return engine::game::open("test", place.data(), place.size() - 1, error, sizeof error);
+  engine::place::InMemory memory(place.data(), place.size() - 1); engine::place::OnChip chip; static const bool fromChip = getenv("CHIP") != 0;
+  if (fromChip && !chip.open(fileName)) { snprintf(error, sizeof error, "%s", files::why()); return false; }
+  return engine::game::open("test", extra.data(), extra.size() - 1, error, sizeof error, fromChip ? (engine::place::Source *)&chip : &memory);
 }
 // One picture after the other. With WEAPONS=1 it takes every tool in turn and taps into the middle of the screen with it, as a finger would
 struct Player {
@@ -126,19 +148,36 @@ int main(int n, char **a) {
   if (!VirtualAlloc((void *)0x20000000, 0x20000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) || !VirtualAlloc((void *)0x30000000, 0x48000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE)) { puts("the places of the GIGA's fast memory are taken"); return 2; }
   if (getenv("GUARD")) { arena = (char *)VirtualAlloc(0, PAGES * PAGE, MEM_RESERVE, PAGE_NOACCESS); if (!arena) { puts("no room for GUARD"); return 2; } pageSize.resize(PAGES); pageBusy.resize(PAGES); }
   engine::memoryLimit = kb("LIMIT", engine::memoryLimit >> 10) * 1024; engine::Scripts::memoryLimit = kb("LUAU", engine::Scripts::memoryLimit >> 10) * 1024; if (getenv("LIMIT") || getenv("LUAU")) engine::Scripts::memoryTogether = engine::memoryLimit + engine::Scripts::memoryLimit;
-  const std::string mode = n > 3 && (!strcmp(a[3], "memory") || !strcmp(a[3], "detail")) ? a[3] : a[2]; place = load(a[1]); if (strcmp(a[2], "-") && mode != "fuzz") extra = load(a[2]); extra.push_back(0); place.push_back(0);
+  const std::string mode = n > 3 && (!strcmp(a[3], "memory") || !strcmp(a[3], "detail")) ? a[3] : a[2]; place = load(fileName = a[1]); if (strcmp(a[2], "-") && mode != "fuzz" && mode != "pieces") extra = load(a[2]); extra.push_back(0); place.push_back(0);
   Vm::begin();
   if (mode == "fuzz") {   // damaged files: must never crash, never lose memory
     quiet = true; int opened = 0, tries = n > 3 ? atoi(a[3]) : 800; uint32_t seed = n > 4 ? atoi(a[4]) : 1; auto r = [&] { seed = seed * 1664525 + 1013904223; return seed >> 8; };
-    for (int i = 0; i < tries; i++) {
-      std::vector<char> v(place.begin(), place.end() - 1); int kind = i % 3;
-      if (kind == 0) v.resize(40 + r() % (v.size() - 40)); else for (int k = 0, m = 1 + r() % (kind == 1 ? 3 : 40); k < m; k++) v[32 + r() % (v.size() - 32)] = (char)r();
-      size_t was = all.now; char *own = (char *)malloc(v.size()); memcpy(own, v.data(), v.size());   // its own piece, so that reading behind it is noticed
-      if (engine::game::open("test", "", 0, error, sizeof error, (const uint8_t *)own, v.size())) { opened++; for (int k = 0; k < 10; k++) { fake += 0.02; engine::game::update(0.02f); } draw(); }
-      engine::game::close(); free(own);
+    std::map<std::string, int> reasons;
+    for (int i = 0; i < tries; i++) {   // some bytes missing at the end, a few wrong, many wrong; and a good file, but there is not always a large piece of memory. All of them from the memory, with copies, and from a chip that stops answering
+      std::vector<char> v(place.begin(), place.end() - 1); const int kind = i % 4, from = i / 4 % 3;
+      if (kind == 0) v.resize(40 + r() % (v.size() - 40)); else if (kind < 3) for (int k = 0, m = 1 + r() % (kind == 1 ? 3 : 40); k < m; k++) v[r() % 8 ? 32 + r() % (v.size() - 32) : r() % 32] = (char)r();
+      const size_t was = all.now; char *own = (char *)malloc(v.size()); memcpy(own, v.data(), v.size());   // its own piece, so that reading behind it is noticed
+      engine::place::InMemory memory(own, v.size()); Ending chip(own, v.size()); if (from == 2) chip.left = r() % 200;
+      if (kind == 3) { largest = 1000 + r() % (v.size() * 2); if (v[0] == 'A') { refused = v.size() - 8; if (r() % 2) memcpy(&refused, &v[4], 4); } }
+      const bool ok = engine::game::open("test", "", 0, error, sizeof error, from ? (engine::place::Source *)&chip : &memory); largest = ~(size_t)0; refused = 0; free(own);
+      if (ok) { opened++; for (int k = 0; k < 10; k++) { fake += 0.02; engine::game::update(0.02f); } draw(); } else reasons[error]++;
+      engine::game::close();
       if (all.now != was) { printf("try %d: %zu bytes lost (%s)\n", i, all.now - was, error); return 1; }
     }
+    for (auto &x : reasons) printf("%6d x %s\n", x.second, x.first.c_str());
     printf("%d damaged files, %d still opened, none crashed\n", tries, opened); return 0;
+  }
+  if (mode == "pieces") {   // what place/source.h finds in the file, without a world. Twice: all pieces, and then only one kind after the other
+    using namespace engine::place; OnChip chip; if (!chip.open(a[1])) { puts(files::why()); return 1; }
+    std::map<uint32_t, int> counts; std::map<uint32_t, const engine::Class *> classes; int pieces[2] = {}, objects = 0, values = 0, fitting = 0, parents = 0, tops = 0; uint32_t sum = 0;
+    { Pieces f(chip); while (f.next()) {
+      pieces[0]++;
+      if (f.kind == Pieces::OBJECTS) { Objects o(f.piece); if (o.bad) return puts("damaged"), 1; counts[o.group] = o.count; classes[o.group] = classFor(o.name); objects += o.count; for (int i = 0; i < o.count; i++) sum += o.next(); }
+      else if (f.kind == Pieces::PARENTS) { Parents p(f.piece); if (p.bad) return puts("damaged"), 1; for (parents = 0; parents < p.count; parents++) { int32_t c, o; p.next(c, o); tops += o == -1; } }
+      else { Property p(f.piece); const engine::Class *c = classes[p.group]; const engine::Member *m = c && !p.bad ? propertyFor(*c, p.name) : nullptr; if (m && p.begin(counts[p.group])) for (int i = 0; i < counts[p.group]; i++) { engine::Value v = p.next(); values++; fitting += p.kind != Property::REF && fits(*m, p, v); } if (p.bad) return puts("damaged"), 1; }
+    } if (f.problem) return puts(f.problem), 1; printf("%d pieces, %u objects by the head, %d found, sum of the numbers %u, %d values, %d fit, %d have a parent or none: %d, done %.2f\n", pieces[0], f.objects, objects, sum, values, fitting, parents, tops, f.done()); }
+    for (int k : { Pieces::OBJECTS, Pieces::PROPERTY, Pieces::PARENTS }) { Pieces f(chip); while (f.next(k)) pieces[1] += f.kind == k; if (f.problem) return puts(f.problem), 1; }
+    printf("one kind after the other: %d pieces, memory left %zu bytes\n", pieces[1], all.now); return pieces[0] != pieces[1] || all.now;
   }
   if (mode == "detail") {   // the same view again and again, first with much time for drawing and then with little, and the other way round. Both must end with the same picture, and it must not flicker
     quiet = true; const float seconds = n > 4 ? atof(a[4]) : 2; if (!open()) { puts(error); return 1; } Player p; for (float t = 0; t < seconds; t += 1 / 50.0f) p.step(t);
@@ -171,7 +210,7 @@ int main(int n, char **a) {
   }
   const float seconds = n > 3 ? atof(a[3]) : 2, every = n > 4 ? atof(a[4]) : 0; const char *prefix = n > 5 ? a[5] : "pic";
   uint32_t t0 = hw::micros(); const bool ok = open();
-  printf("open: %s, %.1f ms, engine %zu KB (most %zu), Luau and others %zu KB (most %zu)\n", ok ? "ok" : error, (hw::micros() - t0) / 1000.0, engineUse.now / 1024, engineUse.most / 1024, rest.now / 1024, rest.most / 1024);
+  printf("open: %s, %.1f ms, engine %zu KB (most %zu, on the GIGA %zu), Luau and others %zu KB (most %zu), all together most %zu\n", ok ? "ok" : error, (hw::micros() - t0) / 1000.0, engineUse.now / 1024, engineUse.most / 1024, engineUse.mostWithHeads / 1024, rest.now / 1024, rest.most / 1024, all.mostWithHeads / 1024);
   uint32_t most = 0; double sum = 0; int count = 0, shot = 0; bool stopped = false;
   Player player;
   if (ok) for (float t = 0; t < seconds; t += 1 / 50.0f, count++) {

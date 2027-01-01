@@ -38,6 +38,17 @@ No, even with the compiler on board. The sketch has 1,792 KB of usable storage (
 
 **The first real Aordos, 29 December 2026:** 714,060 bytes (697 KB, 39%) with the core, Luau, the compiler, the font (about 100 KB) and three apps. No Wi-Fi and no 3D engine yet. **With the 3D engine and its first game, the same evening:** 853,868 bytes (834 KB, 47%). The build tool reports 397 KB for Luau and its compiler; the C++ runtime they pull in adds roughly 50 KB more.
 
+**Since 1 January 2027 the program holds only what Aordos needs to start or to repair itself:** 1,038,124 bytes (1,014 KB, 66% of 1,536 KB). Before, it was 1,207,252 bytes (1,179 KB) with all games and pictures in it. 207 KB moved to the chip; files, and the commands and tests for them, cost about 42 KB.
+
+| On the built-in chip | Size |
+|---|---|
+| 7 classic and own levels, packed | 113 KB |
+| 3 apps, and the texts of 8 games | 73 KB |
+| 4 pictures | 21 KB |
+| All 23 files, as the chip counts them (whole blocks of 4 KB) | 288 of 7,168 KB |
+
+**Speed of files on the chip** (measured with `do "files speed"`): 1 MB is loaded in 0.19 s. Saving 1 MB takes 2.5 s where the chip is still empty and about 20 s where older files were, because the chip needs 68 ms to erase 4 KB. So plan 5 to 40 s for a level of 2 MB, *worked out, not tried*. Before 1 January 2027 it was 13.4 and 30.8 s for 1 MB. Details in `prototypes/chip-test/README.md`. With 50 files in one folder a small save now and then takes up to 1.5 s, because LittleFS then tidies up the list of the folder.
+
 Luau and the test engine together add **201 KB, 11%**. The 3D engine and Roblox-style objects are only about 10 KB of that. A real engine will be bigger: plan for 150 KB more for physics, sound, UI and more of the API (*estimate*).
 
 ### What made it small
@@ -64,8 +75,8 @@ The GIGA has 8 MB of slow memory and about 524 KB of main fast memory. The 3D pi
 
 ### Rules to keep it light
 1. Set limits now: engine and Luau with its compiler 650 KB of storage, all of Aordos 1.2 MB. Print both in every build and fail the build when they are passed.
-2. Games, levels, pictures and sounds live on the memory card, never in the firmware.
-3. Scripts are stored as Luau source text and compiled on the GIGA. No bytecode files on the card.
+2. Games, levels, pictures, sounds and all apps except Home and System live on the built-in chip, later also on the memory card, never in the program.
+3. Scripts are stored as Luau source text and compiled on the GIGA. No bytecode files on the chip or the card.
 4. Add a Roblox feature only when a chosen game needs it.
 5. Luau's memory lives in slow memory. Only the picture, depth buffer and hot loops get fast memory.
 6. The Roblox app frees everything when it closes.
@@ -84,7 +95,7 @@ These views show nearly the whole map, the worst case. During play less is visib
 
 - **Start with Sword Fight in the Dark:** few parts and 21 KB of scripts. Rocket Fight Advanced is smaller still (88 parts).
 - **Crossroads is the one to show people.**
-- Since 1 January 2027 the GIGA reads place files itself and has the weapons, characters and old API calls that such levels use, tested with our own level Brick Battle. A made-up level with 2,133 parts ran at a steady 25.5 fps on the board. All 30 levels (without Ro-Quake) were downloaded with Arda's OK on 1 January 2027 and tried on the PC: 18 load, the other 12 need more memory than a game gets there (they have 6,000 to 20,000 objects). Six are built in: Crossroads, Rocket Arena, Sword Fight in the Dark, Chaos Canyon, Haunted Mansion, and Timmy and the Killbots. Glass Houses, Pinball Wizards and Rocket Fight Advanced also run without script errors; they wait for the SD card, because storage is nearly at its limit.
+- Since 1 January 2027 the GIGA reads place files itself and has the weapons, characters and old API calls that such levels use, tested with our own level Brick Battle. A made-up level with 2,133 parts ran at a steady 25.5 fps on the board. All 30 levels (without Ro-Quake) were downloaded with Arda's OK on 1 January 2027 and tried on the PC: 18 load, the other 12 need more memory than a game gets there (they have 6,000 to 20,000 objects). Six come with Aordos: Crossroads, Rocket Arena, Sword Fight in the Dark, Chaos Canyon, Haunted Mansion, and Timmy and the Killbots. Glass Houses, Pinball Wizards and Rocket Fight Advanced also run without script errors. There is room for them on the built-in chip now: a packed level takes 6 to 33 KB.
 - Not handled yet: textures, studs, meshes, sounds and partly see-through parts.
 - The repository is MIT licensed by Roblox. Its readme allows using the material in any project. Some levels were made by community members, so credit the author and Roblox. Skip "Ro-Quake DM17", which recreates a map from another company's game.
 

@@ -6,7 +6,7 @@
 
 Arduino_H7_Video Display(480, 800, GigaDisplayShield);   // the screen keeps running, because it uses the slow memory too
 static QSPIFBlockDevice chip(PD_11, PD_12, PE_2, PF_6, PF_10, PG_6, QSPIF_POLARITY_MODE_1, 40000000);
-static char out[80][170]; static int n = 0;
+static char out[120][170]; static int n = 0;
 #define NOTE(...) snprintf(out[n++], 170, __VA_ARGS__)
 static uint8_t *room;
 
@@ -26,6 +26,17 @@ void setup() {
     NOTE("MB %2lu [%s] read %d in %lu us %s", mb, map, r, t, names);
   }
   NOTE("%lu of %lu pieces of 64 KB hold something", used, all * 16);
+  // Sections with a FAT file system: which files and folders does each have at the top, and is anything else in use?
+  for (uint32_t start : { 0x1000u, 0x100000u, 0x600000u, 0x700000u }) {
+    chip.read(room, start, 65536);
+    const uint32_t sector = room[11] | room[12] << 8, cluster = room[13], reserved = room[14] | room[15] << 8, fats = room[16], rootCount = room[17] | room[18] << 8, fatSize = room[22] | room[23] << 8;
+    if (room[510] != 0x55 || room[511] != 0xAA || !sector) { NOTE("section at %lu KB: no FAT file system", start / 1024); continue; }
+    const uint32_t root = (reserved + fats * fatSize) * sector; char kind[9] = {}; memcpy(kind, room + 54, 8);
+    NOTE("section at %lu KB: '%s', sector %lu, cluster %lu, reserved %lu, %lu tables of %lu, %lu places in the top folder at +%lu", start / 1024, kind, sector, cluster, reserved, fats, fatSize, rootCount, root);
+    chip.read(room, start + root, 65536); int seen = 0;
+    for (uint32_t i = 0; i < rootCount && i < 2048 && room[i * 32]; i++) { const uint8_t *d = room + i * 32; if (d[0] == 0xE5 || d[11] == 0x0F) continue; uint32_t size; memcpy(&size, d + 28, 4); NOTE("   '%.11s' kind %02x, %lu bytes", (const char *)d, d[11], size); seen++; }
+    NOTE("   %d entries", seen);
+  }
   for (uint32_t size : { 256u, 4096u, 16384u, 65536u }) { uint32_t sum = 0, most = 0; for (int i = 0; i < 50; i++) { uint32_t at = (i * 7919u * 4096u) % (chip.size() - size); at &= ~4095u; t = micros(); chip.read(room, at, size); t = micros() - t; sum += t; most = max(most, t); } NOTE("%5lu bytes from anywhere: %lu us, longest %lu", size, sum / 50, most); }
 }
 void loop() { if (Serial.available()) { while (Serial.available()) Serial.read(); for (int i = 0; i < n; i++) Serial.println(out[i]); Serial.println("END"); } delay(20); }

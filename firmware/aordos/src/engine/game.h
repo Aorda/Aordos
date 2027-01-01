@@ -4,14 +4,17 @@
 #include "../core/events.h"
 
 namespace engine {
+namespace place { struct Source; }
 namespace game {
 
 struct Controls { bool stick; float stickX, stickY, knobX, knobY; bool jumping; };   // where to draw them, in screen pixels
 const int JUMP_X = 700, JUMP_Y = 370, JUMP_SIZE = 62, STICK_SIZE = 80;
 
 // "error" gets a text for the player when it returns false. Source must stay where it is while the game runs.
-// place: a Roblox place file that is loaded first, or nullptr. A place file may also be given as the source itself.
-bool open(const char *name, const char *source, size_t size, char *error, int errorSize, const uint8_t *place = nullptr, size_t placeSize = 0);
+// level: a Roblox place file that is loaded first, or nullptr. It may be packed as a whole, see place/source.h: place::InMemory,
+// or place::OnChip for a file on the chip, of which never more than one piece is in the memory. Only needed until open() returns.
+// A place file may also be given as the source itself.
+bool open(const char *name, const char *source, size_t size, char *error, int errorSize, place::Source *level = nullptr);
 void close();
 bool running();
 const char *failure();            // why the game had to stop, or nullptr

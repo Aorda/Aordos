@@ -8,6 +8,7 @@
 #include "unpack.h"
 
 namespace engine {
+namespace place {
 namespace {
 
 inline int highest(uint32_t v) { int n = -1; while (v) { v >>= 1; n++; } return n; }   // the number of the highest bit that is set
@@ -202,16 +203,17 @@ struct Zstd {
 }
 
 bool isZstd(const uint8_t *p, size_t size) { return size >= 4 && p[0] == 0x28 && p[1] == 0xB5 && p[2] == 0x2F && p[3] == 0xFD; }
-bool unpackZstd(const uint8_t *from, size_t size, uint8_t *to, size_t room) {
+const char *unpackZstd(const uint8_t *from, size_t size, uint8_t *to, size_t room) {
   Zstd *z = (Zstd *)take(sizeof(Zstd));
-  if (!z) return false;
+  if (!z) return NO_MEMORY;
   z->in = from; z->end = from + size; z->out = z->outBegin = to; z->outEnd = to + room;
   z->lengths.states = z->lengthStates; z->offsets.states = z->offsetStates; z->matches.states = z->matchStates;
   bool ok = true;
   while (ok && z->in < z->end) ok = isZstd(z->in, z->end - z->in) && z->frame();
   ok = ok && z->out == z->outEnd;
   giveBack(z, sizeof(Zstd));
-  return ok;
+  return ok ? nullptr : DAMAGED;
 }
 
+}
 }

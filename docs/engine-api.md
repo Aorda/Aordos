@@ -5,18 +5,18 @@ Try a game on the GIGA without uploading the firmware. It stays until the next r
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools\aordos.ps1 push my-game.luau
 ```
-The file must have `--@game` among its first lines. `--@name`, `--@color`, `--@part` and `--@photo` work as for apps (`docs/apps.md`). To build it in, put it in `firmware/aordos/games`.
+The file must have `--@game` among its first lines. `--@name`, `--@color`, `--@part` and `--@photo` work as for apps (`docs/apps.md`). To keep your own game on the GIGA, use `aordos.ps1 put my-game.luau`. To make it part of Aordos, put it in `firmware/aordos/games` and run `aordos.ps1 sync`.
 
 A game is a script, or a Roblox place file, or both. The script runs like a `Script` in `ServerScriptService`, before the player's character appears. `Players.LocalPlayer` already exists. Client and server are the same place, so `RunService:IsClient()` and `IsServer()` are both true, and `RemoteEvent`s arrive directly.
 
 ## Roblox place files
-Aordos reads Roblox's own binary place files (`.rbxl`) directly on the GIGA: parts, models, joints, values, tools and scripts, with their properties. Put `NAME.rbxl` next to `NAME.luau` in `firmware/aordos/games`; the `.luau` holds the `--@` lines and, if you like, one more script. `push level.rbxl` tries one without uploading.
+Aordos reads Roblox's own binary place files (`.rbxl`) directly on the GIGA: parts, models, joints, values, tools and scripts, with their properties. Put `NAME.rbxl` next to `NAME.luau` in `firmware/aordos/games`; the `.luau` holds the `--@` lines and, if you like, one more script. `push level.rbxl` tries one without uploading, `put level.rbxl` keeps it on the built-in chip.
 
 - What Aordos does not know is left out, and the log says what: `[game] 341 objects, 289 parts, 5 scripts | left out: ...`.
 - Some classes become a simpler relative: `Seat`, `VehicleSeat`, `TrussPart`, `MeshPart` and unions become a `Part` (so a mesh shows as its box), `Actor` a `Model`, `Motor` a `Motor6D`, `Snap` and `Glue` a `Weld`.
 - Both kinds of packing work, LZ4 and the newer zstd. All 14,791 packed pieces in the files that come with Roblox Studio were unpacked without a mistake on the PC, and one of those places was opened on the GIGA.
 - The old text format (XML) has to be converted on the PC; Aordos says so. `push` takes files up to 512 KB.
-- `py tools/roblox-levels/levels.py pack big.rbxl small.rbxl` converts it and leaves out what Aordos does not use. The build then packs the whole file with zstd: Crossroads goes from 4.4 MB to 25 KB.
+- `py tools/roblox-levels/levels.py pack big.rbxl small.rbxl` converts it and leaves out what Aordos does not use. `sync` and `put` then pack the whole file with zstd: Crossroads goes from 4.4 MB to 25 KB.
 - Credits: `--@by` in the `.luau` shows the makers in Worlds. The six classic levels and their licence are listed in `firmware/aordos/games/CLASSIC-LEVELS.md`.
 - `tools/roblox-levels/levels.py` reads both formats on the PC and writes small binary files. `tools/roblox-levels/brick_battle.py` builds the level Brick Battle with it.
 - 7,300 damaged files and 61,800 damaged zstd pieces were tried on the PC: none crashed the reader.
