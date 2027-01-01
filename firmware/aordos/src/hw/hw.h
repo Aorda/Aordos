@@ -105,8 +105,8 @@ bool storeErase(int block);
 const size_t CHIP_SIZE = 7 * 1024 * 1024, CHIP_BLOCK = 4096;
 bool chipBegin();                       // false when the chip does not answer
 bool chipRead(size_t at, void *to, size_t size);
-bool chipWrite(size_t at, const void *from, size_t size);   // only where it was erased before. 4 KB take about 10 ms
-bool chipErase(size_t at);              // one block of 4 KB, about 50 ms
+bool chipWrite(size_t at, const void *from, size_t size);   // only where it was erased before. 4 KB take 48 ms, because Arduino's library waits long after every 256 bytes
+bool chipErase(size_t at);              // one block of 4 KB: 70 ms, or 3 when it was empty already
 // Arduino's LittleFS stops the whole program when it finds nonsense on a damaged chip. If this is set, it is called first and may jump away
 extern void (*onAssert)();
 // Three numbers that survive a restart, but not without power

@@ -68,7 +68,7 @@ function Invoke-Upload {
   }
   if ($LASTEXITCODE) { $log | Select-Object -Last 8; throw 'The upload failed.' }
   'Uploaded.'
-  for ($i = 0; $i -lt 40; $i++) { Start-Sleep -Milliseconds 250; try { Open-Giga; break } catch { if ($i -eq 39) { throw } } }
+  Wait-Giga
   try { Send-Line 'time'; Invoke-Sync } finally { $port.Close() }
 }
 
@@ -192,9 +192,9 @@ function Send-Line([string]$line) {
 
 function Get-Answer([string]$line) { $port.WriteLine($line); $port.ReadLine() }
 function Get-Log { $port.WriteLine('log'); while (($r = $port.ReadLine()) -ne 'END') { $r } }
-function Wait-Giga {   # after a restart
+function Wait-Giga {   # after a restart. Late answers to earlier tries are thrown away, or every later answer would belong to the question before
   try { $port.Close() } catch {}
-  for ($i = 0; ; $i++) { Start-Sleep -Milliseconds 300; try { Open-Giga; return } catch { if ($i -eq 50) { throw 'The GIGA did not come back.' } } }
+  for ($i = 0; ; $i++) { Start-Sleep -Milliseconds 300; try { Open-Giga; Start-Sleep -Milliseconds 200; $port.DiscardInBuffer(); return } catch { if ($i -eq 50) { throw 'The GIGA did not come back.' } } }
 }
 function Get-Others { (Get-FileList | Where-Object Name -notlike 'mine/trial-*' | ForEach-Object { "$($_.Name) $($_.Size) $($_.Sum) $($_.Good)" }) -join "`n" }
 function Test-Files([int]$restarts) {   # gives a line for each test; those that begin with FAIL are counted by the caller

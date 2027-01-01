@@ -28,7 +28,24 @@ Try it on the GIGA without uploading the firmware. It stays until the next resta
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools\aordos.ps1 push hello.luau
 ```
-To make it a permanent part of Aordos, put the file in `firmware/aordos/apps` and run `aordos.ps1 run`. Once the SD card reader is wired, apps will live there instead.
+To keep it, also without power:
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\aordos.ps1 put hello.luau
+```
+It then lies in the folder `mine` on the GIGA's built-in chip. `aordos.ps1 do "files remove mine/hello.luau"` takes it away again.
+
+## Where apps and games live
+Home and System are part of the program, so Aordos always starts. Everything else is a file on the built-in chip, in one of two folders:
+
+| Folder | |
+|---|---|
+| `system` | Aordos' own apps, games, levels and pictures. `aordos.ps1 sync` makes it equal to `firmware/aordos/apps`, `games` and `pictures`, and sends only what changed. `run` and `upload` do that too |
+| `mine` | your own files, sent with `put`. No tool deletes them by itself; only `files setup again` erases everything |
+
+- `NAME.luau` is an app or a game, `NAME.rbxl` a Roblox level. Both with the same name go together: the `.luau` is the game's card. A level also works alone. `put` sends both if they lie beside each other.
+- Names have up to 15 characters: small letters, digits, `-` and `_`.
+- A file in `mine` takes the place of one with the same name in `system`, but never of Home or System.
+- At the start Aordos reads only the lines at the top of each file. The rest is read when you open it, and checked: a damaged file gives an error, not a crash.
 
 ## The functions Aordos calls
 All are optional. The file must end with `return app`.
@@ -70,7 +87,7 @@ Positions start at the top left. Edges are smooth, and positions may have decima
 | `system.clock()` | seconds since 1970 in local time, or `nil` if the clock is not set. Use it with `os.date("!%H:%M", ...)` |
 | `system.open(appId, argument?)`, `system.home()` | switches apps; the text in `argument` is given to `app.start` |
 | `system.apps()`, `system.games()` | list of apps, or of 3D games, with `id`, `name`, `color` |
-| `system.info()` | memory, storage and speed |
+| `system.info()` | memory, storage and speed. `chipUsed` and `chipSpace` tell how full the built-in chip is; `chipProblem` is a text when its files are missing, otherwise `nil` |
 | `system.save(name, value)`, `system.load(name)` | remembers a text (up to 999 characters), a number or `true`/`false` when the power is off. Every app has its own names. Saving `nil` forgets it. Save when something happens, not for every picture: each save wears the memory a little |
 | `system.notice(text, seconds?)` | shows a short message above the app's building on the home screen, from then on, for example "I'm hungry" in 5 hours. Up to 40 characters, one per app. `system.notice()` takes it back. It needs the clock |
 | `print(...)` | shows up on the PC with `aordos.ps1 log` |
@@ -130,7 +147,7 @@ The `stage` library draws 3D at full size with smooth edges. The home screen is 
 | `stage.find(group, position?)` | where a point of a group is on the screen: x, y and the distance |
 
 ## Pictures
-Pictures are ordinary JPEG files ("baseline", not "progressive"), read by the GIGA itself. Put `name.jpg` into `firmware/aordos/pictures`. If some of it should be see-through, add `name-mask.jpg` of the same size: white is solid, black is see-through. `tools/make-picture.ps1` cuts, shrinks and saves both from a PNG or WebP with transparency. Pictures use storage, so keep them small: Okan at 233x330 takes 16 KB. Once the SD card reader is wired, they will live there.
+Pictures are ordinary JPEG files ("baseline", not "progressive"), read by the GIGA itself. Put `name.jpg` into `firmware/aordos/pictures` and run `aordos.ps1 sync`. If some of it should be see-through, add `name-mask.jpg` of the same size: white is solid, black is see-through. `tools/make-picture.ps1` cuts, shrinks and saves both from a PNG or WebP with transparency. Keep them small, because reading a large one takes time: Okan at 233x330 is 16 KB.
 
 ## Limits
 - 2 MB of memory per app.

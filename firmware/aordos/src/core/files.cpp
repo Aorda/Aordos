@@ -12,7 +12,7 @@ namespace files {
 static_assert(sizeof(lfs2_t) == 120 && sizeof(lfs2_file_t) == 84 && sizeof(lfs2_info) == 264, "not the LittleFS that is in the library");
 
 static lfs2_t fs; static bool works = false;
-static const char *trouble = "The files were not started.", *reason = "";
+static const char *trouble = "Aordos did not look at the built-in chip, because it is in safe mode.", *reason = "";
 static const char NOT_SET_UP[] = "The built-in chip is not set up for files, so most apps and games are missing. Connect Aordos to the PC and run: aordos.ps1 do \"files setup\", then: aordos.ps1 sync";
 static const char DAMAGED[] = "The files on the built-in chip are damaged. Restart Aordos. If that does not help, connect it to the PC and run: aordos.ps1 do \"files setup again\", then: aordos.ps1 sync. That erases your own files too.";
 static const char MISSING[] = "The built-in chip does not answer, so most apps and games are missing. Unplug Aordos, wait a moment and plug it in again.";
