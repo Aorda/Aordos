@@ -53,6 +53,7 @@ static void configure() {
 // Every call into LittleFS goes through here. When it finds something impossible on a damaged chip, it wants to stop the
 // whole program; instead we jump back to this place and leave the chip alone from then on.
 static jmp_buf way;
+static void forget();
 static void caught() { longjmp(way, 1); }
 template <class F> static int call(F f) {
   hw::alive();
@@ -60,6 +61,7 @@ template <class F> static int call(F f) {
   hw::onAssert = caught; began = hw::millis();
   int r = f();
   hw::onAssert = nullptr;
+  if (r == LFS2_ERR_IO) forget();
   return r;
 }
 static bool failed(int error, bool writing = false) {   // notes the reason; true when there was one
@@ -122,26 +124,37 @@ size_t used() { look(); return works ? usedBytes : 0; }
 // ---- Open files ----
 struct File {
   lfs2_file_t f; lfs2_file_config config; lfs2_attr attribute;
-  uint32_t sum; bool isNew; char name[LONGEST];
+  uint32_t sum; bool isNew, replaces; char name[LONGEST];
   File *next;
   uint8_t buffer[CACHE];
 };
 static File *first = nullptr;
+// LittleFS notes which place of the chip it has in memory before it reads it, and the note stays when reading or writing fails.
+// Then it takes old bytes for that place: it did not find files that were there, and could even save on top of them
+static void forget() {
+  fs.rcache.block = fs.pcache.block = ~0u;
+  for (File *f = first; f; f = f->next) if (!f->isNew && !(f->f.flags & LFS2_F_INLINE)) f->f.cache.block = ~0u;
+}
 
 static bool goodName(const char *name) {
   if (name[0] && name[0] != '/' && strlen(name) < (size_t)LONGEST && !strstr(name, "..") && !strchr(name, '~')) return true;
   reason = "this is not a good name";
   return false;
 }
-// A new file is first called "~" in the same folder, and gets its name when it is complete
-static void unfinished(const char *name, char *out) { const char *s = strrchr(name, '/'); int n = s ? s + 1 - name : 0; memcpy(out, name, n); strcpy(out + n, "~"); }
-static void clean(const char *folder, int deep) {   // what a power cut left unfinished, here and in the folders inside
-  char name[LONGEST]; snprintf(name, sizeof name, "%s/~", folder);
+// While a file is written, LittleFS leaves the old one with this name alone. Size, blocks and checksum change in one step, when
+// it is closed. Only a new name is there from the start: empty, and without a checksum. So that is what a power cut leaves.
+// (Before, files were written as "~" and then renamed. But when the list of a folder was full, that took this LittleFS many seconds)
+static void clean(const char *folder, int deep) {   // removes that, here and in the folders inside
+  char name[LONGEST]; snprintf(name, sizeof name, "%s/~", folder); uint32_t s;
   if (works) call([&] { lfs2_info i; return lfs2_stat(&fs, name, &i) ? 0 : lfs2_remove(&fs, name); });
-  Item items[64];
-  if (deep) for (int i = 0, n = list(folder, items, 64); i < n; i++) if (items[i].isFolder && snprintf(name, sizeof name, "%s/%s", folder, items[i].name) < LONGEST - 2) clean(name, deep - 1);
+  Item items[300];
+  for (int i = 0, n = list(folder, items, 300); i < n; i++) {
+    if (snprintf(name, sizeof name, "%s/%s", folder, items[i].name) >= LONGEST - 2) continue;
+    if (items[i].isFolder) { if (deep) clean(name, deep - 1); }
+    else if (!items[i].size && works && call([&] { return (int)lfs2_getattr(&fs, name, SUM, &s, 4); }) == LFS2_ERR_NOATTR) call([&] { return lfs2_remove(&fs, name); });
+  }
 }
-static File *start(const char *name, const char *path, int flags) {
+static File *start(const char *name, int flags) {
   if (!goodName(name)) return nullptr;
   if (!works) { failed(LFS2_ERR_IO); return nullptr; }
   File *f = (File *)hw::slowAlloc(sizeof(File));
@@ -149,7 +162,7 @@ static File *start(const char *name, const char *path, int flags) {
   memset(f, 0, offsetof(File, buffer));
   f->attribute = { SUM, &f->sum, 4 }; f->config = { f->buffer, &f->attribute, 1 };
   strcpy(f->name, name); f->isNew = flags != LFS2_O_RDONLY;
-  if (failed(call([&] { return lfs2_file_opencfg(&fs, &f->f, path, flags, &f->config); }), f->isNew)) { hw::slowFree(f); return nullptr; }
+  if (failed(call([&] { return lfs2_file_opencfg(&fs, &f->f, name, flags, &f->config); }), f->isNew)) { hw::slowFree(f); return nullptr; }
   f->next = first; first = f;
   return f;
 }
@@ -159,7 +172,7 @@ static int finish(File *f) {   // takes it out of the list, and gives its memory
   hw::slowFree(f);
   return r;
 }
-File *open(const char *name) { return start(name, name, LFS2_O_RDONLY); }
+File *open(const char *name) { return start(name, LFS2_O_RDONLY); }
 size_t size(const File *f) { return f->f.ctz.size; }
 uint32_t checksum(const File *f) { return f->sum; }
 size_t read(File *f, size_t at, void *to, size_t n) {
@@ -181,8 +194,9 @@ File *create(const char *name) {
     int r = call([&] { return lfs2_mkdir(&fs, path); });
     if (r != LFS2_ERR_EXIST && failed(r, true)) return nullptr;
   }
-  unfinished(name, path);
-  return start(name, path, LFS2_O_WRONLY | LFS2_O_CREAT | LFS2_O_TRUNC);
+  lfs2_info i; const bool replaces = call([&] { return lfs2_stat(&fs, name, &i); }) != LFS2_ERR_NOENT; File *f = start(name, LFS2_O_WRONLY | LFS2_O_CREAT | LFS2_O_TRUNC);
+  if (f) f->replaces = replaces;
+  return f;
 }
 bool write(File *f, const void *from, size_t n) {
   if (!works || !f->isNew) return false;
@@ -196,15 +210,15 @@ bool write(File *f, const void *from, size_t n) {
 }
 bool close(File *f) {
   if (!f->isNew) return finish(f) == 0;
-  char name[LONGEST], path[LONGEST]; strcpy(name, f->name); unfinished(name, path); looked = false;
-  const bool bad = f->f.flags & LFS2_F_ERRED;
-  if (failed(finish(f), true) || bad) { if (works) call([&] { return lfs2_remove(&fs, path); }); return false; }
-  return !failed(call([&] { return lfs2_rename(&fs, path, name); }), true);
+  char name[LONGEST]; strcpy(name, f->name); looked = false;
+  const bool replaces = f->replaces, bad = f->f.flags & LFS2_F_ERRED;   // after a mistake LittleFS closes the file, but leaves the old one as it is
+  if (!failed(finish(f), true) && !bad) return true;
+  if (!replaces && works) call([&] { return lfs2_remove(&fs, name); });
+  return false;
 }
 void abandon(File *f) {
-  char path[LONGEST]; unfinished(f->name, path); const bool isNew = f->isNew;
-  finish(f); looked = false;
-  if (isNew && works) call([&] { return lfs2_remove(&fs, path); });
+  if (f->isNew) f->f.flags |= LFS2_F_ERRED;
+  close(f);
 }
 
 // ---- Whole files ----

@@ -393,7 +393,8 @@ bool chipBegin() {
   for (int i = 0; i < 12 && !chipWorks; i++) { if (i) delay(50); chipWorks = chip().init() == 0; }
   return chipWorks = chipWorks && chip().size() == 16 * 1024 * 1024 && chip().get_erase_size() == CHIP_BLOCK;
 }
-bool chipRead(size_t at, void *to, size_t size) { return chipWorks && ours(at, size) && chip().read(to, CHIP_START + at, size) == 0; }
+// If a change took too long, the chip may still be busy. It answers a read with nonsense then, and nothing would notice that
+bool chipRead(size_t at, void *to, size_t size) { return chipWorks && ours(at, size) && chip().ready(1000) && chip().read(to, CHIP_START + at, size) == 0; }
 bool chipWrite(size_t at, const void *from, size_t size) {
   if (!chipWorks || !from || !ours(at, size)) return false;
   for (const uint8_t *p = (const uint8_t *)from; size; ) {

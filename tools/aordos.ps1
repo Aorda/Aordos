@@ -10,7 +10,7 @@
 #   aordos.ps1 do "open pong; wait 500; shot a.png; stat; log"
 #     profile 3 shows where the time goes, for 3 seconds
 #     files (how full the chip is), files list, files remove mine/NAME.luau, files setup (formats our part of an empty chip), files setup again (erases all files)
-#     for tests: files missing (restarts as if there were no chip, until the next restart), files damage NAME, files damage last NAME (its last block), files speed, files others (checksums of the parts of the chip that are not ours: they must never change)
+#     for tests: files missing (restarts as if there were no chip, until the next restart), files damage NAME, files damage last NAME (its last block), files speed, files many (150 saves in 50 files), files others (checksums of the parts of the chip that are not ours: they must never change)
 #     also: home, tap X Y, down FINGER X Y, up FINGER, key NAME down|up, time, cycle APP TIMES, state, game (speed of the running game), bench3d PARTS, restart, ping, light on|off (off: everything keeps running in the dark until somebody touches the screen), rest, finger X Y (like a real one: it also wakes the screen)
 param([Parameter(Mandatory)][string]$Command, [string]$Argument)
 $ErrorActionPreference = 'Stop'
@@ -208,6 +208,7 @@ function Get-Others { (Get-FileList | Where-Object Name -notlike 'mine/trial-*' 
 function Test-Files([int]$restarts) {   # gives a line for each test; those that begin with FAIL are counted by the caller
   if ((Get-Answer 'files') -notlike 'The files work*') { 'FAIL  the files do not work, so they were not tested'; return }
   $before = Get-Others; if ($before -match 'False') { 'FAIL  a file is damaged already:'; $before; return }
+  $port.ReadTimeout = 60000; $r = Get-Answer 'files many'; $port.ReadTimeout = 12000; "$(if ($r -like 'good*' -and (Get-Others) -eq $before) { 'ok  ' } else { 'FAIL' })  many files: $r"
   # Sudden restarts while files are saved and removed
   [void](Get-Answer 'files trial begin'); $random = New-Object Random; $bad = 0; $cuts = @{}
   for ($k = 1; $k -le $restarts; $k++) {
