@@ -423,7 +423,7 @@ CLASS(WorkspaceClass, "Workspace", ModelClass, SERVICE, WORKSPACE_MEMBERS, Works
 void Workspace::changed(const Member &) {
   if (world.physics.gravity != gravity) for (int i = 0; i < world.physics.movers.count; i++) world.physics.wake(world.physics.movers[i]->body);
   bottom = clampf(bottom, -50000, 50000);
-  world.physics.gravity = gravity; world.physics.bottom = bottom;
+  world.physics.gravity = gravity; world.physics.bottom = bottom; if (falling) world.physics.lookBelow();
 }
 static const Member CAMERA_MEMBERS[] = { STORED(Camera, cf, "CFrame", CFRAME), STORED(Camera, cf, "CoordinateFrame", CFRAME), STORED(Camera, focus, "Focus", CFRAME), STORED(Camera, fov, "FieldOfView", FLOAT), ENUMERATED(Camera, type, "CameraType", E_CameraType), STORED(Camera, subject, "CameraSubject", OBJECT), READABLE("ViewportSize", VECTOR2, [](const Object &) { Value v = Value::of(V3{ 800, 480, 0 }); v.type = Type::VECTOR2; return v; }) };
 CLASS(CameraClass, "Camera", PVInstanceClass, NEW, CAMERA_MEMBERS, Camera);

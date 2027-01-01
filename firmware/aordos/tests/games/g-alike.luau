@@ -2,6 +2,7 @@
 --@name Test: parts that look alike
 --@hidden
 --@expect alike: 0 wrong
+--@keeps-running
 -- Parts share what they have in common. Nobody may notice that from a script
 local floor = Instance.new("Part")   -- for the player
 floor.Anchored, floor.Size, floor.Parent = true, Vector3.new(100, 1, 100), workspace

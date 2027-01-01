@@ -38,8 +38,8 @@ struct Numbers { int parts, objects, drawn; float scriptMs, physicsMs, renderMs,
 Numbers numbers();
 // Milliseconds: to work out what moves together, to choose and sort what is drawn, to draw it. And how often the first had to
 // be done since the game began, how many loose pieces there are, and how many of them move
-struct Costs { float arrange, prepare, draw; int arranged, pieces, awake, leftOut; };   // leftOut: small parts for which there was no time in the last picture
-Costs costs();                    // measures it now, for "aordos.ps1 do costs"
+struct Costs { float arrange, prepare, draw; int arranged, pieces, awake, leftOut, parts; float speed, spare; const char *name; };   // leftOut: small parts for which there was no time in the last picture
+Costs costs();                    // measures it now, for "aordos.ps1 do costs". parts, speed, name: of the largest piece that moves. spare: see Physics
 
 }
 }

@@ -668,6 +668,7 @@ static void drawItems(Scene &scene) {
 }
 // What will there be time for in the next picture?
 static void plan(const Scene &scene, uint32_t began) {
+  static float own = 0; const uint32_t start = hw::micros();   // planning takes time too, up to 2 ms. That of the last picture is close enough
   for (float &k : detail.many) k = 0;
   if (inView >= 60) findWalls(); else walls = false;
   for (int i = 0; i < inView; i++) {
@@ -675,8 +676,9 @@ static void plan(const Scene &scene, uint32_t began) {
     if (t.step < LARGE) detail.many[t.step] += walls && wall[t.x][t.y] >= t.near && wall[x1][t.y] >= t.near && wall[t.x][y1] >= t.near && wall[x1][y1] >= t.near ? COVERED : 1;
   }
   for (int k = LARGE; k > 0; k--) detail.many[k - 1] += detail.many[k];
-  const float us = pace > 0 ? (float)clockAt(count) : (float)(hw::micros() - began);
+  const float us = pace > 0 ? (float)clockAt(count) : (float)(start - began) + own;
   detail.choose(us, scene.view.cf.p, ahead);
+  own = (float)(hw::micros() - start);
 }
 
 void draw(Scene &scene) {

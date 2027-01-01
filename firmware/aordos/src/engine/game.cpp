@@ -21,6 +21,7 @@ static Controls shown;
 static struct { enum Job : uint8_t { NONE, STICK, JUMP, LOOK } job; int x, y; InputObject *object; float moved; double since; bool holds; } fingers[5];
 static bool held[8];              // forward, back, left, right, jump, and the arrow keys
 static Numbers count; static uint32_t renderUs = 0;   // for the last picture, or 0 if there was none since
+static bool first = false;        // the first picture also holds all the seconds of opening
 
 // ---- Messages, for the app and for "aordos.ps1 log" ----
 static const int KEPT = 12;
@@ -42,7 +43,7 @@ static Humanoid *human() {
 
 bool open(const char *name, const char *source, size_t size, char *error, int errorSize, place::Source *level, void (*tell)(float)) {
   close();
-  stopped[0] = 0; written = 0; leftover = 0; yaw = 0; pitch = -0.35f; zoom = seen = 14; turnX = turnY = 0; followed = 0; pressing = false;
+  first = true; stopped[0] = 0; written = 0; leftover = 0; yaw = 0; pitch = -0.35f; zoom = seen = 14; turnX = turnY = 0; followed = 0; pressing = false;
   memset(fingers, 0, sizeof fingers); memset(held, 0, sizeof held); shown = {}; count = {};
   auto fail = [&](const char *why) { snprintf(error, errorSize, "%s", why); close(); return false; };
   render::begin(); drawing = true;
@@ -316,7 +317,7 @@ void render() {
   render::draw(world->scene);
   renderUs = hw::micros() - t0; smooth(count.renderMs, renderUs);
 }
-void pictureTook(uint32_t us) { if (world && renderUs) render::restTook(us > renderUs ? us - renderUs : 1); renderUs = 0; }
+void pictureTook(uint32_t us) { if (world && renderUs && !first) render::restTook(us > renderUs ? us - renderUs : 1); if (renderUs) first = false; renderUs = 0; }
 void show() {
   if (!world) return;
   hw::frame();   // waits until it is free, which is not part of the copy
@@ -345,9 +346,10 @@ Numbers numbers() {
   return n;
 }
 Costs costs() {
-  Costs c = { 0, render::stats.sortUs / 1000.0f, render::stats.drawUs / 1000.0f, 0, 0, 0, render::stats.leftOut };
+  Costs c = { 0, render::stats.sortUs / 1000.0f, render::stats.drawUs / 1000.0f, 0, 0, 0, render::stats.leftOut, 0, 0, 1, "" };
   if (world) {
-    const Physics &p = world->physics; c.arranged = p.arranged; c.pieces = p.movers.count; for (int i = 0; i < c.pieces; i++) c.awake += !p.movers[i]->asleep;
+    const Physics &p = world->physics; c.arranged = p.arranged; c.pieces = p.movers.count; c.spare = p.spare;
+    for (int i = 0; i < c.pieces; i++) { const Mover &m = *p.movers[i]; if (m.asleep) continue; c.awake++; if (m.parts.count > c.parts) { c.parts = m.parts.count; c.speed = length(m.velocity); if (Object *o = (Object *)world->scene[m.body].owner) c.name = o->name(); } }
     const uint32_t t = hw::micros(); if (!world->physics.arrange()) world->jointsChanged = true; c.arrange = (hw::micros() - t) / 1000.0f;
   }
   return c;

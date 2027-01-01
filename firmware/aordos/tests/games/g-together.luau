@@ -2,6 +2,7 @@
 --@name Test: a game and its objects share the memory
 --@hidden
 --@expect together: ok
+--@keeps-running
 -- What scripts hold, the engine cannot have. Full memory must be an error that the script can handle, and never the end of the game
 local folder = Instance.new("Folder")
 folder.Parent = workspace

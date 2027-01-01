@@ -362,23 +362,23 @@ void Physics::wakeDisturbed() {
 }
 
 void Physics::moveLoose() {
-  looseTouch.count = 0;
+  looseTouch.count = bumped.count = 0;
   wakeDisturbed();
   bool any = false;
-  for (int i = 0; i < movers.count; i++) { Mover &m = *movers[i]; if (m.asleep) continue; m.before = scene[m.body].cf; if (m.moves()) { m.velocity.y -= gravity * STEP; any = true; m.busy = false; } }
+  for (int i = 0; i < movers.count; i++) { Mover &m = *movers[i]; if (m.asleep) continue; m.before = scene[m.body].cf; if (m.moves()) { m.velocity = slowed(m.velocity); m.velocity.y -= gravity * STEP; any = true; m.busy = false; } }
   if (!any) { remember(); return; }
-  List<int> bumped;
   for (int i = 0; i < movers.count; i++) {
     Mover &m = *movers[i];
     if (!m.moves()) continue;
-    const float r = 0.1f + AHEAD + length(m.velocity) * STEP;
+    const float r = 0.1f + AHEAD + length(m.velocity) * STEP; const V3 way = m.velocity * STEP; const bool fast = r > 10;   // very fast: only what lies along its way
+    const Box out = fast ? Box{ fminf(way.x, 0) - 1, fminf(way.y, 0) - 1, fminf(way.z, 0) - 1, fmaxf(way.x, 0) + 1, fmaxf(way.y, 0) + 1, fmaxf(way.z, 0) + 1 } : Box{ -r, -r, -r, r, r, r };
     auto stranger = [&](int o) {   // does this piece have to look at it at all?
       const Body &q = scene[o];
       if ((!q.solid && !q.touchable) || q.root == m.body || (!q.anchored && !q.group && (m.flying > 0 || (q.mover && q.mover->flying > 0)))) return false;
       return !q.mover || !q.mover->moves() || q.mover->body > m.body;   // otherwise that pair was already looked at from the other side. By their numbers: where they lie in memory is chance
     };
     int around[128], n = 0; bool all = true;
-    auto search = [&](const Box &x) { n = 0; all = true; near(x.x0 - r, x.z0 - r, x.x1 + r, x.z1 + r, [&](int o) { if (!stranger(o)) return; if (n < 128) around[n++] = o; else all = false; }, x.y0 - r, x.y1 + r); };
+    auto search = [&](const Box &x) { n = 0; all = true; near(x.x0 + out.x0, x.z0 + out.z0, x.x1 + out.x1, x.z1 + out.z1, [&](int o) { if (!stranger(o)) return; if (n < 128) around[n++] = o; else all = false; }, x.y0 + out.y0, x.y1 + out.y1); };
     // Around most pieces there is little. Then it is found once, and not again for each part
     search(wholeOf(m)); const bool once = all || m.parts.count == 1;
     for (int k = 0; k < m.parts.count; k++) {
@@ -387,7 +387,7 @@ void Physics::moveLoose() {
       if (!once) search(x);
       for (int j = 0; j < n; j++) {
         const int o = around[j]; const Box &y = boxes[o];
-        if (x.x0 - r > y.x1 || x.x1 + r < y.x0 || x.z0 - r > y.z1 || x.z1 + r < y.z0 || x.y0 - r > y.y1 || x.y1 + r < y.y0) continue;
+        if (x.x0 + out.x0 > y.x1 || x.x1 + out.x1 < y.x0 || x.z0 + out.z0 > y.z1 || x.z1 + out.z1 < y.z0 || x.y0 + out.y0 > y.y1 || x.y1 + out.y1 < y.y0) continue;
         Body &q = scene[o]; const V3 d = q.cf.p - b.cf.p; const float s = q.radius + b.radius + r;
         if (dot(d, d) >= s * s) continue;
         if (b.solid && q.solid) {
@@ -429,7 +429,6 @@ void Physics::moveLoose() {
     m.squeezed = false;
     if (m.calm > 0.5f) { m.sleep(b.cf); m.velocity = m.spin = {}; for (int k = 0; k < m.parts.count; k++) scene.still(m.parts[k]); }
   }
-  for (int i = 0; i < bumped.count; i++) wake(bumped[i]);
   remember();
 }
 

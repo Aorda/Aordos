@@ -196,9 +196,10 @@ void Physics::walk(Walker &w) {
   if (w.jump && (w.grounded || w.sinceGround < 0.08f) && w.velocity.y < w.jumpSpeed * 0.5f) { w.velocity.y = w.jumpSpeed; w.grounded = false; w.sinceGround = 1; w.jumped = true; }
   if (!w.grounded) w.velocity.y = fmaxf(w.velocity.y - gravity * STEP, -400);
   // Move in pieces shorter than the capsule is wide, so nothing is jumped over
+  w.velocity = slowed(w.velocity);
   V3 way = w.velocity * STEP; if (w.grounded) way.y = 0;
   { const V3 to = p + way; gather({ fminf(p.x, to.x) - 4, fminf(p.y, to.y) - w.height - 2.5f, fminf(p.z, to.z) - 4, fmaxf(p.x, to.x) + 4, fmaxf(p.y, to.y) + TOP + 2, fmaxf(p.z, to.z) + 4 }); }
-  int parts = 1 + (int)(length(way) / 0.7f);
+  const int parts = 1 + (int)(length(way) / 0.7f);
   for (int i = 0; i < parts; i++) { p += way * (1.0f / parts); collide(w, p); }
 
   // The legs: rays down from the knees, at the middle and four sides
@@ -303,6 +304,7 @@ void Physics::step() {
   holdJoints(false);
   for (int i = 0; i < movers.count; i++) { Mover &m = *movers[i]; if (m.changed && !m.asleep) { m.changed = false; weigh(m); } }
   contacts();
+  for (int i = 0; i < bumped.count; i++) if (scene[bumped[i]].used) wake(bumped[i]);
   // Below the bottom of the world? Tell last, because this removes bodies
   List<int> gone; const bool other = bottom != checkedBottom; checkedBottom = bottom;
   for (int i = 0; i < movers.count; i++) if (!movers[i]->asleep || other) for (int k = 0; k < movers[i]->parts.count; k++) if (scene[movers[i]->parts[k]].cf.p.y < bottom) gone.add(movers[i]->parts[k]);

@@ -72,9 +72,14 @@ protected:
 class Physics {
 public:
   static constexpr float STEP = 1 / 60.0f;
+  // Studs per second. Old scripts make a ball faster with every touch: the puck in Vacation Sim reached 58 million, and whatever
+  // is fast has to look far ahead
+  static constexpr float FASTEST = 3000;
+  static V3 slowed(V3 v) { const float l = length(v); return l < FASTEST ? v : l < 1e18f ? v * (FASTEST / l) : V3{}; }   // also when it is no number
   Scene &scene;
   ContactListener *listener = nullptr;
   float gravity = 196.2f, bottom = -500;
+  void lookBelow() { checkedBottom = NAN; }   // call when what lies below the bottom should go, also if it lies still
   float spare = 1;                // below 1, fewer pieces may move in one step. For whoever knows the clock: see game.cpp
   List<Walker *> walkers; List<Joint *> joints; List<Mover *> movers;
 
@@ -129,7 +134,8 @@ private:
   struct Found { int ia, ib; V3 at, n; float depth; }; List<Found> found;   // all points where something touches, before choosing
   struct Old { int ia, ib; V3 at, rub; float sumN; }; List<Old> old;   // the answers of the last step
   List<Contact> hits; List<Pair> looseTouch;
-  float checkedBottom = 0;                                // what sleeps does not fall, and only has to be looked at when this changes
+  float checkedBottom = NAN;                              // what sleeps does not fall, and only has to be looked at when this changes
+  List<int> bumped;                                       // asleep until the end of this step, because nobody has looked what they touch
   int atOnce = 1 << 20, whose = 0, pairs = 0;             // how many pieces may move in one step, whose turn it is, and how often two bodies were looked at closely
   List<int> fresh; bool staleBonds = false;               // staleBonds: some belong to bodies that are gone
   bool put(int body); void takeOut(int body); bool freeze(); bool alone(int body); void dropMover(int body); void tidyBonds();
