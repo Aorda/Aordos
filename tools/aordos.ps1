@@ -10,7 +10,7 @@
 #   aordos.ps1 do "open pong; wait 500; shot a.png; stat; log"
 #     profile 3 shows where the time goes, for 3 seconds
 #     files (how full the chip is), files list, files remove mine/NAME.luau, files setup (formats our part of an empty chip), files setup again (erases all files)
-#     for tests: files missing (restarts as if there were no chip, until the next restart), files damage NAME, files speed
+#     for tests: files missing (restarts as if there were no chip, until the next restart), files damage NAME, files damage last NAME (its last block), files speed, files many (150 saves in 50 files), files others (checksums of the parts of the chip that are not ours: they must never change)
 #     also: home, tap X Y, down FINGER X Y, up FINGER, key NAME down|up, time, cycle APP TIMES, state, game (speed of the running game), bench3d PARTS, restart, ping, light on|off (off: everything keeps running in the dark until somebody touches the screen), rest, finger X Y (like a real one: it also wakes the screen)
 param([Parameter(Mandatory)][string]$Command, [string]$Argument)
 $ErrorActionPreference = 'Stop'
@@ -67,8 +67,8 @@ function Invoke-Upload {
     if ($try -lt 3) { 'The upload did not start, trying again.'; Start-Sleep 3 }
   }
   if ($LASTEXITCODE) { $log | Select-Object -Last 8; throw 'The upload failed.' }
-  'Uploaded.'
-  for ($i = 0; $i -lt 40; $i++) { Start-Sleep -Milliseconds 250; try { Open-Giga; break } catch { if ($i -eq 39) { throw } } }
+  $ErrorActionPreference = 'Stop'; 'Uploaded.'
+  Wait-Giga
   try { Send-Line 'time'; Invoke-Sync } finally { $port.Close() }
 }
 
@@ -117,7 +117,7 @@ function Get-SystemFiles {   # what the folder "system" should hold
   foreach ($f in Get-ChildItem "$sketch\games\*.rbxl") { $all["system/$($f.Name)"] = Get-PackedPlace $f.FullName }
   foreach ($f in Get-ChildItem "$sketch\pictures\*.jpg") { $all["system/pictures/$($f.Name)"] = [IO.File]::ReadAllBytes($f.FullName) }
   $all['system/CLASSIC-LEVELS.md'] = [IO.File]::ReadAllBytes("$sketch\games\CLASSIC-LEVELS.md")   # the licence and the makers' names belong to the levels
-  foreach ($n in $all.Keys) { if ($n.EndsWith('.luau') -and [IO.Path]::GetFileNameWithoutExtension($n).Length -gt 15) { throw "$n`: the name may have up to 15 characters" } }
+  foreach ($n in $all.Keys) { $leaf = Split-Path $n -Leaf; if ($leaf -notmatch $(if ($leaf -match '\.(luau|rbxl)$') { '^[a-z0-9_-]{1,15}\.\w+$' } else { '^[a-z0-9_-][a-z0-9._-]{0,38}$' })) { throw "$leaf`: the name may only have letters, digits, - and _, and up to 15 of them for an app or a game" } }
   $all
 }
 function Get-FileList { $port.WriteLine('files list'); while (($r = $port.ReadLine()) -ne 'END') { if ($r -notmatch '^(\S+) (\d+) ([0-9a-f]{8}) (good|damaged)$') { throw "Unexpected answer: $r" }; [pscustomobject]@{ Name = $Matches[1]; Size = [int]$Matches[2]; Sum = $Matches[3]; Good = $Matches[4] -eq 'good' } } }
@@ -127,32 +127,40 @@ function Send-File([string]$name, [byte[]]$bytes) {
   [void]$port.ReadLine(); $r = $port.ReadLine(); if ($r -ne 'OK') { throw "$name`: $r" }
 }
 function Invoke-Sync {
-  $r = Get-Answer 'files'; if ($r -notmatch '^The files work|is empty') { "No files were sent. $r"; return }
-  $want = Get-SystemFiles; $have = @{}; $sent = 0; $removed = 0; $size = 0; $clock = [Diagnostics.Stopwatch]::StartNew()
-  $there = @(Get-FileList); foreach ($f in $there) { $have[$f.Name] = $f }
-  foreach ($f in $there) {
-    if ($f.Name -like 'system/*' -and -not $want.Contains($f.Name)) { $r = Get-Answer "files remove $($f.Name)"; if ($r -ne 'OK') { throw "$($f.Name): $r" }; $removed++; "  removed $($f.Name)" }
-    elseif (-not $f.Good -and $f.Name -like 'mine/*') { "  $($f.Name) is damaged. It is your own file: put it there again, or remove it" }
+  $r = Get-Answer 'files'; if ($r -notmatch '^The files work|aordos\.ps1 sync$' -or $r -match 'files setup') { "No files were sent. $r"; return }
+  $want = Get-SystemFiles; $have = New-Object Collections.Hashtable; $size = 0; $clock = [Diagnostics.Stopwatch]::StartNew()
+  $mark = 'system/incomplete'   # lies there during a sync, so that Aordos can tell when one was not finished
+  $there = @(Get-FileList); foreach ($f in $there) { if ($f.Good) { $have[$f.Name] = $f.Sum } }
+  # Damaged files are removed before anything is sent: one of them can keep LittleFS from saving at all
+  $gone = @($there | Where-Object { $_.Name -like 'system/*' -and $_.Name -ne $mark -and (-not $want.Contains($_.Name) -or -not $_.Good) })
+  $new = @($want.Keys | Where-Object { $have[$_] -ne (Get-Sum $want[$_]) })
+  $there | Where-Object { -not $_.Good -and $_.Name -like 'mine/*' } | ForEach-Object { "  $($_.Name) is damaged. It is your own file, so it stays. Remove it with: aordos.ps1 do `"files remove $($_.Name)`", then put it there again. Until then, saving other files may fail" }
+  if ($gone -or $new -or $there.Name -contains $mark) {
+    try {
+      Send-File $mark ([byte[]](, 49))
+      foreach ($f in $gone) { Remove-File $f.Name; "  removed $($f.Name)$(if (-not $f.Good) { ', it was damaged' })" }
+      foreach ($n in $new) { Send-File $n $want[$n]; $size += $want[$n].Length; '  sent {0}, {1:N0} bytes' -f $n, $want[$n].Length }
+      Remove-File $mark
+    } finally { try { $r = Get-Answer 'files done' } catch {} }   # also after a mistake, because the list of apps has changed
   }
-  foreach ($n in $want.Keys) {
-    if ($have[$n] -and $have[$n].Good -and $have[$n].Sum -eq (Get-Sum $want[$n])) { continue }
-    Send-File $n $want[$n]; $sent++; $size += $want[$n].Length; '  sent {0}, {1:N0} bytes' -f $n, $want[$n].Length
-  }
-  if ($sent -or $removed) { $r = Get-Answer 'files done' }
   $mine = @($there | Where-Object Name -like 'mine/*')
-  'Files: {0} of Aordos with {1:N0} KB, {2} of your own with {3:N0} KB. Sent {4} ({5:N0} KB in {6:N0} s), removed {7}. {8}' -f $want.Count, (($want.Values | ForEach-Object Length | Measure-Object -Sum).Sum / 1KB), $mine.Count, (($mine | Measure-Object Size -Sum).Sum / 1KB), $sent, ($size / 1KB), $clock.Elapsed.TotalSeconds, $removed, $r
+  'Files: {0} of Aordos with {1:N0} KB, {2} of your own with {3:N0} KB. Sent {4} ({5:N0} KB in {6:N0} s), removed {7}. {8}' -f $want.Count, (($want.Values | ForEach-Object Length | Measure-Object -Sum).Sum / 1KB), $mine.Count, (($mine | Measure-Object Size -Sum).Sum / 1KB), $new.Count, ($size / 1KB), $clock.Elapsed.TotalSeconds, $gone.Count, $r
 }
+function Remove-File([string]$name) { $r = Get-Answer "files remove $name"; if ($r -ne 'OK') { throw "$name`: $r" } }
 function Send-Own([string]$file) {
   $full = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($file)
-  if ($full -notmatch '\.(luau|rbxl)$' -or -not (Test-Path $full)) { throw 'Give a .luau or .rbxl file.' }
-  $id = [IO.Path]::GetFileNameWithoutExtension($full).ToLower() -replace '[^a-z0-9_-]', ''; if ($id.Length -gt 15) { $id = $id.Substring(0, 15) }
-  if (-not $id -or $id -in $BUILT_IN) { throw "This name belongs to Aordos: $id" }
+  if ($full -notmatch '\.(luau|rbxl)$' -or -not (Test-Path -LiteralPath $full)) { throw 'Give a .luau or .rbxl file.' }
+  # A name is never shortened: two files could become the same one, and the second would replace the first
+  $id = [IO.Path]::GetFileNameWithoutExtension($full).ToLowerInvariant(); if ($id -cnotmatch '^[a-z0-9_-]{1,15}$') { throw "Give the file another name first: up to 15 characters, and only letters, digits, - and _ (this one has $($id.Length): $id)" }
+  if ($id -in $BUILT_IN) { throw "This name belongs to Aordos: $id" }
+  $send = [ordered]@{}; $isGame = $false
   foreach ($end in '.luau', '.rbxl') {
-    $f = [IO.Path]::ChangeExtension($full, $end); if (-not (Test-Path $f)) { continue }
-    $bytes = if ($end -eq '.rbxl') { Get-PackedPlace $f } else { [Text.Encoding]::UTF8.GetBytes((Get-Text $f)) }
-    Send-File "mine/$id$end" $bytes; 'sent mine/{0}{1}, {2:N0} bytes' -f $id, $end, $bytes.Length
+    $f = [IO.Path]::ChangeExtension($full, $end); if (-not (Test-Path -LiteralPath $f)) { continue }
+    if ($end -eq '.rbxl') { $isGame = $true; $send["mine/$id$end"] = Get-PackedPlace $f } else { $t = Get-Text $f; $isGame = $t -match '(?m)^--@game'; $send["mine/$id$end"] = [Text.Encoding]::UTF8.GetBytes($t) }
   }
-  Get-Answer 'files done'
+  if ($isGame -and (Test-Path "$sketch\apps\$id.luau")) { throw "A game cannot be called $id, because it would take the place of the app with this name" }
+  try { foreach ($n in $send.Keys) { Send-File $n $send[$n]; 'sent {0}, {1:N0} bytes' -f $n, $send[$n].Length } } finally { try { $r = Get-Answer 'files done' } catch { $r = 'The GIGA does not answer' } }
+  $r
 }
 # Asks the GIGA where its processor spends the time, and looks up the names. Needs the build that is running on the GIGA
 function Show-Profile([int]$seconds) {
@@ -192,14 +200,15 @@ function Send-Line([string]$line) {
 
 function Get-Answer([string]$line) { $port.WriteLine($line); $port.ReadLine() }
 function Get-Log { $port.WriteLine('log'); while (($r = $port.ReadLine()) -ne 'END') { $r } }
-function Wait-Giga {   # after a restart
+function Wait-Giga {   # after a restart. Late answers to earlier tries are thrown away, or every later answer would belong to the question before
   try { $port.Close() } catch {}
-  for ($i = 0; ; $i++) { Start-Sleep -Milliseconds 300; try { Open-Giga; return } catch { if ($i -eq 50) { throw 'The GIGA did not come back.' } } }
+  for ($i = 0; ; $i++) { Start-Sleep -Milliseconds 300; try { Open-Giga; Start-Sleep -Milliseconds 200; $port.DiscardInBuffer(); return } catch { if ($i -eq 50) { throw 'The GIGA did not come back.' } } }
 }
 function Get-Others { (Get-FileList | Where-Object Name -notlike 'mine/trial-*' | ForEach-Object { "$($_.Name) $($_.Size) $($_.Sum) $($_.Good)" }) -join "`n" }
 function Test-Files([int]$restarts) {   # gives a line for each test; those that begin with FAIL are counted by the caller
   if ((Get-Answer 'files') -notlike 'The files work*') { 'FAIL  the files do not work, so they were not tested'; return }
   $before = Get-Others; if ($before -match 'False') { 'FAIL  a file is damaged already:'; $before; return }
+  $port.ReadTimeout = 60000; $r = Get-Answer 'files many'; $port.ReadTimeout = 12000; "$(if ($r -like 'good*' -and (Get-Others) -eq $before) { 'ok  ' } else { 'FAIL' })  many files: $r"
   # Sudden restarts while files are saved and removed
   [void](Get-Answer 'files trial begin'); $random = New-Object Random; $bad = 0; $cuts = @{}
   for ($k = 1; $k -le $restarts; $k++) {
@@ -210,13 +219,21 @@ function Test-Files([int]$restarts) {   # gives a line for each test; those that
   if (-not $bad) { 'ok    {0} sudden restarts ({1}): every file is the old or the new one, all others are unharmed' -f $restarts, (($cuts.GetEnumerator() | Sort-Object Name | ForEach-Object { "$($_.Value) while $($_.Name)" }) -join ', ') }
   foreach ($n in 'a', 'b') { [void](Get-Answer "files remove mine/trial-$n.bin") }
   # A damaged file
-  Send-File 'mine/spoiled.luau' ([Text.Encoding]::UTF8.GetBytes("--@name Spoiled`nlocal app = {}`n" + ("-- nothing`n" * 600) + "return app`n")); [void](Get-Answer 'files done'); [void](Get-Answer 'files damage mine/spoiled.luau'); [void](Get-Log)
+  $text = [Text.Encoding]::UTF8.GetBytes("--@name Spoiled`nlocal app = {}`n" + ("-- nothing`n" * 600) + "return app`n")
+  Send-File 'mine/spoiled.luau' $text; [void](Get-Answer 'files done'); [void](Get-Answer 'files damage mine/spoiled.luau'); [void](Get-Log)
   $seen = (Get-FileList | Where-Object Name -eq 'mine/spoiled.luau').Good -eq $false; Send-Line 'open spoiled'; Start-Sleep 1; $state = Get-Answer 'state'; $log = (Get-Log) -join ' '
   "$(if ($seen -and $state -eq 'spoiled failed' -and $log -like '*it is damaged*') { 'ok  ' } else { 'FAIL' })  a damaged file: $log"
   Send-Line 'home'; [void](Get-Answer 'files remove mine/spoiled.luau'); [void](Get-Answer 'files done')
-  # Without the chip
-  [void](Get-Answer 'files missing'); Start-Sleep -Milliseconds 500; Wait-Giga; $r = Get-Answer 'files'; $state = Get-Answer 'state'; $pong = Get-Answer 'open pong'; $sys = Get-Answer 'open system'; Start-Sleep 1; $open = Get-Answer 'state'; $setup = Get-Answer 'files setup again'; $fps = Get-Answer 'stat'
-  "$(if ($r -like '*does not answer*' -and $state -eq 'home running' -and $pong -like 'ERR*' -and $sys -eq 'OK' -and $open -eq 'system running' -and $setup -like 'ERR*') { 'ok  ' } else { 'FAIL' })  without the chip: $state, $open, pong: $pong, setup: $setup"
+  # A file whose way from block to block is lost: from the next start on, LittleFS can save nothing more. A sync must repair that
+  [void](Get-Answer 'files damage last system/feed-okan.luau'); [void](Get-Answer 'restart'); Start-Sleep -Milliseconds 500; Wait-Giga; $state = Get-Answer 'files'; try { Send-File 'mine/spoiled.luau' $text; $r = 'saving worked' } catch { $r = "$_" }
+  $done = @(Invoke-Sync)[-1]; $same = (Get-Others) -eq $before
+  "$(if ($state -like 'A file on the built-in chip is damaged*' -and $r -like '*is in the way*' -and $done -like '*The files work*' -and $same) { 'ok  ' } else { 'FAIL' })  a file with a lost block: $r | after a sync: $($done -replace '^.*(?=Sent)')"
+  # Without the chip. Never send "files setup again" from here: if the chip were not hidden, that would erase the user's own files
+  [void](Get-Answer 'files missing'); Start-Sleep -Milliseconds 500; Wait-Giga; $r = Get-Answer 'files'
+  if ($r -notlike '*does not answer*') { "FAIL  the chip should be hidden now: $r" } else {
+    $state = Get-Answer 'state'; $pong = Get-Answer 'open pong'; $sys = Get-Answer 'open system'; Start-Sleep 1; $open = Get-Answer 'state'; $setup = Get-Answer 'files setup'
+    "$(if ($state -eq 'home running' -and $pong -like 'ERR*' -and $sys -eq 'OK' -and $open -eq 'system running' -and $setup -like 'ERR*') { 'ok  ' } else { 'FAIL' })  without the chip: $state, $open, pong: $pong, setup: $setup"
+  }
   [void](Get-Answer 'restart'); Start-Sleep -Milliseconds 500; Wait-Giga; $same = (Get-Others) -eq $before
   "$(if ($same) { 'ok  ' } else { 'FAIL' })  afterwards: $(Get-Answer 'files')"
 }

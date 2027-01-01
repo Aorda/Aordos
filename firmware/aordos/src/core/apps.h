@@ -20,6 +20,7 @@ struct App {
   enum From : uint8_t { PROGRAM, SYSTEM, MINE, PUSHED } from;   // where it lies: in the program, in one of the two folders, or in the memory until the next restart
   bool hasText, hasLevel;            // on the chip: is there a .luau, and a .rbxl (a Roblox place file)?
   const char *source; size_t size;   // nullptr for what lies on the chip
+  bool outdated;                     // pushed, but a newer one was stored on the chip since then
 };
 
 // The text and the level of an app, in the memory for a short time
@@ -35,4 +36,5 @@ void giveBack(Content &c);    // right after they were used
 // Adds an app, or replaces the one with the same id, until the next restart. Takes over the source,
 // which must come from hw::slowAlloc. Returns nullptr when the list is full.
 App *install(const char *id, char *source, size_t size);
+void stored(const char *file);   // a file came to the chip: if an app with its name was pushed earlier, begin() drops that one
 }

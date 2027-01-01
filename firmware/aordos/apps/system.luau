@@ -17,7 +17,7 @@
 --@part Block 0.75,2.05,0.96 1.1,0.62,0.3 #F5EFE1 -7,0,0
 --@part Block 2.25,2.05,0.96 1.1,0.62,0.3 #F5EFE1 -7,0,0
 --@part Block 0,1.15,1.07 3.6,0.6,0.3 #F5EFE1 -7,0,0
--- The workshop of Aordos. Four glass tubes show how full its storage and memory are, right now.
+-- The workshop of Aordos. Five glass tubes show how full its storage and memory are, right now.
 
 local app = {}
 
@@ -37,13 +37,15 @@ local PER_STUD = FOCUS / (FAR - TUBE_Z)
 
 local function kb(bytes)
 	if bytes < 1024 * 1024 then return string.format("%dKB", bytes // 1024) end
-	return string.format("%.1fMB", bytes / 1024 / 1024)
+	local s = string.gsub(string.format("%.1fMB", bytes / 1024 / 1024), "%.0MB", "MB")
+	return s
 end
 local TUBES = {
-	{ name = { "Program", "storage" }, x = 386, color = "#FFC93C", light = "#FFE9A0", read = function(i) return i.programSize, i.programSpace end },
-	{ name = { "Slow", "memory" }, x = 498, color = "#3FB6F2", light = "#B5E8FF", read = function(i) return i.slowMemory, i.slowMemoryTotal end },
-	{ name = { "Fast", "memory" }, x = 610, color = "#FF6FA8", light = "#FFC4DC", read = function(i) return i.fastMemoryTotal - i.fastMemoryFree, i.fastMemoryTotal end },
-	{ name = { "This", "app" }, x = 722, color = "#4CD98A", light = "#BFF5D6", read = function(i) return i.appMemory, i.appMemoryLimit end },
+	{ name = { "Program", "storage" }, x = 324, color = "#FFC93C", light = "#FFE9A0", read = function(i) return i.programSize, i.programSpace end },
+	{ name = { "Built-in", "chip" }, x = 428, color = "#FF9A3C", light = "#FFD7A8", read = function(i) return i.chipUsed, i.chipSpace end },
+	{ name = { "Slow", "memory" }, x = 532, color = "#3FB6F2", light = "#B5E8FF", read = function(i) return i.slowMemory, i.slowMemoryTotal end },
+	{ name = { "Fast", "memory" }, x = 636, color = "#FF6FA8", light = "#FFC4DC", read = function(i) return i.fastMemoryTotal - i.fastMemoryFree, i.fastMemoryTotal end },
+	{ name = { "This", "app" }, x = 740, color = "#4CD98A", light = "#BFF5D6", read = function(i) return i.appMemory, i.appMemoryLimit end },
 }
 
 ---------------------------------------------------------------- The workshop, drawn once
@@ -63,33 +65,33 @@ for i = -3, 3 do part(room, "Block", i * 3.1, -0.4, 5.72, 0.07, 4, 0.04, "#8C4F2
 
 -- tools on the wall
 local function hang(x, y) part(room, "Cylinder", x, y, -7.6, 0.4, 0.14, 0.14, "#C9CEDC", FACING) end
-hang(-9.4, 12)
-part(room, "Block", -9.4, 10.6, -7.6, 0.34, 2.6, 0.2, "#C07A41") -- hammer
-part(room, "Block", -9.4, 11.8, -7.55, 1.7, 0.62, 0.3, "#5A6178")
-part(room, "Wedge", -10.35, 11.8, -7.55, 0.3, 0.62, 0.7, "#5A6178", vec(0, 90, 0))
-hang(-7.3, 12)
-part(room, "Block", -7.3, 10.7, -7.6, 0.42, 2.2, 0.16, "#C9CEDC", vec(0, 0, 8)) -- wrench
-part(room, "Cylinder", -7.46, 11.8, -7.58, 0.2, 1.05, 1.05, "#C9CEDC", FACING)
-part(room, "Block", -7.52, 12.1, -7.45, 0.4, 0.6, 0.1, "#2B6158", vec(0, 0, 8))
-part(room, "Cylinder", -7.15, 9.6, -7.58, 0.2, 0.85, 0.85, "#C9CEDC", FACING)
-part(room, "Cylinder", -7.15, 9.6, -7.5, 0.2, 0.4, 0.4, "#2B6158", FACING)
+hang(-9.7, 12)
+part(room, "Block", -9.7, 10.6, -7.6, 0.34, 2.6, 0.2, "#C07A41") -- hammer
+part(room, "Block", -9.7, 11.8, -7.55, 1.7, 0.62, 0.3, "#5A6178")
+part(room, "Wedge", -10.65, 11.8, -7.55, 0.3, 0.62, 0.7, "#5A6178", vec(0, 90, 0))
+hang(-7.8, 12)
+part(room, "Block", -7.8, 10.7, -7.6, 0.42, 2.2, 0.16, "#C9CEDC", vec(0, 0, 8)) -- wrench
+part(room, "Cylinder", -7.96, 11.8, -7.58, 0.2, 1.05, 1.05, "#C9CEDC", FACING)
+part(room, "Block", -8.02, 12.1, -7.45, 0.4, 0.6, 0.1, "#2B6158", vec(0, 0, 8))
+part(room, "Cylinder", -7.65, 9.6, -7.58, 0.2, 0.85, 0.85, "#C9CEDC", FACING)
+part(room, "Cylinder", -7.65, 9.6, -7.5, 0.2, 0.4, 0.4, "#2B6158", FACING)
 for i, color in { "#E8483F", "#FFC93C", "#48C8FF" } do -- screwdrivers
-	local x = -6.4 + i * 0.95
+	local x = -6.9 + i * 0.8
 	part(room, "Cylinder", x, 11.4, -7.5, 1.2, 0.5, 0.5, color, UPRIGHT)
 	part(room, "Cylinder", x, 10.1, -7.5, 1.5, 0.16, 0.16, "#C9CEDC", UPRIGHT)
 	part(room, "Block", x, 9.3, -7.5, 0.26, 0.2, 0.06, "#C9CEDC")
 end
 -- small things on the bench
-part(room, "Block", -3.1, 2.12, 2.6, 1.3, 0.2, 1.1, "#1E2233", vec(0, 24, 0)) -- a chip
-part(room, "Block", -3.1, 2.06, 2.6, 1.7, 0.08, 0.9, "#C9CEDC", vec(0, 24, 0))
-part(room, "Cylinder", -2.75, 2.24, 2.75, 0.04, 0.16, 0.16, "#F5EFE1", UPRIGHT)
-for i, at in { { -4.6, 3.6 }, { -4.1, 4.1 }, { -1.7, 3.9 } } do
+part(room, "Block", -3.7, 2.12, 2.6, 1.3, 0.2, 1.1, "#1E2233", vec(0, 24, 0)) -- a chip
+part(room, "Block", -3.7, 2.06, 2.6, 1.7, 0.08, 0.9, "#C9CEDC", vec(0, 24, 0))
+part(room, "Cylinder", -3.35, 2.24, 2.75, 0.04, 0.16, 0.16, "#F5EFE1", UPRIGHT)
+for i, at in { { -5.2, 3.6 }, { -4.7, 4.1 }, { -2.7, 3.9 } } do
 	part(room, "Cylinder", at[1], 2.1, at[2], 0.16, 0.34, 0.34, "#DDE2EE", UPRIGHT)
 	part(room, "Block", at[1], 2.2, at[2], 0.24, 0.04, 0.06, "#5A6178", vec(0, i * 50, 0))
 end
-part(room, "Cylinder", -2.6, 2.5, 0.2, 0.9, 1, 1, "#E8622C", UPRIGHT) -- wire
-part(room, "Cylinder", -2.6, 3, 0.2, 0.12, 1.4, 1.4, "#3A4060", UPRIGHT)
-part(room, "Cylinder", -2.6, 2.1, 0.2, 0.12, 1.4, 1.4, "#3A4060", UPRIGHT)
+part(room, "Cylinder", -3.5, 2.5, -1.2, 0.9, 1, 1, "#E8622C", UPRIGHT) -- wire
+part(room, "Cylinder", -3.5, 3, -1.2, 0.12, 1.4, 1.4, "#3A4060", UPRIGHT)
+part(room, "Cylinder", -3.5, 2.1, -1.2, 0.12, 1.4, 1.4, "#3A4060", UPRIGHT)
 -- lamp
 part(room, "Block", 5.4, 12.4, -2, 0.07, 2.6, 0.07, "#1E2233")
 part(room, "Cylinder", 5.4, 11.7, -2, 0.36, 1.1, 1.1, "#D8322B", UPRIGHT)
@@ -152,7 +154,9 @@ function app.update(dt)
 end
 
 function app.input(event)
-	if event.kind == "touchDown" then app.pressed = screen.onHomeButton(event.x, event.y)
+	if event.kind == "touchDown" then
+		app.pressed = screen.onHomeButton(event.x, event.y)
+		if not app.pressed then app.read = true end -- a tap puts the message away
 	elseif event.kind == "touchUp" then
 		if app.pressed and screen.onHomeButton(event.x, event.y) then system.home() end
 		app.pressed = false
@@ -164,6 +168,20 @@ local function text(s, x, y, color, size, align)
 	screen.text(s, x, y + 2, INK, size, align)
 	screen.alpha(1)
 	screen.text(s, x, y, color, size, align)
+end
+
+-- What is wrong with the files on the chip, and what to do, in words
+local function message(s)
+	local lines = { "" }
+	for word in string.gmatch(s, "%S+") do
+		local longer = if lines[#lines] == "" then word else lines[#lines] .. " " .. word
+		if screen.textSize(longer, "small") > 660 then table.insert(lines, word) else lines[#lines] = longer end
+	end
+	local h = #lines * 28 + 104
+	screen.rect(40, 84, 720, h, PAPER, 18)
+	screen.text("Something is missing", 70, 98, INK, "normal")
+	for i, line in lines do screen.text(line, 70, 114 + i * 28, INK, "small") end
+	screen.text("Tap to put this away", 730, 84 + h - 36, Color3.fromHex("#A8632E"), "small", "right")
 end
 
 function app.draw()
@@ -178,7 +196,7 @@ function app.draw()
 			stage.move(b.group, vec(t.at + b.x + math.sin(time * 2 + b.y * 9) * 0.06, bottom + b.y * TUBE_H, TUBE_Z + 0.8))
 		end
 	end
-	stage.move(device, vec(-6.1, BENCH, 0.6), vec(0, math.sin(time * 0.6) * 24 + 8, 0), 0.7)
+	stage.move(device, vec(-6.5, BENCH, 0.6), vec(0, math.sin(time * 0.6) * 24 + 8, 0), 0.7)
 	stage.draw()
 
 	for _, t in TUBES do
@@ -190,6 +208,7 @@ function app.draw()
 	local s = info.uptime // 1
 	text(string.format("%.0f pictures a second", info.fps), 28, 421, PAPER, "small")
 	text(string.format("on for %d:%02d:%02d", s // 3600, s // 60 % 60, s % 60), 28, 446, Color3.fromHex("#F0C795"), "small")
+	if info.chipProblem and not app.read then message(info.chipProblem) end
 	screen.homeButton(app.pressed)
 end
 
