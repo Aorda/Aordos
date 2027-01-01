@@ -99,7 +99,7 @@ Kept in `docs/engine-api.md`, with the differences from Roblox and the measured 
 |---|---|
 | `ScreenGui` and other 2D | New classes, drawn on top at full size by `core/gfx` |
 | Hinges, springs, ropes | `physics/loose.cpp`, as more conditions for the same solver |
-| Meshes, textures, transparency | `render`, new shapes and materials; bodies already have room for them |
+| Meshes, textures, lamps, transparency | `render`, new shapes and materials; bodies already have room for them. Measured on the GIGA in `prototypes/looks-test` |
 | Sound | New classes and a sound layer in `hw` |
 | Live link to a Roblox server | Changes objects through the class table, like a script |
 | `RemoteEvent` | Server and client run in one place on Aordos, so they talk to each other directly |
