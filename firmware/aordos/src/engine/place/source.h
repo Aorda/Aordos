@@ -99,7 +99,7 @@ struct Property {                     // one property of all objects of one clas
   // The value of the next object. A text lies in the piece, without a zero byte at the end. A BRICK becomes a colour, or NIL if
   // there is no such colour. ENUM and REF stay NIL, see fits() and "number"
   Value next();
-  int32_t number = 0;                 // REF: the number of the object it means, or -1. ENUM: the number of the item
+  int32_t number = 0;                 // REF: the number of the object it means, or -1. ENUM: the number of the item. BRICK: the number of the colour
 private:
   Reader rest; const uint8_t *list[3] = {}; int n = 0, i = 0;
 };

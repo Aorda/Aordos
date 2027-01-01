@@ -1,0 +1,19 @@
+--@game
+--@name World Headquarters
+--@by Roblox, 2008
+--@color #287F47
+--@part Wedge -2.2,0.9,-1.6 3,1.8,2.6 #3A9A4A 0,180,0
+--@part Ball -2.6,0.9,-1.4 3,2.6,3 #3A9A4A
+--@part Block 0.9,1.3,-0.3 3.6,2.2,2.4 #F2F3F3
+--@part Block 0.9,2.5,-0.3 4,0.3,2.8 #C4281C
+--@part Block 0.9,3.3,-0.5 2.2,1.3,1.6 #F2F3F3
+--@part Block 0.9,4.1,-0.5 2.6,0.3,2 #C4281C
+--@part Block 0.9,1.1,0.95 0.9,1.5,0.1 #2A55E0
+--@part Block 2.1,1.5,0.95 0.7,0.7,0.1 #9FE0FF
+--@part Block -0.3,1.5,0.95 0.7,0.7,0.1 #9FE0FF
+--@part Block 0.9,5,-0.5 0.14,1.6,0.14 #6D6E6C
+--@part Block 1.45,5.5,-0.5 1,0.6,0.08 #0D69AC
+--@part Block 0,0.06,2 7,0.12,1.1 #5A5660
+--@part Block -2.7,0.9,1.6 0.35,1.7,0.35 #694028
+--@part Ball -2.7,2.2,1.6 1.5,1.4,1.5 #2E8B3A
+-- The level is world-hq.rbxl, from https://github.com/Roblox/Old-Open-Source-Levels (MIT licence, see CLASSIC-LEVELS.md).

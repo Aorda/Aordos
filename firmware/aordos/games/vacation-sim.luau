@@ -1,0 +1,18 @@
+--@game
+--@name Builderman's Vacation Sim
+--@by the Roblox community, 2009
+--@color #123A5C
+--@part Cylinder 0,0.1,0.2 0.2,6.8,5.8 #1E6FA8 0,0,90
+--@part Ball 0,0.1,-0.3 5.2,1.5,4 #E8D29A
+--@part Cylinder 1.3,2.6,-0.9 4,0.35,0.35 #8A5A33 0,0,78
+--@part Ball 1.7,4.8,-0.9 0.8,0.6,0.8 #2E8B3A
+--@part Block 2.5,4.7,-0.9 1.9,0.14,0.6 #3FA558 0,0,-24
+--@part Block 0.9,4.8,-0.9 1.9,0.14,0.6 #3FA558 0,0,24
+--@part Block 1.7,4.7,-0.1 0.6,0.14,1.9 #349A4C 24,0,0
+--@part Block 1.7,4.7,-1.7 0.6,0.14,1.9 #349A4C -24,0,0
+--@part Block -1.2,1,0.9 1.1,0.14,2.2 #C4281C 14,0,0
+--@part Block -1.2,1.45,-0.15 1.1,0.95,0.14 #C4281C -20,0,0
+--@part Block -2.3,2.1,0.4 0.12,2.7,0.12 #F2F3F3
+--@part Ball -2.3,3.4,0.4 2.2,0.7,2.2 #F5CD30
+--@part Ball 2.9,6.9,-2.4 1.3,1.3,1.3 #F8F4D8 0,0,0 glow
+-- The level is vacation-sim.rbxl, from https://github.com/Roblox/Old-Open-Source-Levels (MIT licence, see CLASSIC-LEVELS.md).

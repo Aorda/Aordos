@@ -25,6 +25,8 @@ struct Walker {
   float sinceGround = 0;
 };
 
+struct Box { float x0, y0, z0, x1, y1, z1; };   // upright, in the world
+
 // Joined parts that fall, roll and bounce as one piece
 struct Mover {
   float flying = 0;               // seconds left in which it only collides with anchored parts: just thrown by an explosion, out of the middle of others
@@ -39,6 +41,10 @@ struct Mover {
   bool waits = false, busy = false;   // waits: there is too much going on, and it is not its turn in this step. For all others it stands still. busy: it was close to something when it last moved. What flies freely makes no work, and never waits
   bool changed = false;           // its parts do not lie any more as they did when it was weighed
   int first = 0, links = 0;       // the part of Physics::chain that holds it together
+  Box around = {}; bool boxed = false;   // while it sleeps: the box around all its parts, if somebody has asked for it
+  static bool stirred;            // one has woken up, or the pieces are not the same any more. Until then, what slept goes on sleeping, and nobody has to look
+  void rouse() { if (asleep) { asleep = false; stirred = true; } }
+  void sleep(const CF &at) { asleep = true; boxed = false; before = at; }
   bool moves() const { return !asleep && !waits; }
   CF before = IDENTITY;
 };
@@ -69,6 +75,7 @@ public:
   Scene &scene;
   ContactListener *listener = nullptr;
   float gravity = 196.2f, bottom = -500;
+  float spare = 1;                // below 1, fewer pieces may move in one step. For whoever knows the clock: see game.cpp
   List<Walker *> walkers; List<Joint *> joints; List<Mover *> movers;
 
   Physics(Scene &s);
@@ -121,16 +128,19 @@ private:
   struct Found { int ia, ib; V3 at, n; float depth; }; List<Found> found;   // all points where something touches, before choosing
   struct Old { int ia, ib; V3 at, rub; float sumN; }; List<Old> old;   // the answers of the last step
   List<Contact> hits; List<Pair> looseTouch;
+  float checkedBottom = 0;                                // what sleeps does not fall, and only has to be looked at when this changes
   int atOnce = 1 << 20, whose = 0, pairs = 0;             // how many pieces may move in one step, whose turn it is, and how often two bodies were looked at closely
   List<int> fresh; bool staleBonds = false;               // staleBonds: some belong to bodies that are gone
   bool put(int body); void takeOut(int body); bool freeze(); bool alone(int body); void dropMover(int body); void tidyBonds();
-  struct Box { float x0, y0, z0, x1, y1, z1; }; List<Box> boxes;   // the upright box around every body, in one small table: looking at the bodies themselves takes ten times as long
-  Box boxOf(int id) const;
+  List<Box> boxes;   // the upright box around every body, in one small table: looking at the bodies themselves takes ten times as long
+  Box boxOf(int id) const, wholeOf(const Mover &m) const;
   static uint32_t both(int a, int b) { return a < b ? (uint32_t)a << 16 | b : (uint32_t)b << 16 | a; }   // one number for two bodies, whichever comes first
   List<Box> disturbed; void disturb(const Box &b);        // where something has changed since the last step
   CF along(const Link &link, const CF &from) const { if (!link.joint) return from * places[link.place]; const CF own = link.joint->between(); return from * (link.back ? inverse(own) : own); }   // where it puts the second body
   struct Cells { int x0, z0, x1, z1; bool large; }; static Cells cellsOf(const Box &b);   // where it is in the grid follows from its box
   template <class F> void near(float x0, float z0, float x1, float z1, F f, float y0 = -1e9f, float y1 = 1e9f);
+  // A step of somebody who walks asks six times and more for the same few studs. So they are fetched once, and near() looks there
+  struct Around { Box in; int count; bool on; uint16_t id[240]; Box box[240]; } *around = nullptr; void gather(const Box &in);
   void walk(Walker &w); void collide(Walker &w, V3 &p); void contacts();
   void moveLoose(); void wakeDisturbed(); void remember(); void takeTurns(); void findHits(int part, int other); void choose(); void solve(); void weigh(Mover &m);
   void holdJoints(bool drawn);
@@ -140,6 +150,10 @@ inline int heightOf(float y) { return (int)floorf(clampf(y, -130000, 130000) / 4
 inline int cellOf(float v, int size) { return (int)floorf(clampf(v, -500000, 500000) / size); }
 // Calls f for every body whose box reaches into this one. f must not ask for others in the meantime
 template <class F> void Physics::near(float ax, float az, float bx, float bz, F f, float ay, float by) {
+  if (around->on && ax >= around->in.x0 && bx <= around->in.x1 && ay >= around->in.y0 && by <= around->in.y1 && az >= around->in.z0 && bz <= around->in.z1) {
+    for (int i = 0; i < around->count; i++) { const Box &b = around->box[i]; if (b.x0 <= bx && b.x1 >= ax && b.z0 <= bz && b.z1 >= az && b.y0 <= by && b.y1 >= ay) f(around->id[i]); }
+    return;
+  }
   stamp++;
   const int low = heightOf(ay), high = heightOf(by);
   auto inside = [&](int id) { const Box &b = boxes[id]; return b.x0 <= bx && b.x1 >= ax && b.z0 <= bz && b.z1 >= az && b.y0 <= by && b.y1 >= ay; };

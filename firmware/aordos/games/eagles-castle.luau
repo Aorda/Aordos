@@ -1,0 +1,17 @@
+--@game
+--@name Eagles Castle
+--@by Jardicel, 2008
+--@color #6D6E6C
+--@part Block 0,1.6,-0.6 5,3.2,3.4 #A3A2A5
+--@part Block 0,3.4,-0.6 5.4,0.4,3.8 #6D6E6C
+--@part Block -2.5,2.7,0.9 1.5,5.4,1.5 #B8B7BA
+--@part Block 2.5,2.7,0.9 1.5,5.4,1.5 #B8B7BA
+--@part Block 0,3.4,-1.5 1.9,6.8,1.9 #C7C6C9
+--@part Wedge -2.5,6.1,1.3 1.7,1.4,0.85 #3E5C8A
+--@part Wedge -2.5,6.1,0.45 1.7,1.4,0.85 #3E5C8A 0,180,0
+--@part Wedge 2.5,6.1,1.3 1.7,1.4,0.85 #3E5C8A
+--@part Wedge 2.5,6.1,0.45 1.7,1.4,0.85 #3E5C8A 0,180,0
+--@part Block 0,1.1,1.15 1.4,2.2,0.2 #4A3022
+--@part Block 0,7.6,-1.5 0.14,1.8,0.14 #694028
+--@part Block 0.6,8.1,-1.5 1.1,0.7,0.1 #C4281C
+-- The level is eagles-castle.rbxl, from https://github.com/Roblox/Old-Open-Source-Levels (MIT licence, see CLASSIC-LEVELS.md).

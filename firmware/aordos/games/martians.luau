@@ -1,0 +1,17 @@
+--@game
+--@name Martian Invasion
+--@by Flamer6777, Jacobxxduel, Django136, Sirloin, Aeacus, 2008
+--@color #A0522D
+--@part Cylinder 0,0.15,0 0.3,6.8,5.6 #B5632F 0,0,90
+--@part Ball -2.3,0.5,-1.4 2,1.3,1.8 #8F4A22
+--@part Cylinder 0.4,4.6,-0.3 0.5,4.8,4.8 #9AA0A6 0,0,90
+--@part Cylinder 0.4,4.95,-0.3 0.4,3.2,3.2 #C9CED3 0,0,90
+--@part Ball 0.4,5.3,-0.3 2,1.7,2 #6FF08A 0,0,0 glow
+--@part Ball -1.1,4.45,1.3 0.5,0.5,0.5 #F5CD30 0,0,0 glow
+--@part Ball 1.9,4.45,1.3 0.5,0.5,0.5 #F5CD30 0,0,0 glow
+--@part Cylinder 0.4,2.2,-0.3 4.2,1.5,1.5 #9BFFB0 0,0,90 glow
+--@part Block 2.6,0.9,1.6 0.6,1.2,0.5 #4B974B
+--@part Ball 2.6,1.9,1.6 0.95,0.95,0.95 #6FC96F
+--@part Block 2.42,1.95,2.05 0.16,0.24,0.06 #1B2A35
+--@part Block 2.78,1.95,2.05 0.16,0.24,0.06 #1B2A35
+-- The level is martians.rbxl, from https://github.com/Roblox/Old-Open-Source-Levels (MIT licence, see CLASSIC-LEVELS.md).

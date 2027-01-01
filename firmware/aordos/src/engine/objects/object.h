@@ -114,6 +114,7 @@ enum { M_ClassName, M_Name, M_Parent, M_Archivable, M_Changed, M_ChildAdded, M_C
 enum Needed { ANY_OBJECT, NEEDS_PART, NEEDS_MODEL, NEEDS_CAMERA };
 #define REFERENCE(cls, field, name, needed) { Member::PROPERTY, name, Type::OBJECT, 0, (uint16_t)offsetof(cls, field), needed, nullptr, nullptr }
 #define WORKED_OUT(name, type, get, set) { Member::PROPERTY, name, Type::type, Member::NO_SAVE, 0, 0, get, set }
+#define COPIED(name, type, get, set) { Member::PROPERTY, name, Type::type, 0, 0, 0, get, set }   // the same, but nothing else holds this value, so a clone needs it
 #define READABLE(name, type, get) { Member::PROPERTY, name, Type::type, Member::READ_ONLY | Member::NO_SAVE, 0, 0, get, nullptr }
 #define EVENT(name) { Member::EVENT, name, Type::NIL, 0, 0, 0, nullptr, nullptr }
 #define COUNT(a) (int)(sizeof(a) / sizeof *(a))

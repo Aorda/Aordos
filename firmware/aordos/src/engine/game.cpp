@@ -290,6 +290,9 @@ void update(float dt) {
     s.flush();
   }
   uint32_t t2 = hw::micros();
+  // When many pieces move, the physics may take a third of the time for a picture. Once is no reason: it may have been
+  // something that only happens now and then
+  { static int late = 0; float &spare = w.physics.spare; const uint32_t us = t2 - t1; if (us < 13000) late = 0; if (us > 13000 && ++late > 1) spare = fmaxf(spare * 0.85f, 0.05f); else if (us < 10000) spare = fminf(spare * 1.03f, 1); }
   s.clean(); s.startArrivals(); s.wake(w.time); fire(R_Heartbeat, &delta, 1); fire(R_PostSimulation, &delta, 1);
   w.players->step(dt); s.flush();
   humans([&](Humanoid &h) { h.animate(dt); });

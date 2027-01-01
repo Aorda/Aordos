@@ -1,0 +1,15 @@
+--@game
+--@name Elemental Lake
+--@by Rocks25, Are92, Andypipkin, ice128, FFJosh, 2008
+--@color #1F7A8C
+--@part Cylinder 0,0.12,0.2 0.24,6.6,5.6 #1FA3B8 0,0,90
+--@part Cylinder 0,0.3,0.2 0.24,1.9,1.9 #E3D2A0 0,0,90
+--@part Block -2.6,1.2,-1.4 1.5,2.4,1.5 #6B327C
+--@part Block -2.3,2.6,-1.6 0.9,1.9,0.9 #8A4BA0 0,20,0
+--@part Block 2.6,1,-1.4 1.6,2,1.5 #C4281C
+--@part Ball 2.6,2.6,-1.4 1.2,1.2,1.2 #FF9A2E 0,0,0 glow
+--@part Block -2.7,0.9,1.9 1.3,1.8,1.1 #6D6E6C
+--@part Block 2.7,0.9,1.9 1.1,1.8,1.1 #CFEAF5
+--@part Block 2.7,2.3,1.9 0.7,1.1,0.7 #E9F7FC 0,30,0
+--@part Ball 0,2.4,0.2 1.5,1.5,1.5 #6FE3F0 0,0,0 glow
+-- The level is elemental-lake.rbxl, from https://github.com/Roblox/Old-Open-Source-Levels (MIT licence, see CLASSIC-LEVELS.md).

@@ -1,0 +1,19 @@
+--@game
+--@name Ninjas vs. Samurai
+--@by Twila27, ToaZuku, Gamehero, 2008
+--@color #8E1F1F
+--@part Block 0,0.3,-0.4 5.4,0.6,4 #6D6E6C
+--@part Block 0,1.5,-0.4 3.8,1.9,2.8 #E8DCC0
+--@part Block 0,2.6,-0.4 5.4,0.35,4.2 #8E1F1F
+--@part Block 0,3.4,-0.4 2.8,1.3,2 #E8DCC0
+--@part Block 0,4.2,-0.4 4.2,0.35,3.2 #8E1F1F
+--@part Block 0,4.9,-0.4 1.8,1.1,1.3 #E8DCC0
+--@part Block 0,5.6,-0.4 3.1,0.35,2.3 #8E1F1F
+--@part Block 0,6.3,-0.4 0.25,1.3,0.25 #F5CD30
+--@part Block 0,1.3,1.02 0.9,1.5,0.1 #4A3022
+--@part Block -2.6,1.6,1.7 0.16,3,0.3 #DDE6EE 0,0,24
+--@part Block -2,0.42,1.7 0.16,0.9,0.16 #1B2A35 0,0,24
+--@part Block 2.7,1,1.6 0.7,1.5,0.5 #1B2A35
+--@part Block 2.7,2.1,1.6 0.65,0.65,0.6 #1B2A35
+--@part Block 2.7,2.15,1.92 0.55,0.18,0.06 #FFCF4A
+-- The level is ninjas-samurai.rbxl, from https://github.com/Roblox/Old-Open-Source-Levels (MIT licence, see CLASSIC-LEVELS.md).

@@ -359,9 +359,9 @@ local function drawControls(state)
 	end
 end
 
--- The last lines that the game printed, while they are new
+-- The last lines that the game printed, while they are new. They are for whoever makes games, so they belong to the numbers
 local function eachMessage(state, f)
-	if messageTime <= 0 or mode ~= "play" then return end
+	if messageTime <= 0 or mode ~= "play" or not showNumbers then return end
 	for i = math.max(1, lastMessages - 2), lastMessages do
 		local text, isError = engine.message(i)
 		if text then

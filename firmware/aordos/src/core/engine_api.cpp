@@ -1,5 +1,6 @@
 #include "engine_api.h"
 #include <Luau.h>
+#include <stdio.h>
 #include <string.h>
 #include "../engine/game.h"
 #include "../engine/place/source.h"
@@ -15,6 +16,8 @@ using namespace engine;
 
 // A large level takes some seconds. Meanwhile the screen shows the game's colour and icon, as Worlds does just before, and a bar
 static App *opening = nullptr; static uint32_t drawnAt = 0;
+static char played[sizeof(App::id)] = "";   // the pictures of its icon take 50 KB, and there are many games
+static void forgetIcon() { if (App *a = played[0] ? apps::find(played) : nullptr) icons::forget(*a); }
 static void tell(float done) {
   hw::alive();
   if ((int32_t)(hw::millis() - drawnAt) < 120) return;
@@ -36,7 +39,7 @@ static int open(lua_State *L) {
     else ok = game::open(a->name, c.source, c.size, error, sizeof error, c.level[0] ? &level : nullptr, tell);
     apps::giveBack(c);
   }
-  Vm::goOn(left);
+  Vm::goOn(left); snprintf(played, sizeof played, "%s", a->id); forgetIcon();
   if (ok) shell::log("[game] opened in %u ms", (unsigned)(hw::millis() - began));
   lua_pushboolean(L, ok);
   if (ok) return 1;
@@ -44,7 +47,7 @@ static int open(lua_State *L) {
   return 2;
 }
 void pictureTook(unsigned us) { game::pictureTook(us); }
-static int closeGame(lua_State *) { game::close(); return 0; }
+static int closeGame(lua_State *) { game::close(); forgetIcon(); return 0; }
 static int update(lua_State *L) { game::update((float)luaL_checknumber(L, 1)); return 0; }
 static int draw(lua_State *L) {   // draw(function): the function may draw shapes into the 3D picture, which is much faster
   game::render();

@@ -1,0 +1,17 @@
+--@game
+--@name Lost Thoughts Fortress
+--@by Jardicel, 2009
+--@color #4B974B
+--@part Block 0,0.8,-0.6 6,1.6,3.6 #F2F3F3
+--@part Block 0,2.9,-1.2 4,2.6,2.4 #E5E4DF
+--@part Block -2.2,2.5,0.9 0.7,1.9,0.7 #F2F3F3
+--@part Block 2.2,2.5,0.9 0.7,1.9,0.7 #F2F3F3
+--@part Block -0.8,2.5,0.9 0.7,1.9,0.7 #F2F3F3
+--@part Block 0.8,2.5,0.9 0.7,1.9,0.7 #F2F3F3
+--@part Block 0,3.6,0.4 5.4,0.4,1.8 #CDCDCD
+--@part Block 0,5,-1.2 2,1.7,1.7 #F2F3F3
+--@part Ball 0,6,-1.2 1.8,1.6,1.8 #4B974B
+--@part Block 0,0.5,1.7 2,1,1.2 #CDCDCD
+--@part Block -1.7,2.1,1.35 0.3,2.9,0.12 #4B974B
+--@part Block 2.9,1.9,0.9 0.4,2.6,0.14 #3A7D15
+-- The level is lost-fortress.rbxl, from https://github.com/Roblox/Old-Open-Source-Levels (MIT licence, see CLASSIC-LEVELS.md).

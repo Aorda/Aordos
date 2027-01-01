@@ -1,0 +1,16 @@
+--@game
+--@name Roblox HQ 2.0
+--@by Koopa, Stealth Pilot, MrDoomBringer, Coelho714, 2008
+--@color #0D69AC
+--@part Block 0,0.25,-0.2 6,0.5,4.4 #6D6E6C
+--@part Block -1,3,-0.7 3.4,5,2.6 #0D69AC
+--@part Block -1,1.6,0.65 3,0.5,0.1 #9FE0FF 0,0,0 glow
+--@part Block -1,2.7,0.65 3,0.5,0.1 #9FE0FF 0,0,0 glow
+--@part Block -1,3.8,0.65 3,0.5,0.1 #9FE0FF 0,0,0 glow
+--@part Block -1,4.9,0.65 3,0.5,0.1 #9FE0FF 0,0,0 glow
+--@part Block -1,5.7,-0.7 3.7,0.4,2.9 #1B2A35
+--@part Block 1.9,1.7,-0.3 2.4,2.4,2.2 #1B2A35
+--@part Block 1.9,1.8,0.85 2,0.8,0.1 #9FE0FF 0,0,0 glow
+--@part Block -1,6.9,-0.7 1.5,1.5,0.5 #C4281C 0,0,14
+--@part Block -1,6.9,-0.42 0.5,0.5,0.1 #F2F3F3 0,0,14
+-- The level is roblox-hq-2.rbxl, from https://github.com/Roblox/Old-Open-Source-Levels (MIT licence, see CLASSIC-LEVELS.md).

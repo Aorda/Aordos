@@ -163,7 +163,7 @@ Value Property::next() {
     case NUMBER: { double x; memcpy(&x, list[0] + k * 8, 8); v = Value::of(x); break; }
     case ENUM: number = (int32_t)fromList(list[0], n, k); break;
     case REF: number = add(k ? number : 0, signedFrom(fromList(list[0], n, k))); break;
-    case BRICK: if (const BrickColor *c = brickColor((int)fromList(list[0], n, k))) v = Value::color(colorFrom(c->color.r, c->color.g, c->color.b)); break;
+    case BRICK: number = (int32_t)fromList(list[0], n, k); if (const BrickColor *c = brickColor(number)) v = Value::color(colorFrom(c->color.r, c->color.g, c->color.b)); break;
     case VECTOR2: v = Value::of(V3{ f(0), f(1), 0 }); v.type = Type::VECTOR2; break;
     case VECTOR3: v = Value::of(V3{ f(0), f(1), f(2) }); break;
     case COLOR: v = Value::color({ f(0), f(1), f(2) }); break;
@@ -204,6 +204,7 @@ const Member *propertyFor(const Class &c, const char *name) {
 }
 bool fits(const Member &m, const Property &p, Value &v) {
   if (p.kind == Property::ENUM && m.type == Type::ENUM) v = Value::of(findItem(ENUMS[m.enumId], p.number));
+  if (p.kind == Property::BRICK && m.type == Type::BRICK && v.type != Type::NIL) v = Value::of(brickColor(p.number));
   if (m.type == Type::INT || m.type == Type::FLOAT || m.type == Type::NUMBER) return v.type == Type::NUMBER;
   return v.type == m.type && !(m.type == Type::ENUM && !v.item);
 }

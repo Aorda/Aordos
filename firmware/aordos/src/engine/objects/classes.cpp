@@ -44,7 +44,7 @@ CLASS(PartClass, "Part", BasePartClass, NEW, PART_MEMBERS, Part);
 PLAIN(WedgePartClass, "WedgePart", BasePartClass, NEW, WedgePart);
 PLAIN(CornerWedgeClass, "CornerWedgePart", BasePartClass, NEW, CornerWedgePart);
 static const Member SPAWN_MEMBERS[] = { STORED(SpawnLocation, enabled, "Enabled", BOOL), STORED(SpawnLocation, neutral, "Neutral", BOOL), UNUSED(SpawnLocation, changes, "AllowTeamChangeOnTouch", BOOL),
-  WORKED_OUT("TeamColor", BRICK, [](const Object &o) { return Value::of(brickColor(((const SpawnLocation &)o).team)); }, [](Object &o, const Value &v) { ((SpawnLocation &)o).team = v.brick->number; }), UNUSED(SpawnLocation, duration, "Duration", INT) };
+  COPIED("TeamColor", BRICK, [](const Object &o) { return Value::of(brickColor(((const SpawnLocation &)o).team)); }, [](Object &o, const Value &v) { ((SpawnLocation &)o).team = v.brick->number; }), UNUSED(SpawnLocation, duration, "Duration", INT) };
 template <class F> static Object *styled(BasePart *p, F f) { if (!p || p->restyle(f)) return p; delete p; return nullptr; }
 Class SpawnClass = { "SpawnLocation", &PartClass, NEW, SPAWN_MEMBERS, COUNT(SPAWN_MEMBERS), [](World &w) { return styled(new SpawnLocation(w, SpawnClass), [](Look &l) { l.size = { 12, 1, 12 }; }); } };
 // Aordos cannot show Roblox's voxel terrain. But houses are welded to it, and it must hold them. See also BasePart::show
@@ -332,10 +332,12 @@ void Humanoid::animate(float dt) {
 }
 
 // ==== Players and their characters ====
-const Member PLAYERS_MEMBERS[] = { EVENT("PlayerAdded"), EVENT("PlayerRemoving"), { Member::PROPERTY, "LocalPlayer", Type::OBJECT, Member::READ_ONLY | Member::NO_SAVE, (uint16_t)offsetof(Players, local), 0, nullptr, nullptr }, STORED(Players, autoLoad, "CharacterAutoLoads", BOOL), STORED(Players, respawnTime, "RespawnTime", FLOAT) };
+const Member PLAYERS_MEMBERS[] = { EVENT("PlayerAdded"), EVENT("PlayerRemoving"), { Member::PROPERTY, "LocalPlayer", Type::OBJECT, Member::READ_ONLY | Member::NO_SAVE, (uint16_t)offsetof(Players, local), 0, nullptr, nullptr }, STORED(Players, autoLoad, "CharacterAutoLoads", BOOL), STORED(Players, respawnTime, "RespawnTime", FLOAT),
+  READABLE("NumPlayers", INT, [](const Object &o) { double n = 0; for (int i = 0; i < o.children.n(); i++) n += &o.children[i]->cls == &PlayerClass; return Value::of(n); }) };
 CLASS(PlayersClass, "Players", ObjectClass, SERVICE, PLAYERS_MEMBERS, Players);
 const Member PLAYER_MEMBERS[] = { EVENT("CharacterAdded"), EVENT("CharacterRemoving"), REFERENCE(Player, character, "Character", NEEDS_MODEL), STORED(Player, userId, "UserId", NUMBER), STORED(Player, neutral, "Neutral", BOOL),
-  WORKED_OUT("TeamColor", BRICK, [](const Object &o) { return Value::of(brickColor(((const Player &)o).side)); }, [](Object &o, const Value &v) { ((Player &)o).side = v.brick->number; }), READABLE("DisplayName", TEXT, [](const Object &o) { return Value::of(o.name()); }) };
+  WORKED_OUT("TeamColor", BRICK, [](const Object &o) { return Value::of(brickColor(((const Player &)o).side)); }, [](Object &o, const Value &v) { ((Player &)o).side = v.brick->number; }), READABLE("DisplayName", TEXT, [](const Object &o) { return Value::of(o.name()); }),
+  EVENT("Chatted") };   // nobody can chat here, but old scripts listen for it
 CLASS(PlayerClass, "Player", ObjectClass, 0, PLAYER_MEMBERS, Player);
 Player *Players::join(const char *n) {
   Player *p = (Player *)world.create(PlayerClass);
@@ -360,6 +362,7 @@ void Players::spawn(Player &p) {
   List<SpawnLocation *> places;
   eachPart(*world.workspace, [&](BasePart &b) { if (&b.cls == &SpawnClass && ((SpawnLocation &)b).enabled && (p.neutral || ((SpawnLocation &)b).neutral || ((SpawnLocation &)b).team == p.side)) places.add((SpawnLocation *)&b); });
   if (!p.neutral) { bool own = false; for (int i = 0; i < places.count; i++) own = own || !places[i]->neutral; for (int i = places.count - 1; own && i >= 0; i--) if (places[i]->neutral) places.removeFast(i); }   // his team's own places come first
+  if (!places.count) eachPart(*world.workspace, [&](BasePart &b) { if (&b.cls == &SpawnClass && ((SpawnLocation &)b).enabled) places.add((SpawnLocation *)&b); });   // better that of another team than none
   CF where = at({ 0, 10, 0 });
   if (places.count) { static uint32_t pick = 7; pick = pick * 1103515245 + 12345; SpawnLocation *s = places[(pick >> 16) % places.count]; where = s->where() * at({ 0, s->look->size.y / 2 + 3.1f, 0 }); }
 
@@ -447,7 +450,7 @@ void Lighting::apply() {
 }
 static const Member GAME_MEMBERS[] = { EVENT("ServiceAdded"), EVENT("ItemChanged"), EVENT("Loaded"), EVENT("Close"), READABLE("PlaceId", NUMBER, [](const Object &) { return Value::of(0.0); }), READABLE("GameId", NUMBER, [](const Object &) { return Value::of(0.0); }), READABLE("JobId", TEXT, [](const Object &) { return Value::of(""); }) };
 CLASS(DataModelClass, "DataModel", ObjectClass, 0, GAME_MEMBERS, DataModel);
-static const Member TEAM_MEMBERS[] = { WORKED_OUT("TeamColor", BRICK, [](const Object &o) { return Value::of(brickColor(((const Team &)o).color)); }, [](Object &o, const Value &v) { ((Team &)o).color = v.brick->number; }), STORED(Team, assigns, "AutoAssignable", BOOL), STORED(Team, colors, "AutoColorCharacters", BOOL), STORED(Team, score, "Score", INT) };
+static const Member TEAM_MEMBERS[] = { COPIED("TeamColor", BRICK, [](const Object &o) { return Value::of(brickColor(((const Team &)o).color)); }, [](Object &o, const Value &v) { ((Team &)o).color = v.brick->number; }), STORED(Team, assigns, "AutoAssignable", BOOL), STORED(Team, colors, "AutoColorCharacters", BOOL), STORED(Team, score, "Score", INT) };
 CLASS(TeamClass, "Team", ObjectClass, NEW, TEAM_MEMBERS, Team);
 
 // ==== Services ====

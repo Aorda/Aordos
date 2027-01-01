@@ -158,7 +158,7 @@ void BodyMover::push(float dt) {
   if (!m) { pushPlayer(dt); return; }
   if (m->waits) return;   // it does not fall in this step either
   const float most = dt / m->mass;
-  if (&cls == &BodyForceClass) { m->velocity += goal * most; if (dot(goal, goal) > 0) m->asleep = false; return; }
+  if (&cls == &BodyForceClass) { m->velocity += goal * most; if (dot(goal, goal) > 0) m->rouse(); return; }
   const V3 ask = &cls == &BodyVelocityClass ? goal : goal - ((BasePart *)parent)->where().p; auto asks = [](float a, float l) { return l != 0 && fabsf(a) > 0.02f; };
   const bool moves = asks(ask.x, limit.x) || asks(ask.y, limit.y) || asks(ask.z, limit.z);   // otherwise it is there already, or switched off by a limit of 0, like in parked tanks
   if (m->asleep && !moves) return;
@@ -166,7 +166,7 @@ void BodyMover::push(float dt) {
   if (&cls == &BodyVelocityClass) want = goal - v; else want = (goal - ((BasePart *)parent)->where().p) * (strength * most) - v * fminf(damping * most, 1);
   want.y += world.physics.gravity * dt;
   auto cut = [&](float w, float l) { l = fabsf(l) * most; return clampf(w, -l, l); };
-  m->velocity += { cut(want.x, limit.x), cut(want.y, limit.y), cut(want.z, limit.z) }; if (moves) { m->asleep = false; m->calm = 0; }
+  m->velocity += { cut(want.x, limit.x), cut(want.y, limit.y), cut(want.z, limit.z) }; if (moves) { m->rouse(); m->calm = 0; }
 }
 
 // ==== Shields, clicks, messages ====

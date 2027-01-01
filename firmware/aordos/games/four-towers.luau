@@ -1,0 +1,17 @@
+--@game
+--@name Four Towers
+--@by Briguy9876, Intile, Gamehero, Jacob6441443, PRG, 2008
+--@color #2A55A8
+--@part Block -2.6,3,-1.8 1.5,6,1.5 #2A55E0
+--@part Block 2.6,3,-1.8 1.5,6,1.5 #C4281C
+--@part Block -2.6,2.2,1.6 1.5,4.4,1.5 #2A55E0
+--@part Block 2.6,2.2,1.6 1.5,4.4,1.5 #C4281C
+--@part Block -2.6,6.2,-1.8 1.9,0.5,1.9 #1B2A35
+--@part Block 2.6,6.2,-1.8 1.9,0.5,1.9 #1B2A35
+--@part Block -2.6,4.6,1.6 1.9,0.5,1.9 #1B2A35
+--@part Block 2.6,4.6,1.6 1.9,0.5,1.9 #1B2A35
+--@part Block 0,4.9,-1.8 3.9,0.25,0.8 #A05F35
+--@part Block 0,3.3,1.6 3.9,0.25,0.8 #A05F35
+--@part Block 0,5.4,-1.5 3.9,0.12,0.12 #F5CD30
+--@part Block 0,3.8,1.9 3.9,0.12,0.12 #F5CD30
+-- The level is four-towers.rbxl, from https://github.com/Roblox/Old-Open-Source-Levels (MIT licence, see CLASSIC-LEVELS.md).

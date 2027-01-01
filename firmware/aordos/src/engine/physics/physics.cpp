@@ -9,13 +9,14 @@ namespace engine {
 
 static const int DISTURBED = 128, TOUCHES = 600, MOST_TOUCHES = 4000;   // at most so many places where something changed in a step. So many pairs of bodies that touch are remembered: with those that sleep, and at the very most
 
+bool Mover::stirred = true;
 Physics::Physics(Scene &s) : scene(s) { prepareShapes(); }
 Physics::~Physics() {
   for (int i = 0; i < movers.count; i++) drop(movers[i]);
   if (grid) for (int i = 0; i < CELLS * CELLS; i++) grid[i].clear();
-  giveBack(grid, CELLS * CELLS * sizeof *grid);
+  giveBack(grid, CELLS * CELLS * sizeof *grid); giveBack(around, sizeof *around);
 }
-bool Physics::open() { grid = (List<Level> *)take(CELLS * CELLS * sizeof *grid); return grid && disturbed.reserve(DISTURBED); }   // all zeros is an empty list
+bool Physics::open() { grid = (List<Level> *)take(CELLS * CELLS * sizeof *grid); around = (Around *)take(sizeof *around); return grid && around && disturbed.reserve(DISTURBED); }   // all zeros is an empty list
 
 // ---- Finding what is near: a grid of columns ----
 static V3 reach(const Body &b) {   // half the size of the upright box around it
@@ -23,7 +24,7 @@ static V3 reach(const Body &b) {   // half the size of the upright box around it
   return { fabsf(r[0]) * h.x + fabsf(r[1]) * h.y + fabsf(r[2]) * h.z, fabsf(r[3]) * h.x + fabsf(r[4]) * h.y + fabsf(r[5]) * h.z, fabsf(r[6]) * h.x + fabsf(r[7]) * h.y + fabsf(r[8]) * h.z };
 }
 
-Physics::Box Physics::boxOf(int id) const { const Body &b = scene[id]; const V3 p = b.cf.p, r = reach(b); return { p.x - r.x, p.y - r.y, p.z - r.z, p.x + r.x, p.y + r.y, p.z + r.z }; }
+Box Physics::boxOf(int id) const { const Body &b = scene[id]; const V3 p = b.cf.p, r = reach(b); return { p.x - r.x, p.y - r.y, p.z - r.z, p.x + r.x, p.y + r.y, p.z + r.z }; }
 Physics::Cells Physics::cellsOf(const Box &b) {
   Cells c = { cellOf(b.x0, CELL), cellOf(b.z0, CELL), cellOf(b.x1, CELL), cellOf(b.z1, CELL), false }; const int wide = c.x1 - c.x0 + 1, deep = c.z1 - c.z0 + 1;
   c.large = wide > 16 || deep > 16 || wide * deep > 16;   // in this order, because the product of two huge numbers runs over
@@ -141,6 +142,11 @@ void Physics::inBall(V3 at, float radius, List<int> &out) {
 }
 
 // ---- Walking ----
+void Physics::gather(const Box &in) {   // nothing may come, go or move until around->on is false again
+  Around &a = *around; a.in = in; a.count = 0; bool all = true; const int most = sizeof a.id / sizeof *a.id;
+  near(in.x0, in.z0, in.x1, in.z1, [&](int id) { if (a.count < most) { a.id[a.count] = id; a.box[a.count++] = boxes[id]; } else all = false; }, in.y0, in.y1);
+  a.on = all;
+}
 static const float WIDTH = 1.0f, KNEE = 1.4f, TOP = 2.4f;    // studs: half as wide as the body, how high a step may be, above the middle
 
 void Physics::collide(Walker &w, V3 &p) {
@@ -191,6 +197,7 @@ void Physics::walk(Walker &w) {
   if (!w.grounded) w.velocity.y = fmaxf(w.velocity.y - gravity * STEP, -400);
   // Move in pieces shorter than the capsule is wide, so nothing is jumped over
   V3 way = w.velocity * STEP; if (w.grounded) way.y = 0;
+  { const V3 to = p + way; gather({ fminf(p.x, to.x) - 4, fminf(p.y, to.y) - w.height - 2.5f, fminf(p.z, to.z) - 4, fmaxf(p.x, to.x) + 4, fmaxf(p.y, to.y) + TOP + 2, fmaxf(p.z, to.z) + 4 }); }
   int parts = 1 + (int)(length(way) / 0.7f);
   for (int i = 0; i < parts; i++) { p += way * (1.0f / parts); collide(w, p); }
 
@@ -205,6 +212,7 @@ void Physics::walk(Walker &w) {
       if (raycast(from, { 0, -reachDown, 0 }, h, want, &skip) && h.normal.y > 0.35f && h.point.y > top) { top = h.point.y; floor = h.body; }
     }
   }
+  around->on = false;
   w.grounded = floor >= 0; w.floor = floor;
   if (w.grounded) {
     float target = top + w.height;
@@ -230,7 +238,7 @@ void Physics::holdJoints(bool drawn) {
   for (int i = 0; i < chain.count; i++) {
     const Link &link = chain[i]; Body &from = scene[link.from];
     if (scene[from.root].anchored) { if (!all || drawn) continue; }   // hangs on something that stands still
-    else if (from.mover && from.mover->asleep) continue;
+    else if (const Mover *m = from.mover) if (m->asleep) { if (i >= m->first && i < m->first + m->links) i = m->first + m->links - 1; continue; }   // and with it the rest of this piece
     const CF at = along(link, drawn ? from.shownAt() : from.cf);
     if (drawn) scene.draw(link.to, at); else { scene.place(link.to, at); moved(link.to); }
   }
@@ -250,7 +258,8 @@ void Physics::carry(int id) {
 void Physics::contacts() {
   enum { MOVES, WAITS, SLEEPS }; auto state = [&](int id) { const Body &b = scene[id]; return b.mover ? b.mover->asleep ? SLEEPS : b.mover->waits ? WAITS : MOVES : b.group ? MOVES : SLEEPS; };
   uint32_t pairs[MOST_TOUCHES];   // which two bodies each belongs to, close together in memory, as in solve()
-  for (int i = 0; i < touching.count; i++) { Pair &t = touching[i]; pairs[i] = both(t.a, t.b); const int s = std::min(state(t.a), state(t.b)); t.still = s != MOVES; t.sleeps = s == SLEEPS; }   // nothing changed there
+  for (int i = 0; i < touching.count; i++) { Pair &t = touching[i]; pairs[i] = both(t.a, t.b); if (t.sleeps && !Mover::stirred) { t.still = true; continue; } const int s = std::min(state(t.a), state(t.b)); t.still = s != MOVES; t.sleeps = s == SLEEPS; }   // nothing changed there
+  Mover::stirred = false;
   List<Pair> began; int next = 0;
   auto touch = [&](int a, int b) {
     const uint32_t pair = both(a, b);
@@ -295,8 +304,8 @@ void Physics::step() {
   for (int i = 0; i < movers.count; i++) { Mover &m = *movers[i]; if (m.changed && !m.asleep) { m.changed = false; weigh(m); } }
   contacts();
   // Below the bottom of the world? Tell last, because this removes bodies
-  List<int> gone;
-  for (int i = 0; i < movers.count; i++) for (int k = 0; k < movers[i]->parts.count; k++) if (scene[movers[i]->parts[k]].cf.p.y < bottom) gone.add(movers[i]->parts[k]);
+  List<int> gone; const bool other = bottom != checkedBottom; checkedBottom = bottom;
+  for (int i = 0; i < movers.count; i++) if (!movers[i]->asleep || other) for (int k = 0; k < movers[i]->parts.count; k++) if (scene[movers[i]->parts[k]].cf.p.y < bottom) gone.add(movers[i]->parts[k]);
   for (int i = 0; i < gone.count; i++) if (listener && scene[gone[i]].used) listener->fell(gone[i]);
   takeTurns();
 }

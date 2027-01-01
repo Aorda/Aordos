@@ -1,0 +1,17 @@
+--@game
+--@name Pirates Heaven
+--@by Jardicel, 2008
+--@color #1F5FA0
+--@part Cylinder 0,0.1,0.2 0.2,6.8,5.6 #2F8FC4 0,0,90
+--@part Block 0,1.1,0.2 4.2,1.3,1.7 #694028
+--@part Wedge 2.6,1.1,0.2 1.7,1.3,1 #694028 0,-90,0
+--@part Block -1.9,2.1,0.2 1.1,0.9,1.7 #7C4A2A
+--@part Block 0,1.8,0.2 4.4,0.16,1.9 #A05F35
+--@part Block 0.5,4,0.2 0.22,4.6,0.22 #543A20
+--@part Block 0.5,4.2,0.35 0.14,2.3,2.9 #F4EBD0 0,90,0
+--@part Block 0.5,5.9,0.35 0.14,0.9,1.9 #F4EBD0 0,90,0
+--@part Block -1.5,3.4,0.2 0.18,3,0.18 #543A20
+--@part Block -1.5,3.5,0.35 0.12,1.6,1.8 #F4EBD0 0,90,0
+--@part Block 1.05,6.6,0.2 1,0.65,0.08 #1B2A35
+--@part Block 1.05,6.62,0.27 0.3,0.3,0.06 #F2F3F3
+-- The level is pirates-heaven.rbxl, from https://github.com/Roblox/Old-Open-Source-Levels (MIT licence, see CLASSIC-LEVELS.md).

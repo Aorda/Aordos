@@ -1,0 +1,17 @@
+--@game
+--@name Wishing Castle
+--@by Ganswish, PCwiener, Minish, Crooked, Rombom, 2008
+--@color #6B6FB0
+--@part Block 0,1.3,-0.7 4.4,2.6,2.8 #D7C59A
+--@part Block -2.3,2.3,0.5 1.3,4.6,1.3 #C9B385
+--@part Block 2.3,2.3,0.5 1.3,4.6,1.3 #C9B385
+--@part Block 0,3.4,-1.2 1.6,4.6,1.6 #D7C59A
+--@part Wedge 0,6.4,-0.75 1.8,1.5,0.9 #6B6FB0
+--@part Wedge 0,6.4,-1.65 1.8,1.5,0.9 #6B6FB0 0,180,0
+--@part Ball -2.3,5,0.5 1.5,1.3,1.5 #6B6FB0
+--@part Ball 2.3,5,0.5 1.5,1.3,1.5 #6B6FB0
+--@part Cylinder 0,0.5,1.9 1,1.8,1.8 #8C8C94 0,0,90
+--@part Cylinder 0,1.02,1.9 0.08,1.3,1.3 #5CC8F0 0,0,90 glow
+--@part Ball 0.5,2.1,1.9 0.4,0.4,0.4 #FFF0A0 0,0,0 glow
+--@part Ball -0.3,2.7,1.8 0.3,0.3,0.3 #FFF0A0 0,0,0 glow
+-- The level is wishing-castle.rbxl, from https://github.com/Roblox/Old-Open-Source-Levels (MIT licence, see CLASSIC-LEVELS.md).

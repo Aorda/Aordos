@@ -78,6 +78,18 @@ local function deadly(p)
 	end)
 end
 
+-- A line at the top of the screen, for a few seconds
+local hint, newest = Instance.new("Hint"), 0
+local function say(text)
+	newest += 1
+	local mine = newest
+	hint.Text, hint.Parent = text, workspace
+	print(text)
+	task.delay(4, function()
+		if newest == mine then hint.Parent = nil end
+	end)
+end
+
 -- Checkpoints: only the newest one is where you come back
 local checkpoints = {}
 local function checkpoint(number, position)
@@ -88,7 +100,7 @@ local function checkpoint(number, position)
 		if humanoidOf(hit) and stats.Stage.Value < number then
 			stats.Stage.Value = number
 			for i, other in checkpoints do other.Enabled = i == number end
-			print(if number == #checkpoints then "You made it to the top!" else "Checkpoint " .. number)
+			say(if number == #checkpoints then "You made it to the top!" else "Checkpoint " .. number)
 			pad.Color = GOLD
 			TweenService:Create(pad, TweenInfo.new(0.8), { Color = GREEN }):Play()
 		end
@@ -177,4 +189,4 @@ RunService.Heartbeat:Connect(function(dt)
 	end
 end)
 
-print("Climb to the flag!")
+say("Climb to the flag!")
