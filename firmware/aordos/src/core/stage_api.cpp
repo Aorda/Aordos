@@ -93,7 +93,7 @@ static Piece &pieceAt(lua_State *L, int i) {
 
 static int newPhoto(lua_State *L, int group, const Photo *p, const CF &own, float height) {
   int id = newPiece(L, group, BOX, own, { height * p->w / p->h, height, 0.01f }, { 255, 255, 255 }, 1, true);
-  stage->scene[stage->pieces[id].body].photo = p;
+  stage->scene[stage->pieces[id].body].setPhoto(p);
   return id;
 }
 // stage.group(parent?) -> group
@@ -161,7 +161,7 @@ static int mesh(lua_State *L) {
   m.mesh.corners = m.corners; m.mesh.faces = m.faces; m.mesh.colors = m.colors; m.mesh.beside = m.beside;
   findBeside(m.mesh, m.beside);
   int id = newPiece(L, g, BOX, IDENTITY, most * 2, { 255, 255, 255 }, 1, false);
-  s.scene[s.pieces[id].body].mesh = &m.mesh;
+  s.scene[s.pieces[id].body].setMesh(&m.mesh);
   lua_pushinteger(L, id);
   return 1;
 }

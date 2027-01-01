@@ -72,12 +72,13 @@ bool Physics::arrange() {
     Body &b = scene[i];
     if (!b.used) { b.mover = nullptr; continue; }
     if (b.root < 0) b.root = i;
+    if (b.motion && scene[b.root].anchored) b.motion->drawn = b.cf;   // from now on nobody moves it between two steps any more
     if (b.mover && b.mover->body != i) b.mover = nullptr;
     if (b.root != i || b.anchored || b.group) { b.mover = nullptr; continue; }
     if (!b.mover) {
       Mover *m = make<Mover>();
       if (!m || !movers.add(m)) { drop(m); return freeze(); }
-      m->body = i; m->velocity = b.velocity; m->spin = b.spin; m->before = b.cf; b.mover = m;
+      m->body = i; m->velocity = scene.speed(i); m->spin = scene.spin(i); m->before = b.cf; b.mover = m;
     }
     b.mover->keep = true; b.mover->parts.count = 0;
   }
@@ -93,7 +94,7 @@ bool Physics::freeze() {
   chain.count = places.count = 0;
   for (int i = 0; i < movers.count; i++) drop(movers[i]);
   movers.count = 0;
-  for (int i = 0, top = scene.top(); i < top; i++) { Body &b = scene[i]; b.mover = nullptr; if (b.used) b.root = i; }
+  for (int i = 0, top = scene.top(); i < top; i++) { Body &b = scene[i]; b.mover = nullptr; if (!b.used) continue; b.root = i; if (b.motion) b.motion->drawn = b.cf; }
   return false;
 }
 
@@ -173,8 +174,8 @@ void Physics::push(int id, V3 impulse, V3 at) {
   wake(id);
 }
 void Physics::setMotion(int id, V3 velocity, V3 spin) {
-  Body &b = scene[id]; b.velocity = velocity; b.spin = spin;
-  if (b.mover) { b.mover->velocity = velocity; b.mover->spin = spin; wake(id); }
+  scene.setMotion(id, velocity, spin);
+  if (Mover *m = scene[id].mover) { m->velocity = velocity; m->spin = spin; wake(id); }
 }
 
 // ---- Where shapes touch ----
@@ -321,11 +322,11 @@ void Physics::moveLoose() {
     b.cf = c; moved(m.body);
     if (m.flying > 0) m.flying -= STEP;
     m.velocity = m.velocity * 0.9995f; m.spin = m.spin * 0.992f;
-    for (int k = 0; k < m.parts.count; k++) { Body &p = scene[m.parts[k]]; p.velocity = m.velocity; p.spin = m.spin; }
+    for (int k = 0; k < m.parts.count; k++) scene.setMotion(m.parts[k], m.velocity, m.spin);
     // Falls asleep when it has been quiet for half a second. Sleeping parts cost almost nothing
     m.calm = dot(m.velocity, m.velocity) < 0.25f && dot(m.spin, m.spin) < 0.25f ? m.calm + (m.squeezed ? STEP * 0.1f : STEP) : 0;   // squeezed parts first get time to move apart
     m.squeezed = false;
-    if (m.calm > 0.5f) { m.asleep = true; m.velocity = m.spin = {}; for (int k = 0; k < m.parts.count; k++) scene[m.parts[k]].velocity = scene[m.parts[k]].spin = {}; b.drawn = b.cf; }
+    if (m.calm > 0.5f) { m.asleep = true; m.velocity = m.spin = {}; for (int k = 0; k < m.parts.count; k++) scene.still(m.parts[k]); }
   }
   for (int i = 0; i < bumped.count; i++) wake(bumped[i]);
 }

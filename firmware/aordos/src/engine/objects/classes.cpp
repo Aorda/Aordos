@@ -14,11 +14,11 @@ static const BasePart &part(const Object &o) { return (const BasePart &)o; }
 // ==== Parts ====
 static const float DEGREES = 180 / (float)M_PI;
 static Humanoid *humanOf(const Object &o);
-static Value speedOf(const Object &o) { const BasePart &p = part(o); return Value::of(p.body >= 0 ? o.world.scene[p.body].velocity : p.look->velocity); }
-static Value spinOf(const Object &o) { const BasePart &p = part(o); return Value::of(p.body >= 0 ? o.world.scene[p.body].spin : p.look->spin); }
+static Value speedOf(const Object &o) { const BasePart &p = part(o); return Value::of(p.body >= 0 ? o.world.scene.speed(p.body) : p.look->velocity); }
+static Value spinOf(const Object &o) { const BasePart &p = part(o); return Value::of(p.body >= 0 ? o.world.scene.spin(p.body) : p.look->spin); }
 static void setSpeed(Object &o, const Value &v) { BasePart &p = part(o); o.world.findJoints();   // it may just have come loose
-  if (p.body < 0) { if (!p.restyle([&](Look &l) { l.velocity = v.v; })) o.world.full(); } else { Physics &y = o.world.physics; y.setMotion(p.body, v.v, o.world.scene[p.body].spin); if (Humanoid *h = humanOf(o)) h->walker.velocity = v.v; } }
-static void setSpin(Object &o, const Value &v) { BasePart &p = part(o); o.world.findJoints(); if (p.body >= 0) o.world.physics.setMotion(p.body, o.world.scene[p.body].velocity, v.v); else if (!p.restyle([&](Look &l) { l.spin = v.v; })) o.world.full(); }
+  if (p.body < 0) { if (!p.restyle([&](Look &l) { l.velocity = v.v; })) o.world.full(); } else { Physics &y = o.world.physics; y.setMotion(p.body, v.v, o.world.scene.spin(p.body)); if (Humanoid *h = humanOf(o)) h->walker.velocity = v.v; } }
+static void setSpin(Object &o, const Value &v) { BasePart &p = part(o); o.world.findJoints(); if (p.body >= 0) o.world.physics.setMotion(p.body, o.world.scene.speed(p.body), v.v); else if (!p.restyle([&](Look &l) { l.spin = v.v; })) o.world.full(); }
 const Member BASEPART_MEMBERS[] = {
   { Member::PROPERTY, "CFrame", Type::CFRAME, 0, 0, 0, [](const Object &o) { return Value::of(part(o).where()); }, [](Object &o, const Value &v) { part(o).place(v.cf, false); o.changedProperty(BASEPART_MEMBERS[P_Position]); } },
   WORKED_OUT("Position", VECTOR3, [](const Object &o) { return Value::of(part(o).where().p); }, [](Object &o, const Value &v) { CF c = part(o).where(); c.p = v.v; part(o).place(c, false); o.changedProperty(BASEPART_MEMBERS[P_CFrame]); }),
@@ -98,10 +98,8 @@ void BasePart::entered() {
   body = world.scene.add();
   if (body >= 0) { world.scene[body].owner = this; show(); world.scene.place(body, c); if (!world.physics.added(body)) { world.scene.remove(body); body = -1; } }
   if (body < 0) { world.full(); return; }
-  if (dot(look->velocity, look->velocity) + dot(look->spin, look->spin) > 0) {   // from now on the body has it
-    world.scene[body].velocity = look->velocity; world.scene[body].spin = look->spin;
-    if (!restyle([](Look &l) { l.velocity = l.spin = {}; })) world.full();
-  }
+  if (dot(look->velocity, look->velocity) + dot(look->spin, look->spin) > 0 &&   // from now on the body has it
+    (!world.scene.setMotion(body, look->velocity, look->spin) || !restyle([](Look &l) { l.velocity = l.spin = {}; }))) world.full();
   world.jointsChanged = true;
   if (Humanoid *h = humanOf(*this)) world.scene[body].group = h->walker.group;
 }
@@ -242,8 +240,7 @@ void Humanoid::fallApart() {
     Body &b = world.scene[p.body]; b.group = 0;
     if (&p != r && !p.look->canCollide) { if (!p.restyle([](Look &l) { l.canCollide = true; })) world.full(); b.solid = true; }   // only a living humanoid keeps its arms and legs from bumping into things
     V3 out = unit(p.where().p - middle); float turn = n++ * 2.4f;             // a push in another direction for each, so that nobody dies standing upright
-    b.velocity = speed + out * 3 + V3{ sinf(turn) * 6, 9, cosf(turn) * 6 };
-    b.spin = { cosf(turn) * 7, sinf(turn * 2) * 4, -sinf(turn) * 7 };
+    world.scene.setMotion(p.body, speed + out * 3 + V3{ sinf(turn) * 6, 9, cosf(turn) * 6 }, { cosf(turn) * 7, sinf(turn * 2) * 4, -sinf(turn) * 7 });
   }
   world.jointsChanged = true;
 }
@@ -272,7 +269,7 @@ void Humanoid::after(float dt) {
   if (!attached) return;
   BasePart *r = root();
   if (!r || r->body < 0) return;
-  world.scene[r->body].velocity = walker.velocity; const bool fell = r->where().p.y < world.workspace->bottom;   // the events below may take the body away
+  world.scene.setMotion(r->body, walker.velocity, world.scene.spin(r->body)); const bool fell = r->where().p.y < world.workspace->bottom;   // the events below may take the body away
   if (walker.jumped) { jump = false; setState(3); Value v = Value::of(true); fire(HUMANOID_MEMBERS[H_Jumping], &v, 1); }
   if (walker.landed) { jump = false; Value v = Value::of(false); fire(HUMANOID_MEMBERS[H_FreeFalling], &v, 1); setState(7); }
   else if (walker.grounded) setState(8);

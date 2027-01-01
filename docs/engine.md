@@ -71,6 +71,8 @@ Levels repeat themselves, so what many objects have in common is kept once and c
 - **Rotations** (`Turn`): most parts are turned in one of a few ways. They are kept exactly, because scripts compare them. A `Frame` is a CFrame that shares its rotation, in 16 bytes instead of 48; joints use it, so a weld takes 96 bytes instead of 396.
 - **Whoever is the only one that uses a look or a rotation can always change it**, without any memory. Everybody else may get nothing, and then nothing has changed.
 - A property of parts is still one line in the class table: a field in `Look`, and `LOOKS`, `LOOKU` (no effect yet) or `LOOKE` (an Enum) instead of `STORED`, `UNUSED` and `ENUMERATED`. Looks are compared as plain bytes, so there must be no gaps between the fields. `levels.py` reads the same table and knows these words.
+- **Bodies** take 96 bytes instead of 192. What only moving things need (speed, and where they are drawn between two steps) lies in a `Motion` of its own, which goes away when they fall asleep. In which cells of the grid a body is follows from its box. Set a speed with `Physics::setMotion`, a mesh or photo with `Body::setMesh` and `setPhoto`.
+- The last 32 bytes of a body hold its position, radius and flags, and blocks of bodies begin with a line of the cache. So whoever looks for what is in view reads only one line of each.
 - The tables that find them again belong to the one `World`, and are the last thing it gives back.
 - There is only ever one game, so `World` lies in a fixed place (`World::begin`), and objects need no pointer to it.
 - `Few` in `memory.h` is a list of pointers that costs 4 bytes while it holds none or one. Most objects have no child or just one.
@@ -119,7 +121,7 @@ The home screen and the icons use the same scenes and the same renderer, but ano
 - **Two steps:** first all faces are worked out once and noted down in the order they must be drawn, from far to near. Then each strip draws the ones that touch it. Doing both at once was slow, because the slow memory is busy with copying by then.
 - **Soft edges:** a pixel at the outline of a part is mixed with what is behind it, by how much it is covered. Edges between two faces of the same part stay hard, or the background would shine through. Two faces that share an edge must calculate it with exactly the same numbers, or single pixels stay empty.
 - **Quick pictures** (`drawSharp(scene, true)`): only every second column, doubled. 15 ms instead of 19 for the home screen, so it runs at 50.9 pictures a second while it moves and is sharp when it rests.
-- A custom mesh (`Body::mesh`) counts as scenery and is drawn first. A photo (`Body::photo`) is a flat picture in the scene, always in its own colours.
+- A custom mesh (`Body::setMesh`) counts as scenery and is drawn first. A photo (`Body::setPhoto`) is a flat picture in the scene, always in its own colours.
 - **Backdrop** (`drawBackdrop`): what never moves is drawn once into the slow memory, and later pictures begin with it instead of the sky. Reading it back is slow (12 ms), because the finished picture is written to the same memory at the same time. So quick pictures use a copy of half the size in the second fast bank. For Feed Okan: 15 ms while dragging, 32 at rest.
 - Speed was found with `aordos.ps1 profile 3`, which shows where the processor spends its time. **Measure before making anything faster:** several good ideas made no difference at all.
 

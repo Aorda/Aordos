@@ -14,29 +14,36 @@ struct Mover;          // see physics.h
 struct Mesh;           // see shapes.h
 struct Photo;          // see photo.h
 
+struct Motion { CF drawn; V3 velocity, spin; };   // only for what moves: where it is drawn between two physics steps, and studs and radians per second
+
+// A level has thousands of these, so this is packed tightly: 96 bytes, three lines of the processor's cache. Whoever goes
+// through all of them to see what is in view only needs the last line
 struct Body {
-  CF cf;               // where it is
-  CF drawn;            // where it is drawn: between two physics steps for things that move
   V3 half;             // half its size
-  float radius;        // of the ball around it
-  Shape shape;
-  Rgb color;
-  uint8_t transparency; // 0 = solid, 255 = invisible
-  bool used, visible, solid, touchable, queryable, anchored;
-  bool glows;          // drawn in its own colour, whatever the light
-  bool face;           // two eyes and a smile on its front. Only on boxes
-  const Mesh *mesh;    // its own faces instead of the ones of its shape, or nullptr
-  const Photo *photo;  // a flat picture on its front instead of a shape, or nullptr. Only in sharp pictures
-  uint8_t material;    // kept for textures later
-  uint8_t bounce, slide; // how much speed is left after a bounce, and how much it rubs: 255 = all of it
-  uint16_t group;      // bodies of one character share a group and do not collide with each other; 0 = none
   void *owner;         // for the object layer; the scene never looks at it
-  V3 velocity, spin;   // studs and radians per second
+  const void *special; // instead of its shape: a Mesh with its own faces, or a Photo. Mostly nullptr
   int root;            // parts that are joined move as one; this is the body that leads them. While the number is free: the next free one
   Mover *mover;        // what makes them fall and roll; nullptr for anchored parts and characters
-  int16_t cell[4];     // cells of the collision grid: x0, z0, x1, z1
-  bool inGrid, isLarge;
+  CF cf;               // where it is. The position is the end of it, and begins the last line
+  float radius;        // of the ball around it
+  Motion *motion;      // nullptr for what stands still
+  bool used : 1, visible : 1, solid : 1, touchable : 1, queryable : 1, anchored : 1, inGrid : 1, isPhoto : 1;
+  bool glows : 1;      // drawn in its own colour, whatever the light
+  bool face : 1;       // two eyes and a smile on its front. Only on boxes
+  uint16_t group;      // bodies of one character share a group and do not collide with each other; 0 = none
+  Rgb color;
+  uint8_t transparency; // 0 = solid, 255 = invisible
+  Shape shape;
+  uint8_t material;    // kept for textures later
+  uint8_t bounce, slide; // how much speed is left after a bounce, and how much it rubs: 255 = all of it
+
+  const CF &shownAt() const { return motion ? motion->drawn : cf; }
+  const Mesh *mesh() const { return isPhoto ? nullptr : (const Mesh *)special; }
+  const Photo *photo() const { return isPhoto ? (const Photo *)special : nullptr; }   // a flat picture on its front. Only in sharp pictures
+  void setMesh(const Mesh *m) { special = m; isPhoto = false; }
+  void setPhoto(const Photo *p) { special = p; isPhoto = p != nullptr; }
 };
+static_assert(sizeof(void *) != 4 || (sizeof(Body) == 96 && offsetof(Body, cf) + offsetof(CF, p) == 64), "see above");
 
 struct Light {
   V3 sun = { 0.45f, 0.8f, 0.35f };                       // direction towards it
@@ -57,12 +64,19 @@ public:
   int top() const { return highest; }                    // ids run from 0 to top() - 1; skip those not "used"
   int count() const { return alive; }
   void place(int id, const CF &cf);                      // moves it at once, without in-between pictures
+  void draw(int id, const CF &cf) { if (Motion *m = motion(id)) m->drawn = cf; }   // shows it somewhere else than it is. Without memory, it is shown where it is
+  V3 speed(int id) const { const Motion *m = body(id).motion; return m ? m->velocity : V3{}; }
+  V3 spin(int id) const { const Motion *m = body(id).motion; return m ? m->spin : V3{}; }
+  bool setMotion(int id, V3 velocity, V3 spin);          // only remembers it, see Physics::setMotion. false: no memory
+  void still(int id);                                    // it does not move any more, and needs no memory for that
   void resize(int id, V3 size);
   void clear();
   ~Scene() { clear(); }
 
 private:
   Body *blocks[MAX_BLOCKS] = {};
+  const Body &body(int id) const { return blocks[id / BLOCK][id % BLOCK]; }
+  Motion *motion(int id);                                // makes it if there is none. nullptr: no memory
   int highest = 0, alive = 0, firstFree = -1, firstResting = -1, lastResting = -1;
   bool grows();
 };

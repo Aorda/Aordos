@@ -97,7 +97,8 @@ private:
   List<Contact> hits, lastHits; List<Pair> looseTouch; List<int> disturbed;
   bool put(int body); void takeOut(int body); bool freeze();
   struct Box { float x0, y0, z0, x1, y1, z1; }; List<Box> boxes;   // the upright box around every body, in one small table: looking at the bodies themselves takes ten times as long
-  void box(int id, V3 reach);
+  Box boxOf(int id) const;
+  struct Cells { int x0, z0, x1, z1; bool large; }; static Cells cellsOf(const Box &b);   // where it is in the grid follows from its box
   template <class F> void near(float x0, float z0, float x1, float z1, F f, float y0 = -1e9f, float y1 = 1e9f);
   void walk(Walker &w); void collide(Walker &w, V3 &p); void contacts();
   void moveLoose(); void findHits(int part, int other); void solve(); void weigh(Mover &m);

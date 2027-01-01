@@ -261,7 +261,7 @@ static void follow(float dt) {
     if (r && r->body >= 0) { b = &world->scene[r->body]; up = 1.5f; } }
   else if (s && isA(s->cls, BasePartClass) && ((BasePart *)s)->body >= 0) b = &world->scene[((BasePart *)s)->body];
   if (!b) return;
-  V3 eye = b->drawn.p + V3{ 0, up, 0 };
+  V3 eye = b->shownAt().p + V3{ 0, up, 0 };
   CF turn = angles(0, yaw, 0) * angles(pitch, 0, 0);
   V3 back = turn.back(); float room = zoom; Hit hit; Own own = { world, b->group };
   auto solid = [](int id, void *d) { Own &o = *(Own *)d; Body &q = o.w->scene[id]; return q.solid && q.transparency < 128 && (!q.group || q.group != o.group); };

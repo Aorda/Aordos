@@ -438,7 +438,7 @@ static void drawBox(const Body &b, V3 c, V3 x, V3 y, V3 z) {   // centre and hal
   for (V3 &v : p) if (v.z < NEAR) { whole = false; break; }
   if (whole) for (int i = 0; i < 8; i++) s[i] = toScreen(p[i]);
   const V3 *axes[3] = { &x, &y, &z };
-  V3 world[3] = { b.drawn.right(), b.drawn.up(), b.drawn.back() };
+  const CF &at = b.shownAt(); const V3 world[3] = { at.right(), at.up(), at.back() };
   int seen[3]; uint8_t near[8] = {};   // near: for every corner, which of the seen sides touch it
   for (int i = 0; i < 3; i++) {
     float toward = dot(*axes[i], c), own = dot(*axes[i], *axes[i]);
@@ -471,8 +471,8 @@ static void drawFace(const Body &b, V3 c, V3 x, V3 y, V3 z) {
 }
 
 static void drawMesh(const Body &b, V3 c, V3 x, V3 y, V3 z) {
-  const Mesh &m = b.mesh ? *b.mesh : b.shape == BALL && b.radius * 0.58f * focus < (smooth ? 40 : 16) * c.z ? smallBall() : meshOf(b.shape);
-  V3 *p = tight.points;
+  const Mesh *own = b.mesh(); const Mesh &m = own ? *own : b.shape == BALL && b.radius * 0.58f * focus < (smooth ? 40 : 16) * c.z ? smallBall() : meshOf(b.shape);
+  const CF &at = b.shownAt(); V3 *p = tight.points;
   for (int i = 0; i < m.cornerCount; i++) p[i] = c + x * m.corners[i].x + y * m.corners[i].y + z * m.corners[i].z;
   V3 per = { 1 / b.half.x, 1 / b.half.y, 1 / b.half.z };   // stretching a shape turns its faces the other way
   static uint8_t seen[MAX_FACES];
@@ -486,7 +486,7 @@ static void drawMesh(const Body &b, V3 c, V3 x, V3 y, V3 z) {
     V3 v[8]; uint32_t soft = 0;
     for (int k = 0; k < f.count; k++) { v[k] = p[f.corner[k]]; uint16_t o = m.beside[i * 8 + k]; if (o == NO_FACE || !seen[o]) soft |= 1 << k; }
     V3 n = unit({ f.normal.x * per.x, f.normal.y * per.y, f.normal.z * per.z });
-    face(v, f.count, shade(m.colors ? m.colors[i] : b.color, dot(rotate(b.drawn, n), sun), b.glows), soft);
+    face(v, f.count, shade(m.colors ? m.colors[i] : b.color, dot(rotate(at, n), sun), b.glows), soft);
   }
 }
 
@@ -561,12 +561,12 @@ static void prepare(Scene &scene) {
   for (int id = 0, top = scene.top(); id < top; id++) {
     Body &b = scene[id];
     if (!b.used || !b.visible || b.transparency > 250) continue;
-    V3 d = b.drawn.p - cam.p;
+    V3 d = b.shownAt().p - cam.p;
     float z = dot(d, ahead), r = b.radius;
     if (z < -r || fabsf(dot(d, right)) > z * sideX + r * wideX || fabsf(dot(d, up)) > z * sideY + r * wideY) continue;
     if (z > r && r * focus < z * (smooth ? 0.3f : 0.6f)) continue;   // smaller than a pixel
     closest = std::min(closest, z - r);
-    items[n++] = { r > 40 || b.mesh ? 1e6f + z : z, id };    // near things first; floors last, because most of them is hidden
+    items[n++] = { r > 40 || b.mesh() ? 1e6f + z : z, id };    // near things first; floors last, because most of them is hidden
   }
   if (smooth) std::sort(items, items + n, [](const Item &a, const Item &b) { return a.key > b.key; });
   else std::sort(items, items + n, [](const Item &a, const Item &b) { return a.key < b.key; });
@@ -580,13 +580,13 @@ static void drawItems(Scene &scene) {
   for (int i = 0; i < count; i++) {
     if (many && (i == count / 5 || i == count / 2)) findWalls();
     const Body &b = scene[items[i].id];
-    V3 d = b.drawn.p - eye;
-    solid = 32 - (b.transparency * 32 + 127) / 255; scenery = b.mesh && solid == 32;
+    const CF &at = b.shownAt(); V3 d = at.p - eye;
+    solid = 32 - (b.transparency * 32 + 127) / 255; scenery = b.mesh() && solid == 32;
     auto see = [&](V3 v) { return V3{ dot(v, right), dot(v, up), dot(v, ahead) }; };
-    V3 c = see(d), x = see(b.drawn.right()) * b.half.x, y = see(b.drawn.up()) * b.half.y, z = see(b.drawn.back()) * b.half.z;
+    V3 c = see(d), x = see(at.right()) * b.half.x, y = see(at.up()) * b.half.y, z = see(at.back()) * b.half.z;
     if (walls && hidden(c, x, y, z)) { stats.hidden++; continue; }
-    if (b.photo) { if (smooth) notePhoto(b.photo, c, x, y); }
-    else if (b.shape == BOX && !b.mesh) { drawBox(b, c, x, y, z); if (b.face) drawFace(b, c, x, y, z); } else drawMesh(b, c, x, y, z);
+    if (b.isPhoto) { if (smooth) notePhoto(b.photo(), c, x, y); }
+    else if (b.shape == BOX && !b.special) { drawBox(b, c, x, y, z); if (b.face) drawFace(b, c, x, y, z); } else drawMesh(b, c, x, y, z);
   }
 }
 

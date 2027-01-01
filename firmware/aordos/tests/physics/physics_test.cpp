@@ -18,7 +18,7 @@ int main(int argc, char **argv) {
     add(s, p, { 60, 1, 60 }, at({ 0, -0.5f, 0 }), true);
     int b[4]; for (int i = 0; i < 4; i++) b[i] = add(s, p, { 2, 2, 2 }, at({ 0, i * 2 + 1.0f, 0 }), false);
     p.arrange();
-    for (int t = 0; t < 240; t++) { p.step(); if (t < 6 || t == 30 || t == 60 || t == 120 || t == 239) { printf("tower %3d:", t); for (int i : b) printf(" (%.4f %.4f %.4f|%.3f)", s[i].cf.p.x, s[i].cf.p.y, s[i].cf.p.z, length(s[i].velocity)); printf("\n"); } }
+    for (int t = 0; t < 240; t++) { p.step(); if (t < 6 || t == 30 || t == 60 || t == 120 || t == 239) { printf("tower %3d:", t); for (int i : b) printf(" (%.4f %.4f %.4f|%.3f)", s[i].cf.p.x, s[i].cf.p.y, s[i].cf.p.z, length(s.speed(i))); printf("\n"); } }
   }
   int through = 0, inside = 0;
   for (int run = 0; run < 12; run++) { Scene s; Physics p(s); p.open(); p.listener = &l; p.bottom = -1e9f;

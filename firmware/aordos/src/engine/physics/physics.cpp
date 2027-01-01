@@ -19,41 +19,40 @@ static V3 reach(const Body &b) {   // half the size of the upright box around it
   return { fabsf(r[0]) * h.x + fabsf(r[1]) * h.y + fabsf(r[2]) * h.z, fabsf(r[3]) * h.x + fabsf(r[4]) * h.y + fabsf(r[5]) * h.z, fabsf(r[6]) * h.x + fabsf(r[7]) * h.y + fabsf(r[8]) * h.z };
 }
 
+Physics::Box Physics::boxOf(int id) const { const Body &b = scene[id]; const V3 p = b.cf.p, r = reach(b); return { p.x - r.x, p.y - r.y, p.z - r.z, p.x + r.x, p.y + r.y, p.z + r.z }; }
+Physics::Cells Physics::cellsOf(const Box &b) {
+  Cells c = { cellOf(b.x0, CELL), cellOf(b.z0, CELL), cellOf(b.x1, CELL), cellOf(b.z1, CELL), false }; const int wide = c.x1 - c.x0 + 1, deep = c.z1 - c.z0 + 1;
+  c.large = wide > 16 || deep > 16 || wide * deep > 16;   // in this order, because the product of two huge numbers runs over
+  return c;
+}
 bool Physics::put(int id) {   // false: no memory. Then some cells may not know it
-  Body &b = scene[id]; V3 r = reach(b);
-  int x0 = cellOf(b.cf.p.x - r.x, CELL), x1 = cellOf(b.cf.p.x + r.x, CELL), z0 = cellOf(b.cf.p.z - r.z, CELL), z1 = cellOf(b.cf.p.z + r.z, CELL);
-  const int wide = x1 - x0 + 1, deep = z1 - z0 + 1;
-  b.isLarge = wide > 16 || deep > 16 || wide * deep > 16;   // in this order, because the product of two huge numbers runs over
-  b.cell[0] = x0; b.cell[1] = z0; b.cell[2] = x1; b.cell[3] = z1;
-  b.inGrid = true;
-  if (b.isLarge) return large.add(id);
+  const Cells c = cellsOf(boxes[id]); scene[id].inGrid = true;
+  if (c.large) return large.add(id);
   bool all = true;
-  for (int x = x0; x <= x1; x++) for (int z = z0; z <= z1; z++) all &= grid[(x & (CELLS - 1)) * CELLS + (z & (CELLS - 1))].add(id);
+  for (int x = c.x0; x <= c.x1; x++) for (int z = c.z0; z <= c.z1; z++) all &= grid[(x & (CELLS - 1)) * CELLS + (z & (CELLS - 1))].add(id);
   return all;
 }
 void Physics::takeOut(int id) {
-  Body &b = scene[id];
-  if (!b.inGrid) return;
+  if (!scene[id].inGrid) return;
+  const Cells c = cellsOf(boxes[id]); scene[id].inGrid = false;
   auto drop = [&](List<int> &l) { int i = l.find(id); if (i >= 0) l.removeFast(i); };
-  if (b.isLarge) drop(large);
-  else for (int x = b.cell[0]; x <= b.cell[2]; x++) for (int z = b.cell[1]; z <= b.cell[3]; z++) drop(grid[(x & (CELLS - 1)) * CELLS + (z & (CELLS - 1))]);
-  b.inGrid = false;
+  if (c.large) drop(large);
+  else for (int x = c.x0; x <= c.x1; x++) for (int z = c.z0; z <= c.z1; z++) drop(grid[(x & (CELLS - 1)) * CELLS + (z & (CELLS - 1))]);
 }
-void Physics::box(int id, V3 r) { const V3 p = scene[id].cf.p; boxes[id] = { p.x - r.x, p.y - r.y, p.z - r.z, p.x + r.x, p.y + r.y, p.z + r.z }; }
 bool Physics::added(int id) {
   while (boxes.count <= id) if (!boxes.add(Box())) return false;
   while (seen.count <= id) if (!seen.add(0)) return false;
-  box(id, reach(scene[id])); if (put(id)) return true;
+  boxes[id] = boxOf(id); if (put(id)) return true;
   takeOut(id); return false;
 }
 void Physics::moved(int id) {
-  Body &b = scene[id];
+  const Body &b = scene[id];
   if (!b.mover && !b.group && movers.count && disturbed.count < 128) disturbed.add(id);   // whatever sleeps next to it must wake up
   if (b.anchored) jointsMoved = true;
   if (!b.inGrid) return;
-  V3 r = reach(b); box(id, r);
-  if (cellOf(b.cf.p.x - r.x, CELL) == b.cell[0] && cellOf(b.cf.p.z - r.z, CELL) == b.cell[1] && cellOf(b.cf.p.x + r.x, CELL) == b.cell[2] && cellOf(b.cf.p.z + r.z, CELL) == b.cell[3]) return;
-  takeOut(id); put(id);
+  const Box now = boxOf(id); const Cells x = cellsOf(boxes[id]), y = cellsOf(now);
+  if (x.x0 == y.x0 && x.z0 == y.z0 && x.x1 == y.x1 && x.z1 == y.z1) { boxes[id] = now; return; }
+  takeOut(id); boxes[id] = now; put(id);
 }
 void Physics::removed(int id) {
   if (bonds.count) breakBonds(id);
@@ -206,13 +205,13 @@ void Physics::holdJoints(bool drawn) {
   bool all = jointsMoved;
   if (!drawn) jointsMoved = false;
   for (int i = 0; i < chain.count; i++) {
-    const Link &link = chain[i]; Body &from = scene[link.from], &to = scene[link.to];
+    const Link &link = chain[i]; Body &from = scene[link.from];
     if (scene[from.root].anchored) { if (!all || drawn) continue; }   // hangs on something that stands still
     else if (from.mover && from.mover->asleep) continue;
-    CF at = drawn ? from.drawn : from.cf;
+    CF at = drawn ? from.shownAt() : from.cf;
     if (!link.joint) at = at * places[link.place];
     else { const CF own = link.joint->between(); at = at * (link.back ? inverse(own) : own); }
-    if (drawn) to.drawn = at; else { to.cf = at; to.drawn = at; moved(link.to); }
+    if (drawn) scene.draw(link.to, at); else { scene.place(link.to, at); moved(link.to); }
   }
 }
 
@@ -258,8 +257,8 @@ void Physics::step() {
   for (int i = 0; i < gone.count; i++) if (listener && scene[gone[i]].used) listener->fell(gone[i]);
 }
 void Physics::drawBetween(float t) {
-  for (int i = 0; i < walkers.count; i++) { Walker &w = *walkers[i]; if (w.body >= 0) scene[w.body].drawn = mix(w.before, scene[w.body].cf, t); }
-  for (int i = 0; i < movers.count; i++) { Mover &m = *movers[i]; Body &b = scene[m.body]; b.drawn = m.asleep ? b.cf : mix(m.before, b.cf, t); }
+  for (int i = 0; i < walkers.count; i++) { Walker &w = *walkers[i]; if (w.body >= 0) scene.draw(w.body, mix(w.before, scene[w.body].cf, t)); }
+  for (int i = 0; i < movers.count; i++) { const Mover &m = *movers[i]; if (!m.asleep) scene.draw(m.body, mix(m.before, scene[m.body].cf, t)); }
   holdJoints(true);
 }
 

@@ -24,7 +24,7 @@ void bench(int parts, char *result, int size, bool shapes, int pace) {
       int h = pick(2, 9), x = pick(-76, 76), z = pick(-76, 76);
       if (abs(x) < 30 && abs(z) < 30) x += 45;
       int w = pick(2, 5), d = pick(2, 5), id = block({ (float)x, h / 2.0f, (float)z }, { (float)w, (float)h, (float)d }, PALETTE[pick(0, 4)]);
-      if (shapes && id >= 0) { scene[id].shape = (Shape)(i % SHAPES); if (i % 3 == 0) scene[id].drawn = at({ (float)x, h / 2.0f + 1, (float)z }) * angles(i * 0.3f, i * 0.7f, i * 0.2f); }
+      if (shapes && id >= 0) { scene[id].shape = (Shape)(i % SHAPES); if (i % 3 == 0) scene.draw(id, at({ (float)x, h / 2.0f + 1, (float)z }) * angles(i * 0.3f, i * 0.7f, i * 0.2f)); }
     }
     int spinner[12];
     for (int i = 0; i < 12; i++) { float h = (i + 1) / 12.0f; spinner[i] = block({ 0, i * 2.0f + 2, 0 }, { 13 - (i + 1) * 0.7f, 1, 2 }, { (uint8_t)(hue(h, 5) * 255), (uint8_t)(hue(h, 3) * 255), (uint8_t)(hue(h, 1) * 255) }); }

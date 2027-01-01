@@ -24,7 +24,7 @@ static void paint(const App &app, uint16_t *out, int size) {
     if (id < 0) break;
     CF c = angles(0, 0, p.turn.z * D) * angles(p.turn.x * D, 0, 0) * angles(0, p.turn.y * D, 0); c.p = p.position;
     scene.place(id, c); scene.resize(id, p.size);
-    Body &b = scene[id]; b.shape = p.shape; b.photo = photo; b.color = p.color; b.glows = p.glows; b.transparency = (uint8_t)(255 - clampf(p.solid, 0, 1) * 255);
+    Body &b = scene[id]; b.shape = p.shape; b.setPhoto(photo); b.color = p.color; b.glows = p.glows; b.transparency = (uint8_t)(255 - clampf(p.solid, 0, 1) * 255);
     for (int k = 0; k < 8; k++) {   // how much room the model needs
       V3 h = p.size * 0.5f, q = toWorld(c, { k & 1 ? h.x : -h.x, k & 2 ? h.y : -h.y, k & 4 ? h.z : -h.z }); float x = dot(q, right), y = dot(q, up);
       x0 = fminf(x0, x); x1 = fmaxf(x1, x); y0 = fminf(y0, y); y1 = fmaxf(y1, y);

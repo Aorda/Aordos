@@ -56,7 +56,11 @@ static void freeGuarded(void *q) {
   const int at = (int)(((char *)q - arena) / PAGE), k = (int)((pageSize[at] + PAGE - 1) / PAGE);
   VirtualFree(arena + at * PAGE, k * PAGE, MEM_DECOMMIT); for (int i = at; i <= at + k; i++) pageBusy[i] = 0;
 }
-struct Use { size_t now = 0, most = 0, pieces = 0; void add(size_t n) { now += n; pieces++; if (now > most) most = now; } void take(size_t n) { now -= n; pieces--; } };
+struct Use {
+  size_t now = 0, most = 0, pieces = 0, heads = 0, mostWithHeads = 0;   // heads: what the heap of the GIGA adds to every piece
+  static size_t head(size_t n) { return ((n + 7) & ~(size_t)7) + 8 - n; }
+  void add(size_t n) { now += n; pieces++; heads += head(n); if (now > most) most = now; if (now + heads > mostWithHeads) mostWithHeads = now + heads; } void take(size_t n) { now -= n; pieces--; heads -= head(n); }
+};
 static Use all, engineUse, rest;   // rest: nearly all of it is Luau's
 static bool forEngine = false; static long calls = 0, failAt = -1; static bool failOn = false;   // the request that gets nothing, and perhaps all after it
 namespace hw {
@@ -154,7 +158,7 @@ int main(int n, char **a) {
   }
   if (ok) {
     engine::game::render(); auto k = engine::game::numbers(); printf("parts %d, objects %d, drawn %d | one step on the PC %.2f ms, most %.1f\n", k.parts, k.objects, k.drawn, sum / (count ? count : 1) / 1000, most / 1000.0);
-    printf("engine now %zu KB, most %zu, %zu pieces (8 bytes more for each on the GIGA) | Luau now %zu KB, most %zu\n", engineUse.now / 1024, engineUse.most / 1024, engineUse.pieces, rest.now / 1024, rest.most / 1024);
+    printf("engine now %zu KB, most %zu, %zu pieces (on the GIGA now %zu, most %zu) | Luau now %zu KB, most %zu | both, most %zu\n", engineUse.now / 1024, engineUse.most / 1024, engineUse.pieces, (engineUse.now + engineUse.heads) / 1024, engineUse.mostWithHeads / 1024, rest.now / 1024, rest.most / 1024, all.mostWithHeads / 1024);
   }
   engine::game::close(); printf("closed, memory left %zu bytes\n", all.now);
   return !ok || stopped || all.now ? 1 : 0;
