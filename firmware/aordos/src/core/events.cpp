@@ -31,10 +31,10 @@ static void set(int slot, int id, int x, int y, bool down) {
   push(e);
 }
 
-void pollTouch() {
+bool pollTouch() {
   hw::Finger f[hw::MAX_FINGERS];
   int n = hw::fingers(f);
-  if (n < 0) return;
+  if (n < 0) return false;
   bool seen[hw::MAX_FINGERS] = {};
   int free;
   for (int i = 0; i < n; i++) {   // fingers we already know
@@ -48,6 +48,7 @@ void pollTouch() {
     for (free = 0; free < hw::MAX_FINGERS && (slots[free].down || seen[free]); free++) {}
     if (free < hw::MAX_FINGERS) { seen[free] = true; set(free, f[i].id, f[i].x, f[i].y, true); }
   }
+  return n > 0;
 }
 
 void inject(int finger, int x, int y, bool down) {

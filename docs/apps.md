@@ -77,6 +77,8 @@ Positions start at the top left. Edges are smooth, and positions may have decima
 
 The normal Luau libraries work: `math`, `string`, `table`, `coroutine`, `buffer`, `vector`, `os.date` and so on.
 
+After 3 minutes without a finger or key, Aordos rests: the screen turns black, its light goes off, and the app waits. The first touch only wakes it up and is not given to the app.
+
 ## Running a 3D game inside an app
 The Worlds app does this with the `engine` library; see `firmware/aordos/apps/worlds.luau`. `engine.open(gameId)`, `engine.update(dt)`, `engine.input(event)`, `engine.close()`, `engine.state()` for controls, health and leaderstats, `engine.message(n)`, `engine.numbers()`.
 

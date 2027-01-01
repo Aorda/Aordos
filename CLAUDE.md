@@ -63,6 +63,7 @@ powershell -ExecutionPolicy Bypass -File tools\aordos.ps1 test                 #
 - Use `shot` to look at the screen yourself before asking Arda. Look closely, and during play: all tests were green while the character's body stood still at the start, because only a picture showed it.
 - An answer over USB whose length is a multiple of 64 bytes got stuck in the PC. `hw::usbWrite` now prevents that.
 - If the GIGA hangs, opening its port can hang too. Run these commands with a time limit.
+- **Protect the display:** after 3 minutes without use the screen turns black and its light goes off (pin PB_12). `do "light off"` switches only the light off and everything keeps running, also after an upload, until a real finger touches the screen: use it for long tests when Arda is away. `do rest` makes it rest at once, `do light` tells whether the light is on.
 - After three crashes in a row right after starting, Aordos starts in safe mode: a message, no apps, and uploads and `shot` still work.
 
 For the prototypes, use Arduino CLI directly:

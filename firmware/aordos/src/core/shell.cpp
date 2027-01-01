@@ -158,6 +158,35 @@ static void drawError() {
   button(40, "Home", 1); button(410, "Start again", 2);
 }
 
+// ---- Resting ----
+// A picture that stands still for hours can leave a shadow on a screen, and the light behind it wears out
+static const uint32_t REST_AFTER = 3 * 60 * 1000;
+static uint32_t lastUse = 0;
+void stayAwake() { lastUse = hw::millis(); }
+void rest() { lastUse = hw::millis() - REST_AFTER; }
+static bool longAgo() { return hw::millis() - lastUse >= REST_AFTER; }
+static bool touched() {   // reads the fingers. A real one always brings the light back
+  if (!events::pollTouch()) return false;
+  stayAwake();
+  if (hw::lightOn()) return false;
+  hw::setLight(true);
+  return true;
+}
+static void sleepUntilTouched() {
+  const bool light = hw::lightOn();   // it may have been off already
+  for (int i = 0; i < 2; i++) { gfx::area(0, 0, hw::W, hw::H); gfx::clear(0); hw::show(); }   // both pictures, and a dark pixel rests best
+  hw::setLight(false);
+  Event e; bool woken = false;
+  for (;;) {
+    hw::alive(); hw::sleep(20); dev::poll();
+    if (woken || !longAgo()) break;   // a command over USB also wakes, but leaves the light as it was
+    events::pollTouch();
+    while (events::pop(e)) if (e.kind == Event::TOUCH_DOWN || e.kind == Event::KEY_DOWN) { woken = true; if (e.kind == Event::TOUCH_DOWN) owner[e.finger] = SYSTEM; }   // this touch only wakes, it presses nothing
+  }
+  stayAwake();
+  if (woken || light) hw::setLight(true);
+}
+
 static uint32_t last;
 static float smooth(float old, float now) { return old + (now - old) * 0.1f; }
 
@@ -174,6 +203,7 @@ static void keepPace(uint32_t workUs) {
 
 static void picture() {
   hw::alive();
+  if (longAgo() && !next) { sleepUntilTouched(); last = hw::micros(); }
   if (next) {
     bool animate = !hurry && current && current != next && !failed && host::running() && !isHome();
     if (animate && !closingSince) closingSince = now();
@@ -186,9 +216,13 @@ static void picture() {
     float refreshes = dt * 1e6f / hw::REFRESH_US, whole = roundf(refreshes);
     if (whole >= 1 && fabsf(refreshes - whole) < 0.15f) dt = whole * hw::REFRESH_US * 1e-6f;   // pictures appear at exact refreshes, so motion should too
   }
-  events::pollTouch();
+  const bool lit = touched();
   dev::poll();
-  for (Event e; events::pop(e);) if (!next) handle(e);   // nothing can be pressed while an app closes
+  for (Event e; events::pop(e);) {
+    stayAwake();
+    if (lit && e.kind == Event::TOUCH_DOWN) { owner[e.finger] = SYSTEM; continue; }   // it only switched the light on
+    if (!next) handle(e);   // nothing can be pressed while an app closes
+  }
   uint32_t t1 = hw::micros();
   if (next && (!closingSince || !host::running())) return;
   if (!failed && !host::update(dt > 0.1f ? 0.1f : dt)) fail();
@@ -220,7 +254,10 @@ void runSafely() {
   say(hw::lastCrash() ? hw::lastCrash() : "", 212, rgb(250, 190, 90), gfx::SMALL);
   say("Press RST once to try again, or upload another version.", 256, PAPER, gfx::SMALL);
   hw::show();
-  for (;;) { hw::alive(); dev::poll(); hw::sleep(20); }
+  for (;;) {
+    hw::alive(); dev::poll(); hw::sleep(20);
+    if (events::pollTouch()) { stayAwake(); hw::setLight(true); } else if (longAgo() && hw::lightOn()) hw::setLight(false);
+  }
 }
 
 void run() {

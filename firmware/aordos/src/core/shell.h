@@ -11,5 +11,8 @@ bool open(const char *id, const char *argument = nullptr);
 void home();
 const char *appId();             // the app on the screen, or about to be
 bool hasFailed();                // true while the error screen shows
+// Nobody touches it? Then the screen turns black, its light goes off, and the app waits. A finger or key wakes it.
+void stayAwake();                // somebody is there: begin to count again
+void rest();                     // do that now
 void log(const char *format, ...) __attribute__((format(printf, 1, 2)));
 }

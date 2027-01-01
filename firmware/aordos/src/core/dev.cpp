@@ -101,7 +101,9 @@ static void testMemory() {
 static struct { char id[16], argument[16]; int left, wait; size_t slow, fast; bool inApp, warm; } cycle;
 static void measureCycle() { cycle.slow = hw::slowUsed() - host::memoryUsed(); cycle.fast = hw::fastFree(); }
 static void stepCycle() {
-  if (!cycle.left || shell::busy() || cycle.wait-- > 0) return;
+  if (!cycle.left) return;
+  shell::stayAwake();
+  if (shell::busy() || cycle.wait-- > 0) return;
   cycle.wait = 2;
   if (cycle.inApp) {
     shell::home(); cycle.inApp = false;
@@ -135,7 +137,11 @@ static void stepProfile() {
 static bool holdPicture = false;   // leaves a test picture on the screen long enough for a screenshot
 static void run(char *line) {
   char a[24] = "", b[24] = ""; int x = 0, y = 0, f = 0;
-  if (!strcmp(line, "ping")) say("AORDOS 2.0");
+  if (!strcmp(line, "ping")) { say("AORDOS 2.0"); return; }   // these do not wake Aordos when it rests
+  if (!strcmp(line, "light")) { say(hw::lightOn() ? "on" : "off"); return; }
+  if (!strcmp(line, "rest")) { shell::rest(); say("OK"); return; }
+  shell::stayAwake();
+  if (!strcmp(line, "light off") || !strcmp(line, "light on")) { hw::setLight(!strcmp(line, "light on")); say("OK"); }   // off: until a finger touches the screen. Everything keeps running
   else if (!strcmp(line, "shot")) screenshot();
   else if (!strcmp(line, "log")) { hw::usbWrite(history, historySize); historySize = 0; say("END"); }
   else if (!strcmp(line, "home")) { shell::home(); say("OK"); }

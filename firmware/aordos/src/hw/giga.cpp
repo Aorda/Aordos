@@ -17,9 +17,9 @@ extern "C" uint32_t __end__;   // where the fast memory for new data begins, fro
 // ---- Crashes ----
 // This note survives a restart, because it lives in a small memory bank (SRAM4) that Aordos does not use.
 // Arduino reserves that bank for talking to the M4 core, so move the note if the M4 is ever used.
-struct Note { uint32_t magic, crashes; char activity[24], reason[72]; };
+struct Note { uint32_t magic, crashes; char activity[24], reason[72]; uint32_t dark; };
 static Note &note = *(Note *)0x3800F000;
-static const uint32_t MAGIC = 0xA02D0526;
+static const uint32_t MAGIC = 0xA02D0527;
 static char activity[24] = "starting", crashText[120];
 static volatile uint32_t lastAlive = 0;
 static bool safe = false;
@@ -62,8 +62,12 @@ void alive() {
 
 // ---- Screen ----
 bool touchWorks() { return touchAddress != 0; }
+static mbed::DigitalOut &backlight() { static mbed::DigitalOut pin(PB_12, 1); return pin; }   // the pin that Arduino's own GigaDisplayBacklight uses
+void setLight(bool on) { backlight() = on; note.dark = !on; SCB_CleanDCache_by_Addr((uint32_t *)&note, sizeof note); }
+bool lightOn() { return !note.dark; }
 void begin() {
   readNote();
+  setLight(!note.dark);
   Serial.begin(115200);
   display.begin();   // also starts the slow memory
   heap::begin((void *)dsi_getFramebufferEnd(), slowTotal());   // all of it that is behind the two screen pictures

@@ -12,6 +12,6 @@ struct Event {
 namespace events {
 void push(const Event &e);
 bool pop(Event &e);
-void pollTouch();                                  // reads the touchscreen
+bool pollTouch();                                  // reads the touchscreen. True if a real finger is on it
 void inject(int finger, int x, int y, bool down);  // a finger moved by a program instead, for tests
 }
