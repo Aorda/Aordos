@@ -16,6 +16,10 @@ static const char *trouble = "Aordos did not look at the built-in chip, because 
 static const char NOT_SET_UP[] = "The built-in chip is not set up for files, so most apps and games are missing. Connect Aordos to the PC and run: aordos.ps1 do \"files setup\", then: aordos.ps1 sync";
 static const char DAMAGED[] = "The files on the built-in chip are damaged. Restart Aordos. If that does not help, connect it to the PC and run: aordos.ps1 do \"files setup again\", then: aordos.ps1 sync. That erases your own files too.";
 static const char MISSING[] = "The built-in chip does not answer, so most apps and games are missing. Unplug Aordos, wait a moment and plug it in again.";
+// These two are only found out while the files work, so everything else goes on
+static const char UNFINISHED[] = "The last sync was not finished, so some apps, games or pictures may be missing. Connect Aordos to the PC and run: aordos.ps1 sync";
+static const char BLOCKED[] = "A file on the built-in chip is damaged, and that can keep Aordos from saving anything new. Connect Aordos to the PC and run: aordos.ps1 sync";
+static const char EMPTY[] = "The built-in chip is empty, so most apps and games are missing. Connect Aordos to the PC and run: aordos.ps1 sync";
 static const char SKIPPED[] = "Aordos could not start with the files on the built-in chip, so it left them out this time. Restart it to try again.";
 
 // ---- LittleFS and the chip ----
@@ -58,8 +62,10 @@ template <class F> static int call(F f) {
   hw::onAssert = nullptr;
   return r;
 }
-static bool failed(int error) {   // notes the reason; true when there was one
+static bool failed(int error, bool writing = false) {   // notes the reason; true when there was one
   if (error >= 0) return false;
+  // To find free blocks LittleFS walks through all files. It cannot do that when one has lost its way from block to block
+  if (writing && works && error == LFS2_ERR_CORRUPT) { reason = "a damaged file on the chip is in the way. 'files list' shows which one; remove it"; return true; }
   reason = !works ? "the files on the chip do not work" : error == LFS2_ERR_NOENT ? "there is no such file" : error == LFS2_ERR_NOSPC ? "the chip is full" : error == LFS2_ERR_CORRUPT ? "it is damaged" :
     error == LFS2_ERR_IO ? "the chip does not answer" : error == LFS2_ERR_NAMETOOLONG ? "the name is too long" : "the chip refused";
   return true;
@@ -76,15 +82,24 @@ static uint32_t sum(uint32_t c, const void *data, size_t n) {
 static const uint8_t SUM = 'c';   // the kind of attribute that holds it. LittleFS writes it in the same step as the file
 
 // ---- Start ----
-static size_t usedBytes = 0; static bool counted = false;
+static size_t usedBytes = 0; static const char *lacking = nullptr;
+static bool looked = false;   // are these two still right? System and Worlds ask in every picture, so the chip is only read after a change
+static void look() {
+  if (looked || !works) return;
+  looked = true;
+  Item one; size_t n; const int blocks = call([] { return (int)lfs2_fs_size(&fs); });
+  usedBytes = blocks > 0 ? blocks * hw::CHIP_BLOCK : 0;
+  lacking = blocks < 0 ? BLOCKED : sizeOf("system/incomplete", n) ? UNFINISHED : list("system", &one, 1) ? nullptr : EMPTY;   // the PC keeps "incomplete" there during a sync
+}
 static void mount() {
   configure();
   if (!hw::chipBegin()) { trouble = MISSING; return; }
   int r = call([] { return lfs2_mount(&fs, &config); });
   if (!r) { works = true; trouble = nullptr; return; }
-  char start[2][16]; bool was = false;   // did LittleFS ever write here?
-  for (int i = 0; i < 2; i++) was |= hw::chipRead(i * hw::CHIP_BLOCK, start[i], 16) && !memcmp(start[i] + 8, "littlefs", 8);
-  trouble = was || r == LFS2_ERR_IO ? DAMAGED : NOT_SET_UP;
+  // If there is anything at all in our part, it may be the user's files. Then only "files setup again" may format
+  uint8_t start[16]; bool empty = r != LFS2_ERR_IO;
+  for (size_t i = 0; empty && i < config.block_count; i++) { hw::alive(); empty = hw::chipRead(i * hw::CHIP_BLOCK, start, sizeof start); for (uint8_t v : start) empty &= v == 0xFF; }
+  trouble = empty ? NOT_SET_UP : DAMAGED;
 }
 static const uint32_t YES = 0x0FF0C41B; static bool hidden = false;
 static void clean(const char *folder, int deep);
@@ -99,18 +114,10 @@ void begin() {
   hw::keep(hw::CHIP_STARTING, 0);
 }
 bool work() { return works; }
-const char *problem() {
-  if (trouble) return trouble;
-  static const char EMPTY[] = "The built-in chip is empty, so most apps and games are missing. Connect Aordos to the PC and run: aordos.ps1 sync";
-  Item one;
-  return list("system", &one, 1) ? nullptr : trouble ? trouble : EMPTY;
-}
+const char *problem() { look(); return trouble ? trouble : lacking; }
 const char *why() { return reason; }
 size_t total() { return hw::CHIP_SIZE; }
-size_t used() {
-  if (works && !counted) { int n = call([] { return (int)lfs2_fs_size(&fs); }); usedBytes = n > 0 ? n * hw::CHIP_BLOCK : 0; counted = true; }
-  return works ? usedBytes : 0;
-}
+size_t used() { look(); return works ? usedBytes : 0; }
 
 // ---- Open files ----
 struct File {
@@ -121,7 +128,11 @@ struct File {
 };
 static File *first = nullptr;
 
-static bool goodName(const char *name) { reason = "this is not a good name"; return name[0] && name[0] != '/' && strlen(name) < (size_t)LONGEST && !strstr(name, "..") && !strchr(name, '~'); }
+static bool goodName(const char *name) {
+  if (name[0] && name[0] != '/' && strlen(name) < (size_t)LONGEST && !strstr(name, "..") && !strchr(name, '~')) return true;
+  reason = "this is not a good name";
+  return false;
+}
 // A new file is first called "~" in the same folder, and gets its name when it is complete
 static void unfinished(const char *name, char *out) { const char *s = strrchr(name, '/'); int n = s ? s + 1 - name : 0; memcpy(out, name, n); strcpy(out + n, "~"); }
 static void clean(const char *folder, int deep) {   // what a power cut left unfinished, here and in the folders inside
@@ -138,7 +149,7 @@ static File *start(const char *name, const char *path, int flags) {
   memset(f, 0, offsetof(File, buffer));
   f->attribute = { SUM, &f->sum, 4 }; f->config = { f->buffer, &f->attribute, 1 };
   strcpy(f->name, name); f->isNew = flags != LFS2_O_RDONLY;
-  if (failed(call([&] { return lfs2_file_opencfg(&fs, &f->f, path, flags, &f->config); }))) { hw::slowFree(f); return nullptr; }
+  if (failed(call([&] { return lfs2_file_opencfg(&fs, &f->f, path, flags, &f->config); }), f->isNew)) { hw::slowFree(f); return nullptr; }
   f->next = first; first = f;
   return f;
 }
@@ -168,31 +179,31 @@ File *create(const char *name) {
   for (const char *s = name; (s = strchr(s, '/')); s++) {   // make its folders
     memcpy(path, name, s - name); path[s - name] = 0;
     int r = call([&] { return lfs2_mkdir(&fs, path); });
-    if (r != LFS2_ERR_EXIST && failed(r)) return nullptr;
+    if (r != LFS2_ERR_EXIST && failed(r, true)) return nullptr;
   }
   unfinished(name, path);
   return start(name, path, LFS2_O_WRONLY | LFS2_O_CREAT | LFS2_O_TRUNC);
 }
 bool write(File *f, const void *from, size_t n) {
   if (!works || !f->isNew) return false;
-  counted = false;
+  looked = false;
   for (const uint8_t *p = (const uint8_t *)from; n; ) {   // in small steps, because each call has a time limit
     size_t part = n < CACHE ? n : CACHE;
-    if (failed(call([&] { return (int)lfs2_file_write(&fs, &f->f, p, part); }))) return false;
+    if (failed(call([&] { return (int)lfs2_file_write(&fs, &f->f, p, part); }), true)) return false;
     f->sum = sum(f->sum, p, part); p += part; n -= part;
   }
   return true;
 }
 bool close(File *f) {
   if (!f->isNew) return finish(f) == 0;
-  char name[LONGEST], path[LONGEST]; strcpy(name, f->name); unfinished(name, path); counted = false;
+  char name[LONGEST], path[LONGEST]; strcpy(name, f->name); unfinished(name, path); looked = false;
   const bool bad = f->f.flags & LFS2_F_ERRED;
-  if (failed(finish(f)) || bad) { if (works) call([&] { return lfs2_remove(&fs, path); }); return false; }
-  return !failed(call([&] { return lfs2_rename(&fs, path, name); }));
+  if (failed(finish(f), true) || bad) { if (works) call([&] { return lfs2_remove(&fs, path); }); return false; }
+  return !failed(call([&] { return lfs2_rename(&fs, path, name); }), true);
 }
 void abandon(File *f) {
   char path[LONGEST]; unfinished(f->name, path); const bool isNew = f->isNew;
-  finish(f); counted = false;
+  finish(f); looked = false;
   if (isNew && works) call([&] { return lfs2_remove(&fs, path); });
 }
 
@@ -218,7 +229,7 @@ bool save(const char *name, const void *data, size_t n) {
 bool remove(const char *name) {
   if (!goodName(name)) return false;
   if (inUse(name)) { reason = "it is in use"; return false; }
-  counted = false;
+  looked = false;
   return !failed(works ? call([&] { return lfs2_remove(&fs, name); }) : LFS2_ERR_IO);
 }
 bool sizeOf(const char *name, size_t &n) {
@@ -231,7 +242,8 @@ bool check(const char *name, uint32_t &stored) {
   const size_t PART = 32 * 1024; stored = 0;
   File *f = open(name); void *room = f ? hw::slowAlloc(PART) : nullptr; uint32_t c = 0; size_t at = 0;
   if (room) for (size_t n; (n = read(f, at, room, PART)); at += n) c = sum(c, room, n);
-  bool ok = room && at == size(f) && c == f->sum;
+  bool all = room && at == size(f), ok = all && c == f->sum;
+  if (all && !ok) reason = "it is damaged";
   if (f) { stored = f->sum; close(f); }
   hw::slowFree(room);
   return ok;
@@ -252,10 +264,11 @@ bool setup(bool again) {
   Item one;
   if (first) { reason = "files are in use"; return false; }
   if (hidden) { reason = "the chip is hidden for a test until the next restart"; return false; }
-  if (!again && !works && trouble != SKIPPED) mount();   // look once more, so that nothing is erased by mistake
+  // Look once more, so that nothing is erased by mistake. But not when it is damaged: a second emergency stop of LittleFS cannot be caught
+  if (!again && !works && trouble != SKIPPED && trouble != DAMAGED) mount();
   if (!again && works && (list("system", &one, 1) || list("mine", &one, 1))) { reason = "there are files on the chip. 'files setup again' erases them all"; return false; }
   if (!again && (trouble == SKIPPED || trouble == DAMAGED)) { reason = "there may still be files on the chip. Restart first. 'files setup again' erases them all"; return false; }
-  works = counted = false; configure();
+  works = looked = false; configure();
   if (!hw::chipBegin()) { trouble = MISSING; reason = "the chip does not answer"; return false; }
   if (call([] { return lfs2_format(&fs, &config); })) { trouble = DAMAGED; reason = "formatting failed"; return false; }
   mount();
@@ -265,15 +278,17 @@ bool setup(bool again) {
   return works;
 }
 void hideChip() { hw::keep(hw::CHIP_HIDDEN, YES); hw::restart(); }
-bool damage(const char *name) {
+bool damage(const char *name, bool lastBlock) {
+  looked = false;
   static const uint8_t ZEROS[32] = {}; size_t at = atoi(name + 1) * hw::CHIP_BLOCK;
   if (name[0] != '#') {
     File *f = open(name);
     if (!f) return false;
-    char c; read(f, size(f) / 2, &c, 1);   // now LittleFS knows the block in which the middle is
-    at = f->f.flags & LFS2_F_INLINE ? hw::CHIP_SIZE : f->f.block * hw::CHIP_BLOCK + f->f.off - 1;
+    char c; read(f, lastBlock ? size(f) - 1 : size(f) / 2, &c, 1);   // now LittleFS knows the block in which this place is
+    at = f->f.flags & LFS2_F_INLINE ? hw::CHIP_SIZE : f->f.block * hw::CHIP_BLOCK + (lastBlock ? 0 : f->f.off - 1);
     close(f);
     if (at >= hw::CHIP_SIZE) { reason = "it is too small for that"; return false; }
+    if (lastBlock) return hw::chipErase(at);
   }
   return hw::chipWrite(at, ZEROS, sizeof ZEROS);
 }

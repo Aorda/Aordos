@@ -85,7 +85,7 @@ static void receive(const char *id, size_t size) {
 static void sayFiles() { if (files::problem()) say("%s", files::problem()); else say("The files work. %u of %u KB used", (unsigned)(files::used() / 1024), (unsigned)(files::total() / 1024)); }
 static void receiveFile(const char *name, size_t size, uint32_t expected) {
   if (files::inUse(name)) shell::reload();
-  if (files::work() && size + 64 * 1024 > files::total() - files::used()) { say("ERR there is not enough room on the chip"); return; }
+  if (files::work() && size > 500 && size + 64 * 1024 > files::total() - files::used()) { say("ERR there is not enough room on the chip"); return; }
   files::File *f = files::create(name);
   if (!f) { say("ERR %s", files::why()); return; }
   say("READY");
@@ -98,7 +98,7 @@ static void receiveFile(const char *name, size_t size, uint32_t expected) {
   if (ok && files::checksum(f) != expected) { files::abandon(f); say("\nERR it did not arrive well"); return; }
   if (!ok) { const char *why = files::why(); files::abandon(f); say("\nERR %s", why); return; }
   uint32_t sum;
-  if (!files::close(f) || !files::check(name, sum) || sum != expected) say("\nERR it could not be stored: %s", files::why()); else say("\nOK");
+  if (!files::close(f) || !files::check(name, sum) || sum != expected) say("\nERR it could not be stored: %s", files::why()); else { apps::stored(name); say("\nOK"); }
 }
 static void listFiles(const char *folder) {   // reads every file as a whole, to see whether it is damaged
   files::Item *items = (files::Item *)hw::slowAlloc(300 * sizeof(files::Item));
@@ -171,7 +171,8 @@ static void runFiles(const char *line) {
   else if (!strcmp(line, "setup") || !strcmp(line, "setup again")) { shell::reload(); bool ok = files::setup(line[5]); shell::reload(); answer(ok); }
   // For tests
   else if (!strcmp(line, "missing")) { say("OK"); hw::sleep(100); files::hideChip(); }   // restarts as if there were no chip, until the next restart
-  else if (sscanf(line, "damage %63s", name) == 1) answer(files::damage(name));
+  else if (sscanf(line, "damage last %63s", name) == 1) answer(files::damage(name, true));
+  else if (sscanf(line, "damage %63s", name) == 1) answer(files::damage(name, false));
   else if (!strcmp(line, "speed")) measureFiles();
   else if (!strcmp(line, "trial begin")) { files::remove(A); files::remove(B); hw::keep(hw::TRIAL, 2); say("OK"); }
   else if (sscanf(line, "trial %u", &size) == 1) { say("OK"); hw::sleep(50); tryRestart(size); }

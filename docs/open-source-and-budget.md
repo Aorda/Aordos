@@ -38,7 +38,7 @@ No, even with the compiler on board. The sketch has 1,792 KB of usable storage (
 
 **The first real Aordos, 29 December 2026:** 714,060 bytes (697 KB, 39%) with the core, Luau, the compiler, the font (about 100 KB) and three apps. No Wi-Fi and no 3D engine yet. **With the 3D engine and its first game, the same evening:** 853,868 bytes (834 KB, 47%). The build tool reports 397 KB for Luau and its compiler; the C++ runtime they pull in adds roughly 50 KB more.
 
-**Since 1 January 2027 the program holds only what Aordos needs to start or to repair itself:** 1,037,484 bytes (1,013 KB, 66% of 1,536 KB). Before, it was 1,207,252 bytes (1,179 KB) with all games and pictures in it. 207 KB moved to the chip; files, and the commands and tests for them, cost about 41 KB.
+**Since 1 January 2027 the program holds only what Aordos needs to start or to repair itself:** 1,038,124 bytes (1,014 KB, 66% of 1,536 KB). Before, it was 1,207,252 bytes (1,179 KB) with all games and pictures in it. 207 KB moved to the chip; files, and the commands and tests for them, cost about 42 KB.
 
 | On the built-in chip | Size |
 |---|---|

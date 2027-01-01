@@ -43,9 +43,11 @@ Home and System are part of the program, so Aordos always starts. Everything els
 | `mine` | your own files, sent with `put`. No tool deletes them by itself; only `files setup again` erases everything |
 
 - `NAME.luau` is an app or a game, `NAME.rbxl` a Roblox level. Both with the same name go together: the `.luau` is the game's card. A level also works alone. `put` sends both if they lie beside each other.
-- Names have up to 15 characters: small letters, digits, `-` and `_`.
-- A file in `mine` takes the place of one with the same name in `system`, but never of Home or System.
-- At the start Aordos reads only the lines at the top of each file. The rest is read when you open it, and checked: a damaged file gives an error, not a crash.
+- Names have up to 15 characters: small letters, digits, `-` and `_`. `put` refuses other names instead of changing them, so one file never replaces another by mistake.
+- A file in `mine` takes the place of one with the same name in `system`, but never of Home or System. A game cannot have the name of one of Aordos' own apps.
+- An app that you tried with `push` makes room as soon as you store a newer one with `put` or `sync`.
+- At the start Aordos reads only the lines at the top of each file. The rest is read when you open it, and checked: a damaged file gives an error, not a crash. `sync` replaces damaged files in `system`. A damaged file in `mine` has to be removed by you, and until then saving other files may fail.
+- If a sync is cut off in the middle, System says so, and the next `sync` does the rest.
 
 ## The functions Aordos calls
 All are optional. The file must end with `return app`.

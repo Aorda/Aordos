@@ -42,7 +42,7 @@ bool inUse(const char *name);                     // open for reading now; such 
 // Only for the commands over USB
 bool setup(bool again);       // formats our part of the chip. Refuses when there are files, unless "again"
 void hideChip();              // restarts; until the restart after that, the chip seems to be missing
-bool damage(const char *name);     // spoils some bytes in the middle of a file, or "#12": of a block of the chip
+bool damage(const char *name, bool lastBlock);   // spoils some bytes in the middle of a file, or "#12": of a block of the chip. lastBlock: erases the last block of the file, where LittleFS notes the way to its other blocks
 struct Times { uint32_t erases, eraseUs, written, writeUs; };   // what the chip itself needed
 extern Times times;
 }

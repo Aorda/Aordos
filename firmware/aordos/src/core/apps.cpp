@@ -118,8 +118,9 @@ void giveBack(Content &c) { for (char *&p : c.loaded) { hw::slowFree(p); p = nul
 void begin() {
   int kept = 0;
   for (int i = 0; i < n; i++) {   // only the pushed ones stay
-    if (list[i].from == App::PUSHED) { if (kept != i) list[kept] = list[i]; kept++; }
-    else { icons::forget(list[i]); hw::slowFree(list[i].parts); }
+    const bool pushed = list[i].from == App::PUSHED;
+    if (pushed && !list[i].outdated) { if (kept != i) list[kept] = list[i]; kept++; }
+    else { icons::forget(list[i]); hw::slowFree(list[i].parts); if (pushed) hw::slowFree((void *)list[i].source); }
   }
   n = kept;
   for (auto &b : BUILT_IN) { App *old = find(b.id); if (old && old->from == App::PUSHED) continue; if (App *a = make(b.id, App::PROGRAM)) { a->source = b.source; a->size = b.size; readHeader(*a, b.source, b.size); } }
@@ -136,6 +137,13 @@ App *install(const char *id, char *source, size_t size) {
   App *a = make(id, App::PUSHED);
   if (a) { a->source = source; a->size = size; readHeader(*a, source, size); }
   return a;
+}
+void stored(const char *file) {
+  const char *s = strchr(file, '/'), *dot = strrchr(file, '.');
+  if (!s || !dot || dot < s) return;
+  char id[files::LONGEST]; snprintf(id, sizeof id, "%.*s", (int)(dot - s - 1), s + 1);
+  App *a = find(id);
+  if (a && a->from == App::PUSHED) a->outdated = true;
 }
 
 }
