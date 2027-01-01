@@ -4,4 +4,5 @@ struct lua_State;
 namespace engine_api {
 void add(lua_State *L);
 void close();      // the app closes, so its game does too
+void pictureTook(unsigned us);   // the whole picture, without waiting for the screen
 }

@@ -51,7 +51,16 @@ static Item *items = nullptr; static int itemRoom = 0;
 // stands still, the average counts, and details go only after 12 pictures that say so, and come back after 25. If far too much
 // comes into view, they go at once
 static const int LARGE = 24, TILE = 16;
-static const float AIM = 27000;                          // microseconds for a picture. With scripts, physics and the copy that gives 25.5 pictures a second
+// Microseconds for a picture. Together with everything else that Aordos does for it, it should be on the screen after two
+// refreshes, which are 39.3 ms: 25.5 pictures a second. When the rest alone takes too long for that, three will do
+static float others = 0; static bool slower = false;     // others: what the rest takes, or 0 if nobody said so, as on the PC
+static float aim() { return others > 0 ? clampf(hw::REFRESH_US * (slower ? 3 : 2) * 0.97f - others, 12000, 32000) : 27000; }
+void restTook(float us) {
+  static float mean = 0; us = fminf(us, 45000);           // once in a while the physics takes much longer
+  mean = others > 0 ? mean + (us - mean) * 0.06f : us;
+  if (fabsf(mean - others) < 1000) return;                // small changes must not make details come and go
+  others = mean; slower = others > (slower ? 20000 : 23000);
+}
 static const float SMALL_US = 14, COVERED = 0.3f;        // what a small part takes on the GIGA, until it was measured; and how much of that it still takes when it is hidden
 // The average of up to 128 pictures, and a new one when something really changed. Of two pictures in a row the quicker one
 // counts, because anything may hold up a single one
@@ -81,7 +90,7 @@ void Detail::choose(float us, V3 e, V3 w) {
   if (barred >= 0) { if (seen < 5) { seen++; cost = time(barred); rough = took.value; } else if (time(barred) < cost * 0.9f || took.value < rough * 0.75f) barred = -1; }
   if (took.n == 1) rest = 0; else rest++;
   const float slack = rest > 250 ? 0.02f : 0;             // what has settled stays, even if it is just at the limit
-  const int fits = least(AIM * (1 + slack)), surely = least(AIM * (still ? 1 - slack : 0.9f));
+  const float AIM = aim(); const int fits = least(AIM * (1 + slack)), surely = least(AIM * (still ? 1 - slack : 0.9f));
   late = fits > shown ? late + 1 : 0; early = surely < shown && shown - 1 > barred ? early + 1 : 0;
   if (late >= 12 || (fits > shown && time(shown) > AIM * 1.15f)) { if (late >= 12 || shown == tried) { barred = shown; seen = 0; } shown = fits; tried = -1; late = rest = 0; }
   if (early >= 25) { tried = --shown; early = 20; rest = 0; }

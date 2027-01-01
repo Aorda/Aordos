@@ -6,25 +6,44 @@
 #include "../hw/hw.h"
 #include "apps.h"
 #include "gfx.h"
+#include "icons.h"
 #include "shell.h"
+#include "vm.h"
 
 namespace engine_api {
 using namespace engine;
 
+// A large level takes some seconds. Meanwhile the screen shows the game's colour and icon, as Worlds does just before, and a bar
+static App *opening = nullptr; static uint32_t drawnAt = 0;
+static void tell(float done) {
+  hw::alive();
+  if ((int32_t)(hw::millis() - drawnAt) < 120) return;
+  drawnAt = hw::millis();
+  gfx::area(0, 0, hw::W, hw::H); gfx::clear(opening->color); icons::draw(*opening, 340, 180, 120);
+  const gfx::Color paper = gfx::rgb(245, 239, 225);
+  gfx::setAlpha(0.3f); gfx::rect(300, 348, 200, 10, paper, 5); gfx::setAlpha(1); gfx::rect(300, 348, 10 + 190 * done, 10, paper, 5);
+  hw::show();
+}
 static int open(lua_State *L) {
   App *a = apps::find(luaL_checkstring(L, 1));
   if (!a || !a->game) luaL_error(L, "there is no game called '%s'", lua_tostring(L, 1));
-  char error[300]; Content c;
-  uint32_t began = hw::millis();
+  char error[300]; Content c; const uint32_t began = hw::millis(), left = Vm::haltClock();   // the app is not to blame for how long this takes
+  opening = a; drawnAt = began + 130;   // what opens at once shows no bar
   bool ok = apps::load(*a, c, error, sizeof error);
-  uint32_t loaded = hw::millis() - began;
-  if (ok) { place::InMemory level(c.level, c.levelSize); ok = game::open(a->name, c.source, c.size, error, sizeof error, c.level ? &level : nullptr); apps::giveBack(c); }
-  if (ok) shell::log("[game] opened in %u ms, %u of them for reading the chip", (unsigned)(hw::millis() - began), (unsigned)loaded);
+  if (ok) {
+    place::OnChip level;
+    if (c.level[0] && !level.open(c.level)) { apps::unreadable(*a, error, sizeof error); ok = false; }
+    else ok = game::open(a->name, c.source, c.size, error, sizeof error, c.level[0] ? &level : nullptr, tell);
+    apps::giveBack(c);
+  }
+  Vm::goOn(left);
+  if (ok) shell::log("[game] opened in %u ms", (unsigned)(hw::millis() - began));
   lua_pushboolean(L, ok);
   if (ok) return 1;
   lua_pushstring(L, error);
   return 2;
 }
+void pictureTook(unsigned us) { game::pictureTook(us); }
 static int closeGame(lua_State *) { game::close(); return 0; }
 static int update(lua_State *L) { game::update((float)luaL_checknumber(L, 1)); return 0; }
 static int draw(lua_State *L) {   // draw(function): the function may draw shapes into the 3D picture, which is much faster

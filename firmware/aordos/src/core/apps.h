@@ -23,16 +23,17 @@ struct App {
   bool outdated;                     // pushed, but a newer one was stored on the chip since then
 };
 
-// The text and the level of an app, in the memory for a short time
-struct Content { const char *source; size_t size; const uint8_t *level; size_t levelSize; char *loaded[2]; };
+// The text of an app, in the memory for a short time, and the name of its level on the chip, or "". The engine reads that by itself
+struct Content { const char *source; size_t size; char level[64]; char *loaded; };
 
 namespace apps {
 void begin();                 // makes the list, also again after the files have changed. Old App pointers are not valid after that
 int count();
 App *at(int i);
 App *find(const char *id);
-bool load(const App &a, Content &c, char *error, int errorSize);   // gets its text and level. error is a text for the user
-void giveBack(Content &c);    // right after they were used
+bool load(const App &a, Content &c, char *error, int errorSize);   // error is a text for the user
+void unreadable(const App &a, char *error, int errorSize);   // the text for the user when a file of this app is missing or damaged
+void giveBack(Content &c);    // right after it was used
 // Adds an app, or replaces the one with the same id, until the next restart. Takes over the source,
 // which must come from hw::slowAlloc. Returns nullptr when the list is full.
 App *install(const char *id, char *source, size_t size);

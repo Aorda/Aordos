@@ -14,7 +14,8 @@ struct Report {
 };
 // Returns nullptr when it worked, or what is wrong. What was loaded until then stays in the world. Reads one piece of the file
 // after the other, so it needs memory for the largest of them and not for the file
-const char *load(World &world, Source &from, Report &report);
+// tell: how far it is, 0 to 0.3: joining the parts takes longer.
+const char *load(World &world, Source &from, Report &report, void (*tell)(float done) = nullptr);
 
 }
 }

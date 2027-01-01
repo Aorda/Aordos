@@ -158,16 +158,16 @@ void Physics::weigh(Mover &m) {
 // ---- Bonds ----
 bool Physics::bond(int id, bool (*want)(int, int, V3, void *), void *data) {
   const Body &a = scene[id]; const float E = 0.1f;   // old levels are not built exactly
-  float reach = a.radius + E; List<int> close; bool all = true;   // the ground can have thousands of neighbours
-  near(a.cf.p.x - reach, a.cf.p.z - reach, a.cf.p.x + reach, a.cf.p.z + reach, [&](int k) { if (k != id) { V3 d = scene[k].cf.p - a.cf.p; float r = reach + scene[k].radius; if (dot(d, d) < r * r) all &= close.add(k); } });
+  const Box own = boxes[id]; List<int> close; bool all = true;   // the ground can have thousands of neighbours
+  near(own.x0 - E, own.z0 - E, own.x1 + E, own.z1 + E, [&](int k) { if (k != id && !(a.anchored && scene[k].anchored)) all &= close.add(k); }, own.y0 - E, own.y1 + E);   // what is anchored holds without any bond
   for (int i = 0; i < close.count; i++) {
     const Body &b = scene[close[i]];
     // Which of the six sides of a looks at b? They must lie on each other there, and overlap in the other two directions
-    V3 d = toObject(a.cf, b.cf.p); const float *x = a.cf.r, *y = b.cf.r; float size[3]; const float half[3] = { b.half.x, b.half.y, b.half.z }, at[3] = { d.x, d.y, d.z }, own[3] = { a.half.x, a.half.y, a.half.z };
+    V3 d = toObject(a.cf, b.cf.p); const float *x = a.cf.r, *y = b.cf.r; float size[3]; const float half[3] = { b.half.x, b.half.y, b.half.z }, at[3] = { d.x, d.y, d.z }, mine[3] = { a.half.x, a.half.y, a.half.z };
     for (int k = 0; k < 3; k++) { size[k] = 0; for (int m = 0; m < 3; m++) size[k] += fabsf(x[k] * y[m] + x[k + 3] * y[m + 3] + x[k + 6] * y[m + 6]) * half[m]; if (b.shape == BALL) size[k] = b.half.x; }
     int side = -1;
     for (int k = 0; k < 3; k++) {
-      float gap = fabsf(at[k]) - own[k] - size[k];
+      float gap = fabsf(at[k]) - mine[k] - size[k];
       if (gap > E) { side = -2; break; }
       if (gap > -E) { if (side >= 0) { side = -2; break; } side = k; }   // touching in two directions is only an edge
     }

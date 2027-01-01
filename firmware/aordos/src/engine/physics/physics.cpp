@@ -15,7 +15,7 @@ Physics::~Physics() {
   if (grid) for (int i = 0; i < CELLS * CELLS; i++) grid[i].clear();
   giveBack(grid, CELLS * CELLS * sizeof *grid);
 }
-bool Physics::open() { grid = (List<int> *)take(CELLS * CELLS * sizeof *grid); return grid && disturbed.reserve(DISTURBED); }   // all zeros is an empty list
+bool Physics::open() { grid = (List<Level> *)take(CELLS * CELLS * sizeof *grid); return grid && disturbed.reserve(DISTURBED); }   // all zeros is an empty list
 
 // ---- Finding what is near: a grid of columns ----
 static V3 reach(const Body &b) {   // half the size of the upright box around it
@@ -30,18 +30,18 @@ Physics::Cells Physics::cellsOf(const Box &b) {
   return c;
 }
 bool Physics::put(int id) {   // false: no memory. Then some cells may not know it
-  const Cells c = cellsOf(boxes[id]); scene[id].inGrid = true;
+  const Box &b = boxes[id]; const Cells c = cellsOf(b); scene[id].inGrid = true;
   if (c.large) return large.add(id);
+  const Level l = { (uint16_t)id, (int16_t)heightOf(b.y0), (int16_t)heightOf(b.y1) };
   bool all = true;
-  for (int x = c.x0; x <= c.x1; x++) for (int z = c.z0; z <= c.z1; z++) all &= grid[(x & (CELLS - 1)) * CELLS + (z & (CELLS - 1))].add(id);
+  for (int x = c.x0; x <= c.x1; x++) for (int z = c.z0; z <= c.z1; z++) all &= grid[(x & (CELLS - 1)) * CELLS + (z & (CELLS - 1))].add(l);
   return all;
 }
 void Physics::takeOut(int id) {
   if (!scene[id].inGrid) return;
   const Cells c = cellsOf(boxes[id]); scene[id].inGrid = false;
-  auto drop = [&](List<int> &l) { int i = l.find(id); if (i >= 0) l.removeFast(i); };
-  if (c.large) drop(large);
-  else for (int x = c.x0; x <= c.x1; x++) for (int z = c.z0; z <= c.z1; z++) drop(grid[(x & (CELLS - 1)) * CELLS + (z & (CELLS - 1))]);
+  if (c.large) { const int i = large.find(id); if (i >= 0) large.removeFast(i); }
+  else for (int x = c.x0; x <= c.x1; x++) for (int z = c.z0; z <= c.z1; z++) { List<Level> &l = grid[(x & (CELLS - 1)) * CELLS + (z & (CELLS - 1))]; for (int i = 0; i < l.count; i++) if (l[i].id == id) { l.removeFast(i); break; } }
 }
 bool Physics::added(int id) {
   while (boxes.count <= id) if (!boxes.add(Box())) return false;
@@ -55,7 +55,7 @@ void Physics::moved(int id) {
   if (!b.inGrid) return;
   const Box now = boxOf(id), was = boxes[id]; const Cells x = cellsOf(was), y = cellsOf(now);
   if (!b.mover && !b.group && memcmp(&now, &was, sizeof now)) { disturb(was); disturb(now); }   // what hangs on anchored parts is told of every move, but mostly stays where it is
-  if (x.x0 == y.x0 && x.z0 == y.z0 && x.x1 == y.x1 && x.z1 == y.z1) { boxes[id] = now; return; }
+  if (heightOf(boxes[id].y0) == heightOf(now.y0) && heightOf(boxes[id].y1) == heightOf(now.y1) && x.x0 == y.x0 && x.z0 == y.z0 && x.x1 == y.x1 && x.z1 == y.z1) { boxes[id] = now; return; }
   takeOut(id); boxes[id] = now; if (!put(id)) b.lost = lost = true;
 }
 bool Physics::findPlaces() {

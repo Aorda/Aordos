@@ -14,12 +14,14 @@ const int JUMP_X = 700, JUMP_Y = 370, JUMP_SIZE = 62, STICK_SIZE = 80;
 // level: a Roblox place file that is loaded first, or nullptr. It may be packed as a whole, see place/source.h: place::InMemory,
 // or place::OnChip for a file on the chip, of which never more than one piece is in the memory. Only needed until open() returns.
 // A place file may also be given as the source itself.
-bool open(const char *name, const char *source, size_t size, char *error, int errorSize, place::Source *level = nullptr);
+// tell: is called many times a second while it opens, with 0 to 1. A large level takes some seconds.
+bool open(const char *name, const char *source, size_t size, char *error, int errorSize, place::Source *level = nullptr, void (*tell)(float done) = nullptr);
 void close();
 bool running();
 const char *failure();            // why the game had to stop, or nullptr
 void update(float dt);
-void render();                    // draws the 3D picture
+void render();
+void pictureTook(uint32_t us);    // from its beginning to the end with everything, but without waiting for the screen                    // draws the 3D picture
 void show();                      // enlarges it onto the frame; 2D can be drawn on top
 void input(const Event &e);
 const Controls &controls();

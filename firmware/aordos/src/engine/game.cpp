@@ -20,7 +20,7 @@ static float turnX = 0, turnY = 0, seen = 14; static uint32_t followed = 0;   //
 static Controls shown;
 static struct { enum Job : uint8_t { NONE, STICK, JUMP, LOOK } job; int x, y; InputObject *object; float moved; double since; bool holds; } fingers[5];
 static bool held[8];              // forward, back, left, right, jump, and the arrow keys
-static Numbers count;
+static Numbers count; static uint32_t renderUs = 0;   // for the last picture, or 0 if there was none since
 
 // ---- Messages, for the app and for "aordos.ps1 log" ----
 static const int KEPT = 12;
@@ -40,7 +40,7 @@ static Humanoid *human() {
   return c && isA(c->cls, ModelClass) ? ((Model *)c)->human : nullptr;
 }
 
-bool open(const char *name, const char *source, size_t size, char *error, int errorSize, place::Source *level) {
+bool open(const char *name, const char *source, size_t size, char *error, int errorSize, place::Source *level, void (*tell)(float)) {
   close();
   stopped[0] = 0; written = 0; leftover = 0; yaw = 0; pitch = -0.35f; zoom = seen = 14; turnX = turnY = 0; followed = 0; pressing = false;
   memset(fingers, 0, sizeof fingers); memset(held, 0, sizeof held); shown = {}; count = {};
@@ -55,11 +55,12 @@ bool open(const char *name, const char *source, size_t size, char *error, int er
   if (!level && place::isPlace((const uint8_t *)source, size)) { level = &own; source = ""; size = 0; }
   if (level) {
     place::Report r; world->workspace->signals = 1;   // old games expect events at once. A place that wants them deferred says so
-    if (const char *why = place::load(*world, *level, r)) return fail(why);
-    const bool joined = world->joinSurfaces(*world->workspace); world->findJoints(); world->physics.settle();
+    if (const char *why = place::load(*world, *level, r, tell)) return fail(why);
+    const bool joined = world->joinSurfaces(*world->workspace, tell, r.parts); world->findJoints(); world->physics.settle();
     if (!joined || world->jointsChanged || world->missing) return fail("There is not enough memory for this level");
     shell::log("[game] %d objects, %d parts, %d scripts%s%s", r.objects, r.parts, r.scripts, r.skipped ? " | left out: " : "", r.skippedNames);
   }
+  if (tell) tell(0.9f);
   if (!world->prepareServices()) return fail("There is not enough memory for this game.");
   Player *player = world->players->join("Player1");
   BaseScript *main = (BaseScript *)world->create(ScriptClass);
@@ -71,6 +72,7 @@ bool open(const char *name, const char *source, size_t size, char *error, int er
   scripts->startUnder(*world->service("ServerScriptService"), false);
   scripts->startUnder(*world->workspace, false);
   scripts->flush();
+  if (tell) tell(0.97f);
   if (there()) world->players->announce(*player);
   scripts->flush();
   if (there() && world->players->autoLoad) world->players->spawn(*player);
@@ -309,8 +311,9 @@ void render() {
   if (h && h->parent) for (int i = 0; i < h->parent->children.n(); i++) { Object *o = h->parent->children[i]; if (isA(o->cls, BasePartClass) && ((BasePart *)o)->body >= 0) world->scene[((BasePart *)o)->body].visible = ((BasePart *)o)->look->transparency < 0.98f && !(close && cam && cam->type == 5); }
   uint32_t t0 = hw::micros();
   render::draw(world->scene);
-  smooth(count.renderMs, hw::micros() - t0);
+  renderUs = hw::micros() - t0; smooth(count.renderMs, renderUs);
 }
+void pictureTook(uint32_t us) { if (world && renderUs) render::restTook(us > renderUs ? us - renderUs : 1); renderUs = 0; }
 void show() {
   if (!world) return;
   hw::frame();   // waits until it is free, which is not part of the copy

@@ -103,12 +103,14 @@ struct Loader {
   }
 };
 
-const char *load(World &world, Source &from, Report &report) {
+const char *load(World &world, Source &from, Report &report, void (*tell)(float)) {
   world.jointsChanged = true;   // also before joints get their parts, see JointInstance::refresh
   Pieces file(from); Loader l(world, report);
   if (!file.start() || !l.begin(file.objects)) return file.problem ? file.problem : l.problem;
-  while (!l.problem && file.next())
+  while (!l.problem && file.next()) {
+    if (tell) tell(file.done() * 0.3f);
     if (file.kind == Pieces::OBJECTS) l.objects(Objects(file.piece)); else if (file.kind == Pieces::PROPERTY) l.property(Property(file.piece)); else l.parents(Parents(file.piece));
+  }
   return l.problem ? l.problem : file.problem;
 }
 

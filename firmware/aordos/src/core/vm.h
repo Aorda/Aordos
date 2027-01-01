@@ -21,6 +21,8 @@ public:
   // nest: while a game runs inside its app, the app's clock stands still.
   void startClock(uint32_t milliseconds);
   void stopClock();
+  static uint32_t haltClock();          // while the engine opens a level, which is not the fault of the app: it returns what goOn needs
+  static void goOn(uint32_t left);
   bool ranOutOfTime() const { return expired; }
 
   void *owner = nullptr;

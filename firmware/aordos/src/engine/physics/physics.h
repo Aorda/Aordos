@@ -107,7 +107,10 @@ public:
 
 private:
   static const int CELL = 16, CELLS = 32;                 // the world is folded onto 32 x 32 columns of 16 studs
-  List<int> *grid = nullptr, large;
+  // What stands in a column, with its height in steps of 4 studs: most of it is far above or below, and then nothing else of it
+  // has to be fetched from the slow memory
+  struct Level { uint16_t id; int16_t y0, y1; };
+  List<Level> *grid = nullptr; List<int> large;
   uint32_t stamp = 0; List<uint32_t> seen;
   struct Pair { int a, b; bool still, sleeps; uint8_t missed; };
   List<Pair> touching;
@@ -133,18 +136,20 @@ private:
   void holdJoints(bool drawn);
 };
 
+inline int heightOf(float y) { return (int)floorf(clampf(y, -130000, 130000) / 4); }
 inline int cellOf(float v, int size) { return (int)floorf(clampf(v, -500000, 500000) / size); }
 // Calls f for every body whose box reaches into this one. f must not ask for others in the meantime
 template <class F> void Physics::near(float ax, float az, float bx, float bz, F f, float ay, float by) {
   stamp++;
+  const int low = heightOf(ay), high = heightOf(by);
   auto inside = [&](int id) { const Box &b = boxes[id]; return b.x0 <= bx && b.x1 >= ax && b.z0 <= bz && b.z1 >= az && b.y0 <= by && b.y1 >= ay; };
   for (int i = 0; i < large.count; i++) if (inside(large[i])) f(large[i]);
   int x0 = cellOf(ax, CELL), x1 = cellOf(bx, CELL), z0 = cellOf(az, CELL), z1 = cellOf(bz, CELL);
   if (x1 - x0 >= CELLS) x1 = x0 + CELLS - 1;
   if (z1 - z0 >= CELLS) z1 = z0 + CELLS - 1;
   for (int x = x0; x <= x1; x++) for (int z = z0; z <= z1; z++) {
-    List<int> &l = grid[(x & (CELLS - 1)) * CELLS + (z & (CELLS - 1))];
-    for (int i = 0; i < l.count; i++) { int id = l[i]; if (seen[id] != stamp) { seen[id] = stamp; if (inside(id)) f(id); } }
+    const List<Level> &l = grid[(x & (CELLS - 1)) * CELLS + (z & (CELLS - 1))];
+    for (int i = 0; i < l.count; i++) { const Level e = l[i]; if (e.y0 <= high && e.y1 >= low && inside(e.id) && seen[e.id] != stamp) { seen[e.id] = stamp; f(e.id); } }
   }
 }
 

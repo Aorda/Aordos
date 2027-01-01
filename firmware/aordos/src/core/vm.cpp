@@ -71,6 +71,9 @@ void Vm::stopClock() {
   if (running) deadline = hw::millis() + clocks[running - 1].left;
 }
 
+uint32_t Vm::haltClock() { const uint32_t now = hw::millis(), left = deadline - now; deadline = now + 600000; return left; }
+void Vm::goOn(uint32_t left) { hw::alive(); deadline = hw::millis() + left; }
+
 void Vm::describe(lua_State *S, const char *m, char *out, size_t size) {
   size_t n = snprintf(out, size, "%s\n", m ? m : "The script raised an error that is not a text.");
   for (const char *s = lua_debugtrace(S), *e; *s && n < size - 1; s = *e ? e + 1 : e) {

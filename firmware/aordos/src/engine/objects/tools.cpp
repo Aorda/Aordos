@@ -219,7 +219,7 @@ void World::afterFrame(float dt) {   // fireballs grow and cool down
 }
 
 // Bricks stick together where studs meet inlets, or where one side is made for it
-struct Joining { World *w; const Object *under; bool all; };
+struct Joining { World *w; const Object *under; bool all; void (*tell)(float); int parts, done; };
 static int surfaceTowards(const BasePart &p, V3 way) {   // the kind of the side that looks this way
   V3 d = unrotate(p.where(), way); float x = fabsf(d.x), y = fabsf(d.y), z = fabsf(d.z);
   return p.look->surfaces[x > y && x > z ? (d.x > 0 ? 0 : 3) : y > z ? (d.y > 0 ? 1 : 4) : (d.z > 0 ? 2 : 5)];
@@ -235,9 +235,12 @@ static bool sticks(int a, int b, V3 n, void *data) {
   if (x.shape == BALL || y.shape == BALL) return false;   // studs need a flat side, but a welded trunk holds the ball of a tree
   return (s == 3 && (t == 4 || t == 5)) || (s == 4 && (t == 3 || t == 5)) || (s == 5 && t >= 3 && t <= 5);
 }
-bool World::joinSurfaces(Object &under) {
-  Joining j = { this, &under, true };
-  struct Walk { static void go(Object &o, Joining &j) { if (isA(o.cls, BasePartClass) && ((BasePart &)o).body >= 0) j.all &= j.w->physics.bond(((BasePart &)o).body, sticks, &j); for (int i = 0; i < o.children.n(); i++) go(*o.children[i], j); } };
+bool World::joinSurfaces(Object &under, void (*tell)(float), int parts) {
+  Joining j = { this, &under, true, tell, parts, 0 };
+  struct Walk { static void go(Object &o, Joining &j) {
+    if (isA(o.cls, BasePartClass) && ((BasePart &)o).body >= 0) { j.all &= j.w->physics.bond(((BasePart &)o).body, sticks, &j); if (++j.done % 64 == 0 && j.tell) j.tell(0.3f + 0.6f * fminf((float)j.done / j.parts, 1)); }
+    for (int i = 0; i < o.children.n(); i++) go(*o.children[i], j);
+  } };
   Walk::go(under, j); jointsChanged = true;
   return j.all;
 }

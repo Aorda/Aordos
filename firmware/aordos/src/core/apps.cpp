@@ -98,21 +98,18 @@ static void addFolder(App::From from) {
   }
 }
 bool load(const App &a, Content &c, char *error, int errorSize) {
-  c = { a.source, a.size, nullptr, 0, {} };
+  c.source = a.source ? a.source : ""; c.size = a.size; c.level[0] = 0; c.loaded = nullptr;
   if (a.source) return true;
-  auto get = [&](int i, const char *ending, size_t &size) {
-    char name[files::LONGEST]; snprintf(name, sizeof name, "%s/%s%s", folder(a.from), a.id, ending);
-    if ((c.loaded[i] = files::load(name, size))) return true;
-    snprintf(error, errorSize, "%s could not be read from the chip: %s.%s", a.name, files::why(), a.from == App::MINE ? "" : "\nIf this stays, connect Aordos to the PC and run: aordos.ps1 sync");
-    return false;
-  };
-  c.source = "";
-  if ((a.hasText && !get(0, ".luau", c.size)) || (a.hasLevel && !get(1, ".rbxl", c.levelSize))) { giveBack(c); return false; }
-  if (a.hasText) c.source = c.loaded[0];
-  c.level = (const uint8_t *)c.loaded[1];
+  static_assert(sizeof c.level >= files::LONGEST, "");
+  c.size = 0; if (a.hasLevel) snprintf(c.level, sizeof c.level, "%s/%s.rbxl", folder(a.from), a.id);
+  if (!a.hasText) return true;
+  char name[files::LONGEST]; snprintf(name, sizeof name, "%s/%s.luau", folder(a.from), a.id);
+  if (!(c.loaded = files::load(name, c.size))) { unreadable(a, error, errorSize); return false; }
+  c.source = c.loaded;
   return true;
 }
-void giveBack(Content &c) { for (char *&p : c.loaded) { hw::slowFree(p); p = nullptr; } }
+void unreadable(const App &a, char *error, int errorSize) { snprintf(error, errorSize, "%s could not be read from the chip: %s.%s", a.name, files::why(), a.from == App::MINE ? "" : "\nIf this stays, connect Aordos to the PC and run: aordos.ps1 sync"); }
+void giveBack(Content &c) { hw::slowFree(c.loaded); c.loaded = nullptr; }
 
 // ---- The list ----
 void begin() {

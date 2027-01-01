@@ -7,6 +7,7 @@
 #include "../hw/hw.h"
 #include "apps.h"
 #include "dev.h"
+#include "engine_api.h"
 #include "events.h"
 #include "files.h"
 #include "gfx.h"
@@ -239,7 +240,7 @@ static void picture() {
   }
   uint32_t t3 = hw::micros();
   uint32_t waited = hw::waited();
-  keepPace(t3 - t0 - waited);
+  keepPace(t3 - t0 - waited); engine_api::pictureTook(t3 - t0 - waited);
   hw::show();
   auto &f = host::frame;
   f.inputMs = smooth(f.inputMs, (t1 - t0) / 1000.0f); f.updateMs = smooth(f.updateMs, (t2 - t1) / 1000.0f);

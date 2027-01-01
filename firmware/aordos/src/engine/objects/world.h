@@ -51,7 +51,7 @@ public:
 
   // Scripts that came into the world while the game runs, and still have to be started
   List<Object *> arrivals; void arrived(Object &o) { if (arrivals.add(&o)) o.hold(); else full(); }
-  bool joinSurfaces(Object &under);                       // bricks whose studs and inlets touch stick together. false when there is no memory
+  bool joinSurfaces(Object &under, void (*tell)(float done) = nullptr, int parts = 0);   // bricks whose studs and inlets touch stick together. false when there is no memory. tell: how far it is, 0.3 to 0.9, if there are so many parts
   void explode(V3 at, float radius, float pressure, Object *source, float breaks = 1);
   List<Object *> messages;                                // Message and Hint objects that are showing
   List<Object *> explosions, pushers;                     // explosions that are due; and what pushes parts: BodyVelocity and its relatives
