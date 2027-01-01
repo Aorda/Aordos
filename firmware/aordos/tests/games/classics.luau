@@ -12,6 +12,10 @@ local function check(name, value)
 	end
 end
 
+-- Something to stand on, or the player falls out of the world while the checks run
+local start = Instance.new("Part")
+start.Anchored, start.Size, start.Position, start.Parent = true, Vector3.new(40, 2, 40), Vector3.new(0, 4, 0), workspace
+
 -- What leaderboards from the first years do
 local arrived = nil
 game.Players.ChildAdded:connect(function(p) arrived = p.Character ~= nil end)
