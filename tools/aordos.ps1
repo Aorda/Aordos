@@ -322,7 +322,12 @@ function Invoke-Test([string]$which) {
     $all += @(Get-Log)
     if ($all -match 'left \d+ bytes behind') { $bad++; '      lost memory' }
   }
-  foreach ($app in $(if ($which -in '', 'cycles') { 'pong', 'system', 'feed-okan', 'worlds sky-steps', 'worlds sword-fight' })) { [void](Get-Log); Send-Line "cycle $app 50"; $done = $null; for ($i = 0; $i -lt 280 -and -not $done; $i++) { Start-Sleep -Milliseconds 250; $done = Get-Log | Where-Object { $_ -match 'done|stopped|behind' } }
+  if ($which -in '', 'apps') {   # an app from the folder "mine" must not reach what belongs to others
+    Send-File 'mine/trial-stranger.luau' ([Text.Encoding]::UTF8.GetBytes((Get-Text "$sketch\tests\mine\trial-stranger.luau"))); [void](Get-Answer 'files done'); [void](Get-Log); Send-Line 'open trial-stranger'; Start-Sleep 2; $all = (Get-Log) -join ' '
+    '{0}  {1,-11} {2}' -f $(if ($all -match 'stranger: 19 doors are closed') { 'ok  ' } else { $bad++; 'FAIL' }), 'stranger', $all.Trim()
+    Send-Line 'home'; Start-Sleep 1; [void](Get-Answer 'files remove mine/trial-stranger.luau'); [void](Get-Answer 'files done')
+  }
+  foreach ($app in $(if ($which -in '', 'cycles') { 'pong', 'system', 'feed-okan', 'worlds sky-steps', 'worlds sword-fight', 'notes', 'files', 'code', 'claude', 'desk', 'settings', 'shortcuts' })) { [void](Get-Log); Send-Line "cycle $app $(if ($app -match '^(pong|sys|feed|wor)') { 50 } else { 20 })"; $done = $null; for ($i = 0; $i -lt 280 -and -not $done; $i++) { Start-Sleep -Milliseconds 250; $done = Get-Log | Where-Object { $_ -match 'done|stopped|behind' } }
     # The home screen itself may use a few bytes more or less, but losing only 16 bytes per round would already be 800
     $ok = "$done" -match 'slow memory ([+-]\d+) bytes' -and [Math]::Abs([int]$Matches[1]) -lt 400; if (-not $ok) { $bad++ }; '{0}  {1}' -f $(if ($ok) { 'ok  ' } else { 'FAIL' }), "$done" }
   if ($which -in '', 'levels') { Test-Levels | ForEach-Object { $_; if ($_ -like 'FAIL*') { $bad++ } } }
