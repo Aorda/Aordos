@@ -10,8 +10,8 @@
 --@part Block 0,3.7,0 1.7,0.18,0.2 #F5EFE1
 --@part Block 0,4.7,0 1.3,0.18,0.2 #F5EFE1
 --@part Block 0,5.7,0 0.9,0.18,0.2 #F5EFE1
---@part Cylinder 0,6.9,0.25 0.3,2.1,2.1 #F5EFE1 90,0,0
---@part Cylinder 0,6.9,0.45 0.2,1.5,1.5 #3B6FD8 90,0,0
+--@part Cylinder 0,6.9,0.25 0.3,2.1,2.1 #F5EFE1 0,90,0
+--@part Cylinder 0,6.9,0.45 0.2,1.5,1.5 #3B6FD8 0,90,0
 --@part Ball 0,6.9,0.85 0.5,0.5,0.5 #FFD45C 0,0,0 glow
 --@part Ball 0,8.2,0 0.45,0.45,0.45 #E8483F 0,0,0 glow
 -- Wi-Fi, the light of the screen, and the clock.

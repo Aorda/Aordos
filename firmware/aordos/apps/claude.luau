@@ -1,15 +1,12 @@
 --@name Claude
---@color #D97757
+--@color #3E4A7A
 --@part Block 0,0.3,0 5.2,0.6,4.4 #3A4060
 --@part Cylinder 0,1,0 0.9,3.6,3.6 #F5EFE1 0,0,90
---@part Cylinder 0,1.6,0 0.3,2.8,2.8 #D97757 0,0,90
---@part Block 0,4.6,0 0.75,5.6,0.75 #D97757 0,0,0 glow
---@part Block 0,4.6,0 0.75,5.6,0.75 #D97757 0,0,30 glow
---@part Block 0,4.6,0 0.75,5.6,0.75 #D97757 0,0,60 glow
---@part Block 0,4.6,0 0.75,5.6,0.75 #D97757 0,0,90 glow
---@part Block 0,4.6,0 0.75,5.6,0.75 #D97757 0,0,120 glow
---@part Block 0,4.6,0 0.75,5.6,0.75 #D97757 0,0,150 glow
---@part Ball 0,4.6,0.1 1.7,1.7,1.3 #F0A585 0,0,0 glow
+--@part Cylinder 0,1.5,0 0.3,2.8,2.8 #D97757 0,0,90
+--@part Block 0,4.7,0 1.05,6,1.05 #E8835F 0,0,0 glow
+--@part Block 0,4.7,0 1.05,6,1.05 #E8835F 0,0,60 glow
+--@part Block 0,4.7,0 1.05,6,1.05 #E8835F 0,0,120 glow
+--@part Ball 0,4.7,0.1 1.7,1.7,1.5 #FFC2A6 0,0,0 glow
 -- Claude, made by Anthropic, as an assistant that belongs to Aordos. It answers, writes notes, sets timers and writes new apps.
 -- The conversation goes to Anthropic's servers and comes back piece by piece. This app never sees the key: Aordos adds it.
 -- What was sent once is never changed afterwards, only added to. Claude's thinking is only valid in the conversation it belongs to.

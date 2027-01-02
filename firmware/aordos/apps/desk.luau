@@ -6,13 +6,13 @@
 --@part Block 2.7,0.9,1.3 0.4,1.8,0.4 #A8632E
 --@part Block -2.7,0.9,-1.3 0.4,1.8,0.4 #A8632E
 --@part Block 2.7,0.9,-1.3 0.4,1.8,0.4 #A8632E
---@part Cylinder -0.5,4,0.1 0.6,3.4,3.4 #2C7BB6 90,0,0
---@part Cylinder -0.5,4,0.35 0.3,2.8,2.8 #F5EFE1 90,0,0
---@part Block -0.5,4.5,0.55 0.22,1.2,0.1 #141828
---@part Block -0.1,4,0.55 0.9,0.2,0.1 #D8432F
+--@part Cylinder -0.5,4,0.1 0.6,3.5,3.5 #D8432F 0,90,0
+--@part Cylinder -0.5,4,0.5 0.3,2.9,2.9 #F5EFE1 0,90,0
+--@part Block -0.5,4.5,0.7 0.24,1.2,0.12 #141828
+--@part Block -0.1,4,0.7 0.9,0.24,0.12 #141828
 --@part Cylinder -1.5,5.9,0.1 0.5,1.1,1.1 #FFC93C 0,0,40
 --@part Cylinder 0.5,5.9,0.1 0.5,1.1,1.1 #FFC93C 0,0,-40
---@part Cylinder 2.2,2.6,0.4 1,0.9,0.9 #D8432F 0,0,90
+--@part Cylinder 2.2,2.6,0.4 1,0.9,0.9 #F5EFE1 0,0,90
 --@part Ball 2.2,3.6,0.4 1.5,1.5,1.5 #4CB86A
 --@part Block -2.5,2.25,0.7 1,0.3,1.3 #5B4BD6 15,0,0
 -- A clock for the desk: focus timer, weather, messages from the PC, and how many people play your Roblox games.
