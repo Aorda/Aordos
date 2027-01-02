@@ -5,6 +5,7 @@
 | Luau and its compiler | `libraries` | [Roblox](https://github.com/luau-lang/luau), with parts of Lua by PUC-Rio | MIT, texts beside them |
 | 16 classic levels | `firmware/aordos/games` | [Roblox and the level makers](https://github.com/Roblox/Old-Open-Source-Levels) | MIT, see [CLASSIC-LEVELS.md](firmware/aordos/games/CLASSIC-LEVELS.md) |
 | Names and numbers of enums and brick colours | `firmware/aordos/src/engine/objects`, `tools/roblox-levels/BrickColor.yaml` | [Roblox creator-docs](https://github.com/Roblox/creator-docs), converted to C++ tables | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| Certificates of 8 authorities | `firmware/aordos/lib/roots.pem` | Mozilla's list | [MPL 2.0](https://www.mozilla.org/MPL/2.0/) |
 | The font, changed from Source Code Pro | `firmware/aordos/src/core/font_data.h` | Adobe | SIL OFL 1.1, see [OFL.txt](firmware/aordos/OFL.txt) |
 | 3D models of the amplifier, charger and card reader | `case/maker-models/2130.step`, `2465.step`, `4682.step` | [Adafruit](https://github.com/adafruit/Adafruit_CAD_Parts) | MIT, text below |
 | 3D models of the GIGA and its screen, and the pinout | the other files in `case/maker-models` | [Arduino](https://github.com/arduino/docs-content), unchanged | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |

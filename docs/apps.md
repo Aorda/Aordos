@@ -40,7 +40,7 @@ Home and System are part of the program, so Aordos always starts. Everything els
 | Folder | |
 |---|---|
 | `system` | Aordos' own apps, games, levels and pictures. `aordos.ps1 sync` makes it equal to `firmware/aordos/apps`, `games` and `pictures`, and sends only what changed. `run` and `upload` do that too |
-| `mine` | your own files, sent with `put`. No tool deletes them by itself; only `files setup again` erases everything |
+| `mine` | your own files: apps from the Code app or from Claude, those sent with `put`, and a folder for the files of each app. No tool deletes them by itself; only `files setup again` erases everything |
 
 - `NAME.luau` is an app or a game, `NAME.rbxl` a Roblox level. Both with the same name go together: the `.luau` is the game's card. A level also works alone. `put` sends both if they lie beside each other.
 - Names have up to 15 characters: small letters, digits, `-` and `_`. `put` refuses other names instead of changing them, so one file never replaces another by mistake.
@@ -60,7 +60,7 @@ All are optional. The file must end with `return app`.
 | `app.input(event)` | for every touch and key |
 | `app.stop()` | once, when the app closes. All memory is given back by itself |
 
-**Events:** `event.kind` is `"touchDown"`, `"touchMove"`, `"touchUp"` (with `finger` 1 to 5, `x`, `y`), or `"keyDown"`, `"keyUp"` (with `key`, such as `"a"`, `"space"`, `"left"`). Escape always goes home, so apps never see it.
+**Events:** `event.kind` is `"touchDown"`, `"touchMove"`, `"touchUp"` (with `finger` 1 to 5, `x`, `y`), or `"keyDown"`, `"keyUp"` (with `key`, such as `"a"`, `"space"`, `"left"`). Escape always goes home, so apps never see it. While the keyboard is shown with `system.keyboard(true)` there is also `"text"` (with `text`, one letter, also `"é"` or `"ş"`).
 
 ## Drawing
 Positions start at the top left. Edges are smooth, and positions may have decimals.
@@ -75,7 +75,8 @@ Positions start at the top left. Edges are smooth, and positions may have decima
 | `screen.around(x, y, radius, color)` | fills everything outside a circle |
 | `screen.line(x1, y1, x2, y2, color, thickness?)` | |
 | `screen.button(text, x, y, width, height, color, pressed?)` | a button that looks the same in all apps |
-| `screen.homeButton(pressed?, gray?)`, `screen.onHomeButton(x, y)` | the little planet in the top left corner, for fullscreen apps. Call `system.home()` when a finger goes down and up on it |
+| `screen.clip(x, y, width, height)` | from now on only this part is drawn into; `screen.clip()` ends it |
+| `screen.homeButton(pressed?, gray?)`, `screen.onHomeButton(x, y)` | the house in the top left corner, for fullscreen apps. Keep the corner up to 92, 92 free for it. Call `system.home()` when a finger goes down and up on it |
 | `screen.text(text, x, y, color, size?, align?)` | size `"small"`, `"normal"`, `"large"` or `"huge"` (digits only); align `"left"`, `"center"`, `"right"` |
 | `screen.textSize(text, size?)` | returns width and height |
 | `screen.icon(appId, x, y, size)` | the icon of an app, 12 to 200 pixels large. The GIGA draws it from the app's model the first time a size is used. An app keeps up to 4 sizes |
@@ -97,6 +98,69 @@ Positions start at the top left. Edges are smooth, and positions may have decima
 The normal Luau libraries work: `math`, `string`, `table`, `coroutine`, `buffer`, `vector`, `os.date` and so on.
 
 After 3 minutes without a finger or key, Aordos rests: the screen turns black, its light goes off, and the app waits. The first touch only wakes it up and is not given to the app.
+
+## Buttons, lists and text: the library ui
+`system.library("ui")` has what Aordos' own everyday apps are made of. Buttons are drawn and asked in one step:
+
+```lua
+--@name Names
+--@color #2F9E5B
+local ui = system.library("ui")
+local app, names, list = {}, {}, {}
+local field = ui.field({ hint = "a name" })
+field.done = function(text) table.insert(names, text) field:set("") end
+
+function app.start() names = json.decode(files.load("names.json") or "[]") end
+function app.stop() files.save("names.json", json.encode(json.list(names))) end
+function app.input(event) ui.input(event) end
+function app.draw()
+	ui.begin()
+	screen.clear(ui.colors.paper)
+	field:draw(20, 16, 560, 58)
+	if ui.button("Add", 596, 16, 184, 60, { color = ui.colors.green, off = field.text == "" }) then field.done(field.text) end
+	local y, s = ui.scroll(list, 0, 90, 800, screen.height - system.keyboardHeight() - 90, #names * 70)
+	for i, name in names do
+		if ui.row(name, "tap to remove", 20, y + (i - 1) * 70, 760, 62) then
+			ui.ask("Remove " .. name .. "?", "", { "Keep", "Remove" }, function(n) if n == 2 then table.remove(names, i) end end, true)
+		end
+	end
+	ui.endScroll(s)
+	ui.finish()
+end
+return app
+```
+
+| Command | |
+|---|---|
+| `ui.input(event)`, `ui.begin()`, `ui.finish()` | needed in `app.input` and around everything in `app.draw` |
+| `ui.colors` | `paper`, `card`, `line`, `ink`, `soft`, `blue`, `green`, `red`, `orange`, `yellow`, `coral`, `night`, `panel`, `dim`, `white` |
+| `ui.button(text, x, y, width, height, options?)` | returns true when tapped. Options: `color`, `text` (its colour), `size`, `off`, `flat`, `glyph` |
+| `ui.row(title, below?, x, y, width, height, options?)` | a card. Options: `glyph`, `icon` (an app id), `color`, `right` (a text), `card`, `ink`, `soft` |
+| `ui.touch(x, y, width, height)` | returns whether this place was tapped, and whether a finger is on it now |
+| `ui.glyph(name, x, y, color, size?)` | `back`, `next`, `plus`, `close`, `check`, `send`, `more`, `undo`, `trash`, `play`, `stop`, `pen`, `search`, `file`, `folder`, `lock` |
+| `ui.switch(on, x, y)`, `ui.slider(key, value, x, y, width)` | the switch returns true when tapped; the slider its new value from 0 to 1, and true when the finger lets go |
+| `ui.scroll(state, x, y, width, height, heightOfAll)`, `ui.endScroll(state)` | returns where to begin drawing, and the state. `state` is a table that the app keeps |
+| `ui.field(options)` | one line of text: `hint`, `text`, `secret`, `most`, `done`, `changed`. `field:draw(x, y, width, height)`, `field.text`, `field:set(text)` |
+| `ui.editor(options)` | many lines: `text`, `code`, `todos`, `changed`. `editor:draw(x, y, width, height)`, `editor:get()`, `editor:undo()` |
+| `ui.ask(title, text, buttons, function(number)?, danger?)`, `ui.prompt(title, hint, text, button, function(text))` | questions in the middle of the screen |
+| `ui.wrap(text, letters)`, `ui.cut(text, letters)`, `ui.length(text)` | `ui.wrap` returns a list of lines. Letters are 12, 15 and 24 pixels wide in small, normal and large: `ui.char.normal` |
+
+## Files, internet and timers
+| Command | |
+|---|---|
+| `files.save(name, text)`, `files.load(name)`, `files.remove(name)`, `files.size(name)` | files of this app, in `mine/APP`. Names may have folders. If something does not work, they return `false` or `nil` and the reason. At most 400 KB can be loaded at once |
+| `files.list(folder?)` | a list with `name`, `size` and `folder` (true or false) |
+| `json.encode(value)`, `json.decode(text)` | `decode` returns `nil` and the reason if the text is no JSON. An empty table is written as `{}`, or as `[]` with `json.list({})`. `json.null` is null |
+| `web.request({ url, method?, headers?, body?, line? }, function(answer))` | asks a server, only over `https`. `answer` has `ok`, `status`, `body`, and `error` when there was none. `line(text, status)` gets every line as soon as it arrives. Up to 6 may wait, one after the other. Answers can have up to 1 MB |
+| `web.fetch(options)` | the same, but waits for the answer. Only inside `task.spawn` |
+| `web.cancel(number)` | takes a request back; the number is what `web.request` returned |
+| `web.state()` | `online` (true or false), `wifi`, `cable`, `strength` |
+| `system.timer(seconds, text)`, `system.cancelTimer(id)`, `system.timers()` | rings above every app, also after a restart. At most 8, which all apps share |
+| `system.notify(text)` | a message at the top for some seconds |
+| `system.keyboard(on)`, `system.keyboardHeight()` | the keyboard on the screen, 224 pixels high. `ui.field` and `ui.editor` show it by themselves |
+| `system.check(source)` | whether a Luau text can be compiled; otherwise `false` and a message like `12: Expected 'end'` |
+
+An app in `mine` only reaches its own files. The commands for the Wi-Fi, the brightness, messages from the PC and the key for Claude work only for Aordos' own apps. Aordos checks the certificates of all servers, but not whether they have expired. It knows 8 of the large certificate authorities (`firmware/aordos/lib/roots.pem`); a server that uses another one is refused.
 
 ## Running a 3D game inside an app
 The Worlds app does this with the `engine` library; see `firmware/aordos/apps/worlds.luau`. `engine.open(gameId)`, `engine.update(dt)`, `engine.input(event)`, `engine.close()`, `engine.state()` for controls, health, leaderstats, `tools` (each with `name` and `held`), `text` and `hint`, `engine.equip(number)` to take a tool or put it away, `engine.message(n)`, `engine.numbers()`.
@@ -152,6 +216,7 @@ The `stage` library draws 3D at full size with smooth edges. The home screen is 
 Pictures are ordinary JPEG files ("baseline", not "progressive"), read by the GIGA itself. Put `name.jpg` into `firmware/aordos/pictures` and run `aordos.ps1 sync`. If some of it should be see-through, add `name-mask.jpg` of the same size: white is solid, black is see-through. `tools/make-picture.ps1` cuts, shrinks and saves both from a PNG or WebP with transparency. Keep them small, because reading a large one takes time: Okan at 233x330 is 16 KB.
 
 ## Limits
+- The font has the letters of western European languages and Turkish, and the arrows. Everything else, such as emoji, becomes `?`.
 - 2 MB of memory per app.
 - One call into the app may take 2 seconds, then Aordos stops it.
 - A mistake shows the error screen with the line number. `aordos.ps1 test` checks this with 19 apps, most of which misbehave on purpose. If an app still manages to crash the GIGA, Aordos restarts and names the app.

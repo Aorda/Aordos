@@ -118,10 +118,10 @@ Goal set by Arda on 29 December 2026: a real operating system on a real computer
 
 | Job | On Aordos itself | State |
 |---|---|---|
-| Write and change apps | A code editor app and a Luau console | Compiling and running scripts is tested on the board |
-| Manage files | A file manager for the built-in chip and the SD card | Files on the chip work since 1 January 2027, but only commands from the PC can add or remove them. The app is missing |
+| Write and change apps | The app Code, and Claude | Works since 2 January 2027: write, run, jump to the line of a mistake. Claude is not tested with a real key yet. A console is missing |
+| Manage files | A file manager for the built-in chip and the SD card | Files on the chip work since 1 January 2027, and the app Files shows, opens and deletes them since 2 January 2027. The SD card is missing |
 | Get apps and games | Copy them to the SD card, later download them over Wi-Fi | Not tested |
-| Set up the device | A settings app: Wi-Fi, clock from the internet, brightness, sound | Not tested |
+| Set up the device | The app Settings: Wi-Fi, clock from the internet, brightness | Works since 2 January 2027. Sound is missing |
 | Start without an SD card | Home, System and the settings in the program; all other apps, games and levels in our 7 MB of the GIGA's built-in 16 MB chip | Works since 1 January 2027, also when the chip is empty or damaged |
 | Update Aordos | From a file or over Wi-Fi, with Arduino's `Arduino_Portenta_OTA` library, which lists the GIGA as supported | Not tested |
 | Open Roblox place files | Read `.rbxl` on the GIGA | Works since 1 January 2027 for binary files, old and new. Missing: the old text format |
