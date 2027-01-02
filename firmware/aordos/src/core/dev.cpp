@@ -8,6 +8,7 @@
 #include "../engine/game.h"
 #include "../hw/heap.h"
 #include "../hw/hw.h"
+#include "../hw/net.h"
 #include "apps.h"
 #include "events.h"
 #include "files.h"
@@ -300,6 +301,7 @@ static void run(char *line) {
   else if (!strcmp(line, "memtest")) testMemory();
   else if (!strcmp(line, "state")) say("%s %s", shell::appId(), shell::hasFailed() ? "failed" : "running");
   else if (!strcmp(line, "crash")) { say("OK"); hw::sleep(50); ((void (*)())0xDEAD0001)(); }   // to test the restart after a crash
+  else if (!strcmp(line, "abort")) { say("OK"); hw::sleep(50); abort(); }                        // to test an error that Mbed OS itself reports
   else if (!strcmp(line, "hang")) { say("OK"); for (;;) {} }                                     // to test the watchdog
   else if (!strcmp(line, "restart")) { say("OK"); hw::sleep(100); hw::restart(); }
   else if (!strcmp(line, "game")) {
@@ -313,22 +315,30 @@ static void run(char *line) {
       t.fps, t.inputMs, t.updateMs, t.drawMs, t.showMs, (unsigned)(host::memoryUsed() / 1024), (unsigned)(hw::slowUsed() / 1024), (unsigned)(hw::slowTotal() / 1024), (unsigned)(hw::slowLargest() / 1024),
       (unsigned)(hw::fastFree() / 1024), (unsigned)hw::mainStackPeak(), (unsigned)hw::mainStackSize());
   }
+  else if (!strcmp(line, "net")) { char t[330]; net::describe(t, sizeof t); say("%s", t); }
+  else if (!strcmp(line, "net scan")) { net::scan(); say("OK"); }
+  else if (!strcmp(line, "net list")) { net::Network l[24]; const int k = net::networks(l, 24); say("%s%d networks", net::scanning() ? "still looking, " : "", k); }   // not their names: they are nobody's business
   else if (line[0]) say("ERR what is '%.40s'?", line);
 }
 
+// Lines that begin with ~ belong to the internet connection through the cable, and may come in between all others
 void poll() {
-  static char line[160]; static size_t n = 0;
+  static const size_t LONG = 1600; static char *line = nullptr; static size_t n = 0;
+  if (!line && !(line = (char *)hw::slowAlloc(LONG))) return;
   stepCycle(); stepProfile();
-  for (int c; (c = hw::usbRead()) >= 0;) {
-    if (c == '\n') {
-      line[n] = 0; n = 0; run(line);
-      for (uint32_t t = hw::millis(); holdPicture && hw::millis() - t < 300;)
-        if ((c = hw::usbRead()) == '\n') { line[n] = 0; n = 0; run(line); break; } else if (c >= 32 && n < sizeof line - 1) line[n++] = c;
-      holdPicture = false;
-      return;
+  auto next = [&] {   // is there a whole line?
+    for (int c; (c = hw::usbRead()) >= 0;) {
+      if (c == '\n') { line[n] = 0; n = 0; if (line[0] != '~') return true; net::cableLine(line); }
+      else if (c != '\r' && n < LONG - 1) line[n++] = c;
     }
-    if (c != '\r' && n < sizeof line - 1) line[n++] = c;
+    return false;
+  };
+  if (next()) {
+    run(line);
+    for (uint32_t t = hw::millis(); holdPicture && hw::millis() - t < 300;) if (next()) { run(line); break; }
+    holdPicture = false;
   }
+  char out[900]; for (int i = 0; i < 8 && net::cableOut(out, sizeof out - 1); i++) { const size_t k = strlen(out); out[k] = '\n'; hw::usbWrite(out, k + 1); }
 }
 
 }

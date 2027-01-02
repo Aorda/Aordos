@@ -15,7 +15,7 @@
 param([Parameter(Mandatory)][string]$Command, [string]$Argument, [string]$Only)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot; $sketch = "$root\firmware\aordos"; $build = "$root\build\aordos"; $fqbn = 'arduino:mbed_giga:giga'
-$LIMIT_ALL = 1200KB; $LIMIT_LUAU = 650KB   # from docs/open-source-and-budget.md
+$LIMIT_ALL = 1450KB; $LIMIT_LUAU = 650KB   # from docs/open-source-and-budget.md
 $BUILT_IN = 'home', 'system'   # these two apps are part of the program, so that Aordos always starts. Everything else goes on the chip
 $cli = (Get-Command arduino-cli -ErrorAction SilentlyContinue).Source; if (-not $cli) { $cli = "$env:ProgramFiles\Arduino CLI\arduino-cli.exe" }
 

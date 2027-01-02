@@ -25,14 +25,18 @@ static char activity[24] = "starting", crashText[120];
 static volatile uint32_t lastAlive = 0;
 static bool safe = false;
 
-static void crash(const char *reason) {
-  note.magic = MAGIC; note.crashes++;
+static volatile bool noted = false;    // the note is written, but the program may still go on
+static void writeNote(const char *reason) {
+  note.magic = MAGIC; if (!noted) note.crashes++;
+  noted = true;
   strncpy(note.activity, activity, sizeof note.activity - 1); note.activity[sizeof note.activity - 1] = 0;
   strncpy(note.reason, reason, sizeof note.reason - 1); note.reason[sizeof note.reason - 1] = 0;
   SCB_CleanDCache();
-  NVIC_SystemReset();
 }
-// Mbed OS calls these two when the program breaks. Without them the board would only blink red.
+static void crash(const char *reason) { writeNote(reason); NVIC_SystemReset(); }
+// Mbed OS calls these two when the program breaks. Without them the board would only blink red. But it calls the first one
+// for mere warnings too: the network gives one whenever it has waited in vain. There is no way to tell them apart, except that
+// after an error the second one follows, or nothing at all. So the reason is only noted, and alive() takes it back.
 extern "C" void mbed_error_hook(const mbed_error_ctx *e) {
   if (hw::onAssert && MBED_GET_ERROR_CODE(e->error_status) == MBED_ERROR_CODE_ASSERTION_FAILED && !__get_IPSR()) {
     while (core_util_in_critical_section()) core_util_critical_section_exit();   // Mbed had switched the interrupts off
@@ -40,9 +44,10 @@ extern "C" void mbed_error_hook(const mbed_error_ctx *e) {
   }
   static char text[72];
   snprintf(text, sizeof text, "error %08lx at %08lx", (unsigned long)e->error_status, (unsigned long)e->error_address);
-  crash(text);
+  if (__get_IPSR()) crash(text);   // the processor itself has found something impossible
+  writeNote(text);
 }
-extern "C" void mbed_die(void) { crash("stopped by Mbed OS"); for (;;) {} }
+extern "C" void mbed_die(void) { if (noted) NVIC_SystemReset(); crash("stopped by Mbed OS"); for (;;) {} }
 
 namespace hw {
 
@@ -62,6 +67,7 @@ void setActivity(const char *what) { strncpy(activity, what, sizeof activity - 1
 void alive() {
   lastAlive = ::millis();
   mbed::Watchdog::get_instance().kick();
+  if (noted) { noted = false; note.reason[0] = 0; note.crashes--; SCB_CleanDCache_by_Addr((uint32_t *)&note, sizeof note); }   // it was only a warning
   if (note.crashes && ::millis() > 20000) { note.crashes = 0; SCB_CleanDCache_by_Addr((uint32_t *)&note, sizeof note); }   // running well again
 }
 
@@ -386,17 +392,19 @@ struct Chip : QSPIFBlockDevice {
   }
 };
 static Chip &chip() { static Chip c; return c; }
+static rtos::Mutex chipInUse;       // the task of the network reads the radio's files from the same chip
+struct Alone { Alone() { chipInUse.lock(); } ~Alone() { chipInUse.unlock(); } };
 static bool chipWorks = false;
 bool chipBegin() {
-  if (chipWorks) return true;
+  Alone a; if (chipWorks) return true;
   // After a sudden restart it may still be busy with erasing, and then it does not listen
   for (int i = 0; i < 12 && !chipWorks; i++) { if (i) delay(50); chipWorks = chip().init() == 0; }
   return chipWorks = chipWorks && chip().size() == 16 * 1024 * 1024 && chip().get_erase_size() == CHIP_BLOCK;
 }
 // If a change took too long, the chip may still be busy. It answers a read with nonsense then, and nothing would notice that
-bool chipRead(size_t at, void *to, size_t size) { return chipWorks && ours(at, size) && chip().ready(1000) && chip().read(to, CHIP_START + at, size) == 0; }
+bool chipRead(size_t at, void *to, size_t size) { Alone a; return chipWorks && ours(at, size) && chip().ready(1000) && chip().read(to, CHIP_START + at, size) == 0; }
 bool chipWrite(size_t at, const void *from, size_t size) {
-  if (!chipWorks || !from || !ours(at, size)) return false;
+  Alone a; if (!chipWorks || !from || !ours(at, size)) return false;
   for (const uint8_t *p = (const uint8_t *)from; size; ) {
     const size_t part = min(size, 256 - at % 256);
     if (!chip().change(at, p, part)) return false;
@@ -404,8 +412,8 @@ bool chipWrite(size_t at, const void *from, size_t size) {
   }
   return true;
 }
-bool chipErase(size_t at) { return chipWorks && at % CHIP_BLOCK == 0 && chip().change(at, nullptr, CHIP_BLOCK); }
-bool chipLook(size_t at, void *to, size_t size) { return chipWorks && chip().read(to, at, size) == 0; }
+bool chipErase(size_t at) { Alone a; return chipWorks && at % CHIP_BLOCK == 0 && chip().change(at, nullptr, CHIP_BLOCK); }
+bool chipLook(size_t at, void *to, size_t size) { Alone a; return chipWorks && chip().ready(1000) && chip().read(to, at, size) == 0; }
 void (*onAssert)() = nullptr;
 void restartIn(uint32_t us) { static mbed::Timeout t; t.attach(mbed::callback([] { NVIC_SystemReset(); }), std::chrono::microseconds(us)); }
 void keep(Kept what, uint32_t number) { note.kept[what] = number; SCB_CleanDCache_by_Addr((uint32_t *)&note, sizeof note); }
