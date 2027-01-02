@@ -20,6 +20,7 @@ void *__wrap__Znwj(size_t n) { return hw::inTask() ? slowNew(n) : __real__Znwj(n
 void *__wrap__Znaj(size_t n) { return hw::inTask() ? slowNew(n) : __real__Znaj(n); }
 void __wrap__ZdlPv(void *p) { if (hw::isSlow(p)) hw::slowFree(p); else __real__ZdlPv(p); }
 void __wrap__ZdaPv(void *p) { if (hw::isSlow(p)) hw::slowFree(p); else __real__ZdaPv(p); }
+void *luau_compiler_malloc(size_t n) { return hw::slowAlloc(n); }
 void __wrap__ZdlPvj(void *p, size_t) { __wrap__ZdlPv(p); }
 void __wrap__ZdaPvj(void *p, size_t) { __wrap__ZdaPv(p); }
 }
@@ -37,6 +38,7 @@ static void work() {
   try { job.out = luau_compile(job.source, job.size, &o, &job.outSize); } catch (const std::bad_alloc &) { job.out = nullptr; }
 }
 
+void release(char *code) { hw::slowFree(code); }
 char *compile(const char *source, size_t size, size_t *outSize, const char **error, bool forGame) {
   job = { source, size, nullptr, 0, forGame };
   before = hw::slowUsed();

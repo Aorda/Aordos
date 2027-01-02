@@ -578,7 +578,7 @@ function ui.finish()
 	if q then
 		inQuestion = true
 		local bottom = screen.height - system.keyboardHeight()
-		local w, h = 620, 104 + #q.lines * LINE.small + (if q.field then 74 else 0) + 30
+		local w, h = 620, 116 + #q.lines * LINE.small + (if q.field then 74 else 0) + 30
 		local x, y = (W - w) / 2, math.max(6, (bottom - h) / 2)
 		screen.alpha(math.min(0.55, (now - q.since) * 4))
 		screen.rect(0, 0, W, screen.height, C.ink)

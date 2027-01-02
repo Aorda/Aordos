@@ -2,6 +2,7 @@
 #include <Arduino.h>
 #include <malloc.h>
 #include <mbed.h>
+#include "rtx_os.h"
 #include "Arduino_GigaDisplayTouch.h"
 #include "Arduino_H7_Video.h"
 #include "QSPIFBlockDevice.h"
@@ -18,10 +19,10 @@ extern "C" uint32_t __end__;   // where the fast memory for new data begins, fro
 // ---- Crashes ----
 // This note survives a restart, because it lives in a small memory bank (SRAM4) that Aordos does not use.
 // Arduino reserves that bank for talking to the M4 core, so move the note if the M4 is ever used.
-struct Note { uint32_t magic, crashes; char activity[24], reason[72]; uint32_t dark, kept[4]; };
+struct Note { uint32_t magic, crashes; char activity[24], reason[110]; uint32_t dark, kept[4]; };
 static Note &note = *(Note *)0x3800F000;
-static const uint32_t MAGIC = 0xA02D0527;
-static char activity[24] = "starting", crashText[120];
+static const uint32_t MAGIC = 0xA02D0528;
+static char activity[24] = "starting", crashText[160];
 static volatile uint32_t lastAlive = 0;
 static bool safe = false;
 
@@ -62,7 +63,7 @@ static void readNote() {
 }
 const char *lastCrash() { return crashText[0] ? crashText : nullptr; }
 bool safeMode() { return safe; }
-void restart() { NVIC_SystemReset(); }
+void restart() { if (noted) { noted = false; note.reason[0] = 0; note.crashes--; SCB_CleanDCache_by_Addr((uint32_t *)&note, sizeof note); } NVIC_SystemReset(); }
 void setActivity(const char *what) { strncpy(activity, what, sizeof activity - 1); }
 void alive() {
   lastAlive = ::millis();
@@ -230,7 +231,10 @@ static mbed::Ticker ticker;
 static void (*tickTask)();
 static void tick() {
   // Notices a freeze before the hardware watchdog does, so there is time to write down what happened
-  if (::millis() - lastAlive > 6000) crash("it stopped responding");
+  if (::millis() - lastAlive > 6000) {   // who was at work, and where? addr2line tells the line
+    static char s[100]; const uint32_t *stack = (const uint32_t *)__get_PSP(); const char *who = osThreadGetId() ? ((osRtxThread_t *)osThreadGetId())->name : nullptr;
+    snprintf(s, sizeof s, "it stopped responding (%s at %08lx, called from %08lx)", who ? who : "?", (unsigned long)stack[6], (unsigned long)stack[5]); crash(s);
+  }
   tickTask();
 }
 void every100ms(void (*task)()) { tickTask = task; lastAlive = ::millis(); ticker.attach(mbed::callback(tick), std::chrono::milliseconds(100)); }

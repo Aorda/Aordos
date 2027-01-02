@@ -100,11 +100,12 @@ static int buttonAt(int x, int y) {
 }
 
 static void handle(const Event &e) {
+  if (e.kind == Event::TEXT && !keyboard::writing()) return;
   if (e.kind >= Event::KEY_DOWN) {
     if (!strcmp(e.key, "escape") && (failed || !isHome())) { if (e.kind == Event::KEY_DOWN) home(); }
     else if (!failed && !host::input(e, 0)) fail();
     // A key with one letter also types it
-    if (e.kind == Event::KEY_DOWN && !failed) {
+    if (e.kind == Event::KEY_DOWN && !failed && keyboard::writing()) {
       const bool space = !strcmp(e.key, "space"); uint8_t c = e.key[0]; const int n = c < 0x80 ? 1 : c < 0xE0 ? 2 : 3;
       if (space || (int)strlen(e.key) == n) { Event t = e; t.kind = Event::TEXT; if (space) strcpy(t.key, " "); if (!host::input(t, 0)) fail(); }
     }

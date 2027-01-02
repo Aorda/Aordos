@@ -199,7 +199,7 @@ bool Scripts::load(lua_State *t, BaseScript &s, char *problem, int size) {
   hw::slowFree(whole);
   if (!code) { snprintf(problem, size, "%s: %s", name + 1, error); return false; }
   int bad = luau_load(t, name, code, n, 0);
-  free(code);
+  compiler::release(code);
   if (bad) snprintf(problem, size, "%s", lua_tostring(t, -1));
   else if (whole) known[old].function = lua_ref(t, -1);   // the second time: there will be more of them
   else known.add({ a, b, 0 });

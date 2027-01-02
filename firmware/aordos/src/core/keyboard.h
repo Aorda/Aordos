@@ -6,6 +6,7 @@
 namespace keyboard {
 const int HEIGHT = 224;
 void show(bool on);
+bool writing();                           // the app wants texts. Others never get TEXT events, or they would have to know them
 int height();                             // how much of the screen it covers now: it slides in and out
 bool covers(int x, int y);
 void touch(const Event &e);               // a finger that went down on it, until it goes up

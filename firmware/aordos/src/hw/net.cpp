@@ -174,6 +174,7 @@ static void doJoin() {
   static uint32_t proven = 0; uint32_t sum = 5381; for (const char *s = wantedName; *s; s++) sum = sum * 33 + *s; for (const char *s = wantedPassword; *s; s++) sum = sum * 33 + *s;
   nsapi_error_t e = 0;
   for (int i = 0; i < (proven == sum ? 4 : 3) && wanted; i++) {
+    if (i && plugged && todo.get() & OPEN) { todo.set(JOIN); return; }   // the cable does not have to wait for this
     if (i) { wifi().disconnect(); rtos::ThisThread::sleep_for(std::chrono::milliseconds(700)); }
     e = wifi().connect(wantedName, wantedPassword, wantedPassword[0] ? NSAPI_SECURITY_WPA_WPA2 : NSAPI_SECURITY_NONE);
     if (!e || e == NSAPI_ERROR_IS_CONNECTED) { proven = sum; break; }
@@ -242,8 +243,9 @@ static void work() {
     if (!(f & osFlagsError)) {
       if (f & LEAVE) { wifi().disconnect(); status = OFF; trouble = ""; signal = 0; }
       if (f & SCAN) doScan();
+      const bool quick = f & OPEN && plugged; if (quick) doOpen();
       if (f & JOIN && wanted) { doJoin(); last = hw::millis(); }
-      if (f & OPEN) doOpen();
+      if (f & OPEN && !quick) doOpen();
       continue;
     }
     if (!wanted || t - last < (status == ONLINE ? 5000u : 30000u)) continue;   // is it still there? After a failure it tries again every 30 seconds

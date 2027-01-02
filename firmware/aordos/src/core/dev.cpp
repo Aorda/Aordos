@@ -316,7 +316,8 @@ static void run(char *line) {
   else if (!strcmp(line, "crash")) { say("OK"); hw::sleep(50); ((void (*)())0xDEAD0001)(); }   // to test the restart after a crash
   else if (!strcmp(line, "abort")) { say("OK"); hw::sleep(50); abort(); }                        // to test an error that Mbed OS itself reports
   else if (!strcmp(line, "hang")) { say("OK"); for (;;) {} }                                     // to test the watchdog
-  else if (!strcmp(line, "restart")) { say("OK"); hw::sleep(100); hw::restart(); }
+  else if (!strcmp(line, "net pause")) { net::leave(); hw::sleep(300); say("OK"); }   // before an upload. A router that is not told refuses the GIGA for half a minute afterwards
+  else if (!strcmp(line, "restart")) { net::leave(); say("OK"); hw::sleep(300); hw::restart(); }
   else if (!strcmp(line, "game")) {
     engine::game::Numbers n = engine::game::numbers(); const char *why = engine::game::failure();
     say("parts %d, drawn %d, objects %d | scripts %.2f ms, physics %.2f ms, render %.2f ms, copy %.2f ms (longest %.1f) | Luau %u KB, engine %u KB%s%.*s", n.parts, n.drawn, n.objects, n.scriptMs, n.physicsMs, n.renderMs, n.copyMs, hw::longestCopy() / 1000.0, (unsigned)(n.luauMemory / 1024), (unsigned)(n.engineMemory / 1024), why ? " | stopped: " : "", why ? (int)strcspn(why, "\r\n") : 0, why ? why : "");

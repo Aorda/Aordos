@@ -197,6 +197,7 @@ static int state(lua_State *L) {
   lua_pushstring(L, net::problem()); lua_setfield(L, -2, "problem");
   lua_pushboolean(L, net::scanning()); lua_setfield(L, -2, "scanning");
   lua_pushboolean(L, pretending || hasKey()); lua_setfield(L, -2, "key");
+  if (pretending) { lua_pushboolean(L, 1); lua_setfield(L, -2, "pretend"); }
   return 1;
 }
 static void own(lua_State *L) { if (!trusted) luaL_error(L, "only Aordos' own apps may do this"); }

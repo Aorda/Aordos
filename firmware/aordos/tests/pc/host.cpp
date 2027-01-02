@@ -91,6 +91,7 @@ namespace engine { void *take(size_t n) { const long k = calls++; if (failAt >= 
 
 namespace shell { void log(const char *f, ...) { if (quiet) return; va_list a; va_start(a, f); vprintf(f, a); va_end(a); puts(""); } }
 namespace compiler {
+void release(char *c) { free(c); }
 char *compile(const char *s, size_t n, size_t *out, const char **, bool g) { lua_CompileOptions o = {}; o.optimizationLevel = 1; o.debugLevel = 1; static const char *const CHANGING[] = { "Game", "Workspace", "_G", "game", "plugin", "script", "shared", "workspace", nullptr }; if (g) { o.mutableGlobals = CHANGING; o.vectorLib = "Vector3"; o.vectorCtor = "new"; o.vectorType = "Vector3"; } return luau_compile(s, n, &o, out); }
 }
 static void save(const char *name) {

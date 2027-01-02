@@ -62,6 +62,7 @@ static bool repeats(const Place &k) { return !strcmp(k.face, "back") || !strcmp(
 void show(bool on) { if (on && !wanted) { page = 0; upper = locked = false; stale = true; } wanted = on; if (!on) for (int &p : pressed) p = -1; }
 void spoil();
 void reset() { spoil(); wanted = false; shown = 0; repeating = -1; for (int &p : pressed) p = -1; }
+bool writing() { return wanted; }
 int height() { return (int)(shown * HEIGHT + 0.5f); }
 bool covers(int, int y) { return shown > 0 && y >= hw::H - height(); }
 static int keyAt(int x, int y) {

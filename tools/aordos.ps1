@@ -63,6 +63,7 @@ function Invoke-Build {
 }
 
 function Invoke-Upload {
+  try { Open-Giga; [void](Get-Answer 'net pause'); $port.Close() } catch {}   # it may not run Aordos yet
   $ErrorActionPreference = 'Continue'
   for ($try = 1; $try -le 3; $try++) {   # now and then the GIGA misses the request to switch to upload mode
     $log = & $cli upload --no-color -p (Find-Giga) --fqbn $fqbn --input-dir $build $sketch 2>&1 | ForEach-Object { "$_" }
@@ -160,6 +161,7 @@ function Get-SystemFiles {   # what the folder "system" should hold
   foreach ($f in Get-ChildItem "$sketch\apps\*.luau", "$sketch\games\*.luau") { if ($f.BaseName -notin $BUILT_IN) { $all["system/$($f.Name)"] = [Text.Encoding]::UTF8.GetBytes((Get-Text $f.FullName)) } }
   foreach ($f in Get-ChildItem "$sketch\games\*.rbxl") { $all["system/$($f.Name)"] = Get-PackedPlace $f.FullName }
   foreach ($f in Get-ChildItem "$sketch\lib\*.*") { $all["system/lib/$($f.Name)"] = [Text.Encoding]::UTF8.GetBytes((Get-Text $f.FullName)) }
+  $all['system/lib/apps.md'] = [Text.Encoding]::UTF8.GetBytes((Get-Text "$root\docs\apps.md")); $all['system/lib/games.md'] = [Text.Encoding]::UTF8.GetBytes((Get-Text "$root\docs\engine-api.md"))   # Claude reads these before it writes an app or a game
   foreach ($f in Get-ChildItem "$sketch\pictures\*.jpg") { $all["system/pictures/$($f.Name)"] = [IO.File]::ReadAllBytes($f.FullName) }
   $all['system/CLASSIC-LEVELS.md'] = [IO.File]::ReadAllBytes("$sketch\games\CLASSIC-LEVELS.md")   # the licence and the makers' names belong to the levels
   foreach ($n in $all.Keys) { $leaf = Split-Path $n -Leaf; if ($leaf -notmatch $(if ($leaf -match '\.(luau|rbxl)$') { '^[a-z0-9_-]{1,15}\.\w+$' } else { '^[a-z0-9_-][a-z0-9._-]{0,38}$' })) { throw "$leaf`: the name may only have letters, digits, - and _, and up to 15 of them for an app or a game" } }

@@ -9,4 +9,5 @@ export O="$W/o" GXX="${ARM}arm-none-eabi-g++" F="-mcpu=cortex-m7 -mthumb -mfpu=f
 # BytecodeGraph.cpp is an optional optimiser that does not build with this compiler version.
 ls Ast/src/*.cpp Bytecode/src/*.cpp Compiler/src/*.cpp | grep -v BytecodeGraph.cpp | xargs -P8 -I{} bash -c '"$GXX" $F -c {} -o "$O/$(basename {} .cpp).o"'
 A="$OUT/src/cortex-m7/libluaucompiler.a"; rm -f "$A"; "${ARM}arm-none-eabi-ar" rcsD "$A" "$O"/*.o; "${ARM}arm-none-eabi-strip" -g "$A"
+"${ARM}arm-none-eabi-objcopy" --redefine-sym malloc=luau_compiler_malloc "$A"   # the finished bytecode: the program decides where it goes
 cp Compiler/include/luacode.h "$OUT/src/"; cp LICENSE.txt "$OUT/"; rm -rf "$W"; ls -la "$OUT/src/cortex-m7"

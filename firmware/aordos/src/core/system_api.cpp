@@ -2,7 +2,6 @@
 #include <Luau.h>
 #include <math.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 #include "../hw/hw.h"
 #include "alerts.h"
@@ -18,6 +17,7 @@ namespace system_api {
 static bool trusted = false;
 static void own(lua_State *L) { if (!trusted) luaL_error(L, "only Aordos' own apps may do this"); }
 
+static char *pending = nullptr;
 // system.library("ui") runs system/lib/ui.luau once and gives what it returns
 static int library(lua_State *L) {
   const char *name = luaL_checkstring(L, 1); char path[files::LONGEST]; lua_settop(L, 1);
@@ -29,12 +29,9 @@ static int library(lua_State *L) {
   char *text = files::load(path, n); if (!text) luaL_error(L, "the library %s could not be read: %s. Connect Aordos to the PC and run: aordos.ps1 sync", name, files::why());
   char *code = compiler::compile(text, n, &size, &problem); hw::slowFree(text);
   if (!code) luaL_error(L, "%s: %s", name, problem);
-  void *kept = nullptr; if (size < 300 * 1024) kept = hw::slowAlloc(size);   // what follows may jump away, and then the compiler's own memory would be lost
-  if (kept) memcpy(kept, code, size); free(code);
-  if (!kept) luaL_error(L, "there is not enough memory for the library %s", name);
-  void *room = lua_newuserdata(L, size); memcpy(room, kept, size); hw::slowFree(kept);
-  char chunk[32]; snprintf(chunk, sizeof chunk, "=%s", name);
-  if (luau_load(L, chunk, (const char *)room, size, 0)) lua_error(L);
+  compiler::release(pending); pending = code;            // what follows may jump away. Then it is freed the next time
+  char chunk[32]; snprintf(chunk, sizeof chunk, "=%s", name); const int bad = luau_load(L, chunk, code, size, 0);
+  compiler::release(pending); pending = nullptr; if (bad) lua_error(L);
   lua_call(L, 0, 1); lua_pushvalue(L, -1); lua_setfield(L, 2, name);
   return 1;
 }
@@ -71,8 +68,8 @@ static int timeZone(lua_State *L) {
 static int check(lua_State *L) {
   size_t n, size; const char *s = luaL_checklstring(L, 1, &n), *problem = nullptr; char *code = compiler::compile(s, n, &size, &problem);
   if (!code) { lua_pushboolean(L, 0); lua_pushstring(L, problem); return 2; }
-  if (size && !code[0]) { char t[200]; const int k = size - 1 < sizeof t - 1 ? size - 1 : sizeof t - 1; memcpy(t, code + 1, k); t[k] = 0; free(code); lua_pushboolean(L, 0); lua_pushstring(L, t[0] == ':' ? t + 1 : t); return 2; }   // a compiler that found a mistake gives a zero and the message
-  free(code); lua_pushboolean(L, 1); return 1;
+  if (size && !code[0]) { char t[200]; const int k = size - 1 < sizeof t - 1 ? size - 1 : sizeof t - 1; memcpy(t, code + 1, k); t[k] = 0; compiler::release(code); lua_pushboolean(L, 0); lua_pushstring(L, t[0] == ':' ? t + 1 : t); return 2; }   // a compiler that found a mistake gives a zero and the message
+  compiler::release(code); lua_pushboolean(L, 1); return 1;
 }
 static int lastError(lua_State *L) { own(L); const char *id, *text = shell::lastError(id); if (!id[0]) return 0; lua_pushstring(L, id); lua_pushstring(L, text); return 2; }
 static int stayAwake(lua_State *L) { own(L); shell::stayAwake(); return 0; }

@@ -267,7 +267,7 @@ bool open(App *a, int width, int height, const char *argument) {
   if (!code) { snprintf(errorText, sizeof errorText, "%s", problem); return false; }
 
   // Set up the Luau space. The memory limit starts after this, so nothing here can fail halfway.
-  if (!vm.open(nullptr)) { free(code); snprintf(errorText, sizeof errorText, "There is not enough free memory to start %s.", a->name); return false; }
+  if (!vm.open(nullptr)) { compiler::release(code); snprintf(errorText, sizeof errorText, "There is not enough free memory to start %s.", a->name); return false; }
   lua_State *S = vm.L;
   lua_pushcfunction(S, print, "print"); lua_setglobal(S, "print");
   luaL_register(S, "screen", SCREEN);
@@ -282,7 +282,7 @@ bool open(App *a, int width, int height, const char *argument) {
   bool ok = prelude && luau_load(S, "=Aordos", prelude, preludeSize, 0) == 0 && lua_pcall(S, 0, 1, 0) == 0;
   if (!ok) {
     snprintf(errorText, sizeof errorText, "Aordos itself has a mistake: %s", lua_tostring(S, -1) ? lua_tostring(S, -1) : "?");
-    vm.close(); free(code);
+    vm.close(); compiler::release(code);
     return false;
   }
   stepRef = lua_ref(S, -1); lua_pop(S, 1);
@@ -295,7 +295,7 @@ bool open(App *a, int width, int height, const char *argument) {
 
   Call load = { Call::LOAD }; load.code = code; load.size = size;
   ok = call(load);
-  free(code);
+  compiler::release(code);
   Call start = { Call::START }; start.argument = argument;
   return ok && call(start);
 }
