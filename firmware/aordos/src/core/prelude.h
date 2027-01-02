@@ -30,17 +30,17 @@ function task.wait(seconds)
 	return coroutine.yield(seconds or 0)
 end
 
--- The way home, for apps that fill the whole screen: a little planet in the top left corner. gray: 0 to 1
-local PAPER, INK, PLANET = Color3.fromHex("#F5EFE1"), Color3.fromHex("#141828"), {}
-for i, hex in { "#FFC93C", "#5DBB63", "#3F9BDC" } do PLANET[i] = Color3.fromHex(hex) end
+-- The way home, for apps that fill the whole screen: a house in the top left corner. gray: 0 to 1, for a world without colours
+local PAPER, INK, BLUE = Color3.fromHex("#F5EFE1"), Color3.fromHex("#141828"), Color3.fromHex("#2A55E0")
 function screen.homeButton(pressed, gray)
-	local function tone(i, light) return if gray and gray > 0 then PLANET[i]:Lerp(Color3.new(light, light, light), gray) else PLANET[i] end
-	screen.alpha(if pressed then 0.6 else 0.35)
-	screen.rect(20, 22, 54, 54, INK, 17)
+	local back = if pressed then BLUE else Color3.fromHex("#2B3350")
+	if gray and gray > 0 then back = back:Lerp(Color3.new(0.24, 0.24, 0.24), gray) end
+	screen.alpha(0.4)
+	screen.rect(20, 26, 54, 54, INK, 16)
 	screen.alpha(1)
-	screen.rect(39, 32, 7, 14, tone(1, 0.95), 2)
-	screen.circle(47, 53, 12, tone(2, 0.6))
-	screen.circle(43, 56, 4.5, tone(3, 0.5))
+	screen.rect(20, 22, 54, 54, PAPER, 16)
+	screen.rect(22, 24, 50, 50, back, 14)
+	screen.house(47, 49, 32, PAPER, back)
 end
 function screen.onHomeButton(x, y) return x < 92 and y < 92 end
 -- A button: text in the middle, darker while a finger is on it

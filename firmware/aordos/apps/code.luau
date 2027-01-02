@@ -55,11 +55,13 @@ local function nameOf(path, id)
 end
 local function read()
 	mine, theirs = {}, {}
+	local ours = {}
+	for _, a in system.apps() do ours[a.id] = true end
 	for _, where in { "mine", "system" } do
 		local to = if where == "mine" then mine else theirs
 		for _, f in files.list(where) do
 			local id = string.match(f.name, "^(.+)%.luau$")
-			if id then table.insert(to, { id = id, name = if where == "mine" then nameOf(where .. "/" .. f.name, id) else id, size = f.size, path = where .. "/" .. f.name }) end
+			if id and (where == "mine" or ours[id]) then table.insert(to, { id = id, name = if where == "mine" then nameOf(where .. "/" .. f.name, id) else id, size = f.size, path = where .. "/" .. f.name }) end
 		end
 		table.sort(to, function(a, b) return a.id < b.id end)
 	end

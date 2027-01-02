@@ -155,11 +155,8 @@ static void switchApp() {
 static void drawBar() {
   gfx::area(0, 0, hw::W, BAR);
   gfx::clear(INK);
-  if (pressedButton == 1) gfx::rect(6, 5, HOME_WIDTH - 26, BAR - 10, PRESSED, 12);
-  // The way home is a little planet
-  gfx::rect(24, 9, 8, 14, rgb(255, 201, 60), 2); gfx::rect(35, 13, 7, 10, rgb(232, 98, 44), 2);
-  gfx::circle(33, 31, 13, rgb(93, 187, 99)); gfx::circle(29, 34, 5, rgb(63, 155, 220));
-  gfx::text("Home", 58, 10, PAPER, gfx::NORMAL);
+  const gfx::Color button = pressedButton == 1 ? BLUE : rgb(52, 60, 92);   // the way home looks like something to press
+  gfx::rect(8, 6, 130, BAR - 12, button, 13); gfx::house(34, 26, 26, PAPER, button); gfx::text("Home", 58, 10, PAPER, gfx::NORMAL);
   const int icon = 34, width = gfx::textWidth(current->name, strlen(current->name), gfx::NORMAL), x = (hw::W - width - icon - 12) / 2;
   if (!failed) icons::draw(*current, x, (BAR - icon) / 2, icon);   // the error screen must work without the 3D renderer
   gfx::text(current->name, x + icon + 12, 10, PAPER, gfx::NORMAL);

@@ -162,6 +162,17 @@ void line(float x1, float y1, float x2, float y2, float thickness, Color c) {
   }
 }
 
+// The sign for "home": a house with a door. cx, cy: its middle
+void house(float cx, float cy, float size, Color c, Color door) {
+  rect(cx - 0.35f * size, cy - 0.08f * size, 0.7f * size, 0.56f * size, c, 0.07f * size);
+  rect(cx + 0.19f * size, cy - 0.44f * size, 0.13f * size, 0.3f * size, c);   // the chimney
+  const float x = (cx + ax) * scale, y = (cy + ay) * scale, s = size * scale, half = 0.56f * s; uint16_t *fb = target();
+  for (int ix = imax((int)floorf(x - half), cx0), xe = imin((int)ceilf(x + half), cx1); ix < xe; ix++) {
+    const float d = fabsf(ix + 0.5f - x); if (d < half) column(fb, ix, y - 0.5f * s + d / half * 0.5f * s, y + 0.04f * s, c, fminf(half - d, 1));
+  }
+  rect(cx - 0.1f * size, cy + 0.15f * size, 0.2f * size, 0.34f * size, door, 0.04f * size);
+}
+
 // ---- Text ----
 struct Glyph { uint16_t code; uint16_t offset; int8_t x, y; uint8_t w, h; };
 struct Font { uint16_t count; uint8_t advance, height; const Glyph *glyphs; const uint8_t *bits; };

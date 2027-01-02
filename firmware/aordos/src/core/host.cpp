@@ -48,6 +48,7 @@ static int screenAlpha(lua_State *S) { gfx::setAlpha(num(S, 1)); return 0; }
 static int screenRect(lua_State *S) { gfx::rect(num(S, 1), num(S, 2), num(S, 3), num(S, 4), color(S, 5), (float)luaL_optnumber(S, 6, 0)); return 0; }
 static int screenCircle(lua_State *S) { gfx::circle(num(S, 1), num(S, 2), num(S, 3), color(S, 4)); return 0; }
 static int screenAround(lua_State *S) { gfx::around(num(S, 1), num(S, 2), num(S, 3), color(S, 4)); return 0; }
+static int screenHouse(lua_State *S) { gfx::house(num(S, 1), num(S, 2), num(S, 3), color(S, 4), color(S, 5)); return 0; }
 static int screenLine(lua_State *S) { gfx::line(num(S, 1), num(S, 2), num(S, 3), num(S, 4), (float)luaL_optnumber(S, 6, 2), color(S, 5)); return 0; }
 static int screenText(lua_State *S) {
   if (gfx::isIn3D()) luaL_error(S, "text can only be drawn after engine.draw");
@@ -161,7 +162,7 @@ static int print(lua_State *S) {
   return 0;
 }
 
-static const luaL_Reg SCREEN[] = { { "clear", screenClear }, { "clip", screenClip }, { "alpha", screenAlpha }, { "rect", screenRect }, { "circle", screenCircle }, { "around", screenAround }, { "line", screenLine },
+static const luaL_Reg SCREEN[] = { { "clear", screenClear }, { "clip", screenClip }, { "alpha", screenAlpha }, { "rect", screenRect }, { "circle", screenCircle }, { "around", screenAround }, { "line", screenLine }, { "house", screenHouse },
   { "text", screenText }, { "textSize", screenTextSize }, { "icon", screenIcon }, { nullptr, nullptr } };
 static const luaL_Reg SYSTEM[] = { { "open", systemOpen }, { "home", systemHome }, { "clock", systemClock }, { "apps", systemApps }, { "games", systemGames },
   { "info", systemInfo }, { "save", systemSave }, { "load", systemLoad }, { "notice", systemNotice }, { nullptr, nullptr } };

@@ -20,6 +20,7 @@ void setAlpha(float a);                  // for everything after it: 0 = invisib
 void rect(float x, float y, float w, float h, Color c, float radius = 0);
 void circle(float x, float y, float r, Color c);
 void line(float x1, float y1, float x2, float y2, float thickness, Color c);
+void house(float cx, float cy, float size, Color c, Color door);
 void around(float x, float y, float r, Color c);   // everything outside of a circle
 // A square picture with round corners, stored in the screen's order: pixel (x, y) is pixels[x * size + size - 1 - y]
 void picture(const uint16_t *pixels, int size, float x, float y, float radius, float solid = 1);
