@@ -8,13 +8,17 @@
 #include "compiler.h"
 #include "engine_api.h"
 #include "files.h"
+#include "files_api.h"
 #include "icons.h"
+#include "json.h"
 #include "pictures.h"
 #include "shell.h"
 #include "stage_api.h"
 #include "storage.h"
+#include "system_api.h"
 #include "types.h"
 #include "vm.h"
+#include "web.h"
 
 namespace host {
 
@@ -176,14 +180,14 @@ static bool getMethod(lua_State *S, const char *name) {
   return false;
 }
 static void pushEvent(lua_State *S, const Event &e, int offsetY) {
-  static const char *const KINDS[] = { "touchDown", "touchMove", "touchUp", "keyDown", "keyUp" };
+  static const char *const KINDS[] = { "touchDown", "touchMove", "touchUp", "keyDown", "keyUp", "text" };
   lua_newtable(S);
   lua_pushstring(S, KINDS[e.kind]); lua_setfield(S, -2, "kind");
   if (e.kind <= Event::TOUCH_UP) {
     lua_pushinteger(S, e.finger + 1); lua_setfield(S, -2, "finger");
     lua_pushinteger(S, e.x); lua_setfield(S, -2, "x");
     lua_pushinteger(S, e.y - offsetY); lua_setfield(S, -2, "y");
-  } else { lua_pushstring(S, e.key); lua_setfield(S, -2, "key"); }
+  } else { lua_pushstring(S, e.key); lua_setfield(S, -2, e.kind == Event::TEXT ? "text" : "key"); }
 }
 // Everything that can fail happens in here, inside lua_pcall. C++ objects with destructors must stay
 // out of these functions: Luau jumps over them when something goes wrong.
@@ -201,6 +205,7 @@ static int dispatch(lua_State *S) {
     }
     case Call::START: if (getMethod(S, "start")) { if (c.argument) lua_pushstring(S, c.argument); lua_call(S, c.argument ? 1 : 0, 0); } break;
     case Call::UPDATE:
+      web::deliver(S); lua_settop(S, 0);
       lua_getref(S, stepRef); lua_pushnumber(S, c.dt); lua_call(S, 1, 0);   // wakes up task.wait
       if (getMethod(S, "update")) { lua_pushnumber(S, c.dt); lua_call(S, 1, 0); }
       break;
@@ -242,6 +247,7 @@ const char *error() { return errorText; }
 void close() {
   if (!vm.L) return;
   if (T && appRef != LUA_NOREF && !call({ Call::STOP })) shell::log("%s failed while stopping: %s", app->name, errorText);
+  web::close();
   engine_api::close();
   stage_api::close();
   pictures::forget();
@@ -268,6 +274,8 @@ bool open(App *a, int width, int height, const char *argument) {
   luaL_register(S, "system", SYSTEM);
   engine_api::add(S);
   stage_api::add(S);
+  lua_settop(S, 0);
+  json::add(S); web::add(S, *a); files_api::add(S, *a); system_api::add(S, *a);
   lua_settop(S, 0);
   bool ok = prelude && luau_load(S, "=Aordos", prelude, preludeSize, 0) == 0 && lua_pcall(S, 0, 1, 0) == 0;
   if (!ok) {

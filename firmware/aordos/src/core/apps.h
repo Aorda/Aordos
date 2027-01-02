@@ -31,6 +31,9 @@ void begin();                 // makes the list, also again after the files have
 int count();
 App *at(int i);
 App *find(const char *id);
+bool trusted(const App &a);   // it came with Aordos or from the PC. Apps in "mine" may not see what belongs to others
+void change();                // files of apps were saved or removed: the list is made again before the next app opens
+bool changed();
 bool load(const App &a, Content &c, char *error, int errorSize);   // error is a text for the user
 void unreadable(const App &a, char *error, int errorSize);   // the text for the user when a file of this app is missing or damaged
 void giveBack(Content &c);    // right after it was used

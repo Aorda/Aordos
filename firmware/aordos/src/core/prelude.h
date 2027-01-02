@@ -53,6 +53,14 @@ function screen.button(text, x, y, width, height, color, pressed)
 	screen.text(text, x + width / 2, y + down + height / 2 - 16, PAPER, "normal", "center")
 end
 
+-- web.fetch(options) waits for the answer, inside task.spawn
+function web.fetch(options)
+	local answer
+	web.request(options, function(a) answer = a end)
+	while not answer do task.wait() end
+	return answer
+end
+
 return function(dt)
 	now += dt
 	if #waiting == 0 then return end

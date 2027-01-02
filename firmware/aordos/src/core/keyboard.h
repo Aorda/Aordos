@@ -1,0 +1,15 @@
+// The keyboard on the screen, for every app that wants a text. It makes the same events as the real one: TEXT for letters, and
+// KEY_DOWN and KEY_UP for the keys "backspace", "enter", "left", "right", "up", "down".
+#pragma once
+#include "events.h"
+
+namespace keyboard {
+const int HEIGHT = 224;
+void show(bool on);
+int height();                             // how much of the screen it covers now: it slides in and out
+bool covers(int x, int y);
+void touch(const Event &e);               // a finger that went down on it, until it goes up
+void step(float dt);                      // repeats a key that is held
+void draw();
+void reset();                             // another app opens: away with it, at once
+}

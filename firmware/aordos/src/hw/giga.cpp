@@ -74,7 +74,15 @@ void alive() {
 // ---- Screen ----
 bool touchWorks() { return touchAddress != 0; }
 static mbed::DigitalOut &backlight() { static mbed::DigitalOut pin(PB_12, 1); return pin; }   // the pin that Arduino's own GigaDisplayBacklight uses
-void setLight(bool on) { backlight() = on; note.dark = !on; SCB_CleanDCache_by_Addr((uint32_t *)&note, sizeof note); }
+// The pin can only be on or off. So it is switched 250 times a second, which no eye can see
+static float amount = 1; static mbed::Ticker lightOnce; static mbed::Timeout lightOff;
+static void shine() {
+  lightOnce.detach(); lightOff.detach(); const bool on = !note.dark;
+  backlight() = on;
+  if (on && amount < 1) lightOnce.attach(mbed::callback([] { backlight() = 1; lightOff.attach(mbed::callback([] { backlight() = 0; }), std::chrono::microseconds((int)(amount * 4000))); }), std::chrono::microseconds(4000));
+}
+void setBrightness(float a) { amount = a; shine(); }
+void setLight(bool on) { note.dark = !on; SCB_CleanDCache_by_Addr((uint32_t *)&note, sizeof note); shine(); }
 bool lightOn() { return !note.dark; }
 void begin() {
   readNote();

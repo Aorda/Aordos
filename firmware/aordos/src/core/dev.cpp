@@ -9,12 +9,15 @@
 #include "../hw/heap.h"
 #include "../hw/hw.h"
 #include "../hw/net.h"
+#include "alerts.h"
 #include "apps.h"
 #include "events.h"
 #include "files.h"
 #include "host.h"
 #include "shell.h"
 #include "storage.h"
+#include "web.h"
+#include "zone.h"
 
 namespace dev {
 
@@ -204,11 +207,11 @@ static void runFiles(const char *line) {
 
 // Takes and returns random pieces of memory, writes to every one, and looks for damage
 static void testMemory() {
-  static struct { uint8_t *p; uint32_t size, mark; } piece[600];
+  struct Piece { uint8_t *p; uint32_t size, mark; }; Piece *piece = (Piece *)hw::slowAlloc(600 * sizeof(Piece)); if (!piece) { say("ERR not enough memory"); return; }
   uint32_t seed = 1, longest = 0, total = 0; int bad = 0, full = 0; const int ROUNDS = 60000;
   auto roll = [&] { seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5; return seed; };
   size_t before = hw::slowUsed(), large = hw::slowLargest();
-  for (auto &x : piece) x.p = nullptr;
+  for (int i = 0; i < 600; i++) piece[i].p = nullptr;
   for (int i = 0; i < ROUNDS; i++) {
     auto &x = piece[roll() % 600];
     if (x.p) for (int j = 0; j < 3; j++) { uint32_t k = (j == 0 ? 0 : j == 1 ? x.size / 2 : x.size - 4) / 4 * 4; if (*(uint32_t *)(x.p + k) != x.mark + k) bad++; }
@@ -219,8 +222,8 @@ static void testMemory() {
     if (x.p) { if ((uintptr_t)x.p & 7) bad++; x.mark = roll(); for (int j = 0; j < 3; j++) { uint32_t k = (j == 0 ? 0 : j == 1 ? x.size / 2 : x.size - 4) / 4 * 4; *(uint32_t *)(x.p + k) = x.mark + k; } } else if (x.size > 0) full++;
     if (i % 5000 == 0) { hw::alive(); if (!heap::check()) bad += 1000; }
   }
-  for (auto &x : piece) { hw::slowFree(x.p); x.p = nullptr; }
-  bool whole = heap::check() && hw::slowUsed() == before && hw::slowLargest() == large;
+  for (int i = 0; i < 600; i++) hw::slowFree(piece[i].p);
+  bool whole = heap::check() && hw::slowUsed() == before && hw::slowLargest() == large; hw::slowFree(piece);
   say("memory test: %d mistakes, %s | %.2f us each, longest %u us", bad, whole ? "everything back in one piece" : "NOT WHOLE AGAIN", (float)total / ROUNDS, (unsigned)longest);
 }
 
@@ -263,6 +266,15 @@ static void stepProfile() {
 }
 
 static bool holdPicture = false;   // leaves a test picture on the screen long enough for a screenshot
+static bool decode(const char *from, char *to, size_t size) {   // base64, up to the next space
+  uint32_t v = 0; int bits = 0; size_t n = 0;
+  for (; *from && *from != ' ' && *from != '='; from++) {
+    const char c = *from; const int d = c >= 'A' && c <= 'Z' ? c - 'A' : c >= 'a' && c <= 'z' ? c - 'a' + 26 : c >= '0' && c <= '9' ? c - '0' + 52 : c == '+' ? 62 : c == '/' ? 63 : -1;
+    if (d < 0) return false;
+    v = v << 6 | d; bits += 6; if (bits >= 8) { bits -= 8; if (n + 1 >= size) return false; to[n++] = (char)(v >> bits); }
+  }
+  to[n] = 0; return true;
+}
 static void run(char *line) {
   char a[24] = "", b[24] = ""; int x = 0, y = 0, f = 0;
   if (!strcmp(line, "ping")) { say("AORDOS 2.0"); return; }   // these do not wake Aordos when it rests
@@ -281,7 +293,8 @@ static void run(char *line) {
     Event e = {}; e.kind = !strcmp(b, "down") ? Event::KEY_DOWN : Event::KEY_UP;
     snprintf(e.key, sizeof e.key, "%s", a); events::push(e); say("OK");
   }
-  else if (!strncmp(line, "time ", 5)) { hw::setClock(atoll(line + 5)); say("OK"); }
+  else if (!strncmp(line, "time ", 5)) { char *more; const long long t = strtoll(line + 5, &more, 10); if (*more) zone::suggest(atoi(more), t); else hw::setClock(t); say("OK"); }   // local time, and the minutes east of Greenwich
+  else if (!strncmp(line, "notify ", 7)) { alerts::show(line + 7, true); say("OK"); }
   else if (sscanf(line, "push %15s %d", a, &x) == 2) receive(a, x);
   else if (sscanf(line, "cycle %15s %d", a, &x) == 2 || sscanf(line, "cycle %15s %15s %d", a, b, &x) == 3) {
     if (!apps::find(a) || x < 1) { say("ERR"); return; }
@@ -316,6 +329,11 @@ static void run(char *line) {
       (unsigned)(hw::fastFree() / 1024), (unsigned)hw::mainStackPeak(), (unsigned)hw::mainStackSize());
   }
   else if (!strcmp(line, "net")) { char t[330]; net::describe(t, sizeof t); say("%s", t); }
+  else if (!strncmp(line, "net join ", 9)) { char a[40], b[80]; const char *two = strchr(line + 9, ' '); const bool ok = decode(line + 9, a, sizeof a) && decode(two ? two + 1 : "", b, sizeof b) && web::useNetwork(a, b); memset(b, 0, sizeof b); memset(line, 0, strlen(line)); say(ok ? "OK" : "ERR the name or the password is too long"); }   // both in base64, see tools/wifi.ps1
+  else if (!strcmp(line, "net forget")) { web::useNetwork("", ""); say("OK"); }
+  else if (!strncmp(line, "claude key ", 11)) { char k[300]; const bool ok = decode(line + 11, k, sizeof k) && web::keepKey(k); memset(k, 0, sizeof k); memset(line, 0, strlen(line)); say(ok ? "OK" : "ERR it is too long"); }   // see tools/claude-key.ps1
+  else if (!strncmp(line, "type ", 5)) { for (const char *s = line + 5; *s; ) { Event e = {}; e.kind = Event::TEXT; const uint8_t c = *s; const int n = c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4; snprintf(e.key, sizeof e.key, "%.*s", n, s); s += strnlen(s, n); events::push(e); } say("OK"); }   // as if it was typed, up to 60 letters at once
+  else if (sscanf(line, "claude pretend %3s", a) == 1) { web::pretend(!strcmp(a, "on")); say("OK"); }
   else if (!strcmp(line, "net scan")) { net::scan(); say("OK"); }
   else if (!strcmp(line, "net list")) { net::Network l[24]; const int k = net::networks(l, 24); say("%s%d networks", net::scanning() ? "still looking, " : "", k); }   // not their names: they are nobody's business
   else if (line[0]) say("ERR what is '%.40s'?", line);

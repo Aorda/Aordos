@@ -2,9 +2,11 @@
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include "../hw/hw.h"
+#include "alerts.h"
 #include "apps.h"
 #include "dev.h"
 #include "engine_api.h"
@@ -12,8 +14,13 @@
 #include "files.h"
 #include "gfx.h"
 #include "host.h"
-#include "storage.h"
 #include "icons.h"
+#include "keyboard.h"
+#include "storage.h"
+#include "system_api.h"
+#include "web.h"
+#include "zone.h"
+#include "../hw/net.h"
 
 namespace shell {
 
@@ -26,8 +33,9 @@ static App *current = nullptr, *next = nullptr;
 static char argument[64]; static bool hasArgument = false;
 static bool failed = false;                      // the error screen is showing
 static uint32_t barUntil = 0;                    // fullscreen apps: the bar is pulled down until then
-static enum Owner : uint8_t { NOBODY, APP, SYSTEM } owner[hw::MAX_FINGERS];
-static int pressedButton = 0;                    // 1 = home, 2 = restart
+static enum Owner : uint8_t { NOBODY, APP, SYSTEM, KEYS } owner[hw::MAX_FINGERS];
+static char fresh[16] = "";                       // an app to open after the list of apps was made again, because files have changed
+static int pressedButton = 0;                    // 1 = home, 2 = restart, 3 = Claude, 4 = edit
 static int pressedFinger = -1, pulledFrom = -1;
 
 // An app that closes shrinks into a circle, and the next one grows out of it. The home screen makes the first half
@@ -36,7 +44,7 @@ static const uint32_t CLOSING = 170, OPENING = 260;   // milliseconds
 bool hurry = false;
 static uint32_t closingSince = 0, openingSince = 0;     // 0 = not now
 static gfx::Color curtain = 0;                          // the colour around the circle
-bool busy() { return next || openingSince; }
+bool busy() { return next || fresh[0] || openingSince; }
 static bool homeBroken = false;                         // the planet caused trouble: the home screen starts without 3D
 static uint32_t now() { uint32_t t = hw::millis(); return t ? t : 1; }
 
@@ -46,13 +54,14 @@ void log(const char *format, ...) {
   dev::log(line);
 }
 bool open(const char *id, const char *arg) {
+  if (apps::changed()) { snprintf(fresh, sizeof fresh, "%s", id); hasArgument = arg; snprintf(argument, sizeof argument, "%s", arg ? arg : ""); return true; }
   App *a = apps::find(id);
   if (a) { next = a; hasArgument = arg; snprintf(argument, sizeof argument, "%s", arg ? arg : ""); }
   return a != nullptr;
 }
 void home() { open("home"); }   // the home screen learns in switchApp where you come from
 void reload() { host::close(); current = next = nullptr; failed = false; openingSince = closingSince = 0; hasArgument = false; apps::begin(); home(); }
-const char *appId() { return next ? next->id : current ? current->id : ""; }
+const char *appId() { return fresh[0] ? fresh : next ? next->id : current ? current->id : ""; }
 bool hasFailed() { return failed && !next; }
 
 static bool isHomeApp(const App *a) { return a && !strcmp(a->id, "home"); }
@@ -70,10 +79,20 @@ static void fail() {
   host::close();
 }
 
+// Claude can be asked from everywhere, with the little speech bubble in the bar
+static const int CLAUDE_X = 592;
+static bool hasClaude() { return strcmp(current->id, "claude") && apps::find("claude"); }
+// An app in "mine" that made a mistake can be corrected at once, at that line
+static bool canEdit() { return failed && current->from == App::MINE && apps::find("code"); }
+static void edit() {
+  const size_t n = strlen(current->name); const char *at = !strncmp(message, current->name, n) && message[n] == ':' ? message + n + 1 : "1"; char arg[40];
+  snprintf(arg, sizeof arg, "%s:%d", current->id, atoi(at)); open("code", arg);
+}
 // Buttons of the shell. Returns 0 for none.
 static int buttonAt(int x, int y) {
   if (y < BAR && x < HOME_WIDTH && barShown()) return 1;
-  if (failed && y >= hw::H - 100) return x < hw::W / 2 ? 1 : 2;
+  if (y < BAR && x >= CLAUDE_X - 14 && x < CLAUDE_X + 62 && barShown() && hasClaude()) return 3;
+  if (failed && y >= hw::H - 100) return canEdit() ? x < 270 ? 1 : x < 530 ? 2 : 4 : x < hw::W / 2 ? 1 : 2;
   return 0;
 }
 
@@ -81,11 +100,18 @@ static void handle(const Event &e) {
   if (e.kind >= Event::KEY_DOWN) {
     if (!strcmp(e.key, "escape") && (failed || !isHome())) { if (e.kind == Event::KEY_DOWN) home(); }
     else if (!failed && !host::input(e, 0)) fail();
+    // A key with one letter also types it
+    if (e.kind == Event::KEY_DOWN && !failed) {
+      const bool space = !strcmp(e.key, "space"); uint8_t c = e.key[0]; const int n = c < 0x80 ? 1 : c < 0xE0 ? 2 : 3;
+      if (space || (int)strlen(e.key) == n) { Event t = e; t.kind = Event::TEXT; if (space) strcpy(t.key, " "); if (!host::input(t, 0)) fail(); }
+    }
     return;
   }
   Owner &o = owner[e.finger];
   if (e.kind == Event::TOUCH_DOWN) {
     // The shell takes fingers on its own parts first, so an app can never block the way home
+    if (alerts::touch(e.x, e.y)) { o = SYSTEM; return; }
+    if (keyboard::covers(e.x, e.y)) { o = KEYS; keyboard::touch(e); return; }
     bool pull = !failed && current->fullscreen && !isHome() && e.y < 24;
     o = failed || pull || (barShown() && e.y < BAR) ? SYSTEM : APP;
     if (o == SYSTEM) {
@@ -94,11 +120,12 @@ static void handle(const Event &e) {
       else if (pull) pulledFrom = e.finger;
     }
   }
+  if (o == KEYS) { keyboard::touch(e); if (e.kind == Event::TOUCH_UP) o = NOBODY; return; }
   if (o == SYSTEM) {
     if (pulledFrom == e.finger && e.y > 60) { barUntil = hw::millis() + 4000; pulledFrom = -1; }
     if (e.kind == Event::TOUCH_UP) {
       if (pressedFinger == e.finger) {
-        if (buttonAt(e.x, e.y) == pressedButton) { if (pressedButton == 1) home(); else next = current; }
+        if (buttonAt(e.x, e.y) == pressedButton) { if (pressedButton == 1) home(); else if (pressedButton == 2) next = current; else if (pressedButton == 4) edit(); else open("claude", current->id); }
         pressedButton = 0; pressedFinger = -1;
       }
       if (pulledFrom == e.finger) pulledFrom = -1;
@@ -110,7 +137,7 @@ static void handle(const Event &e) {
 static void switchApp() {
   App *a = next, *from = current;
   next = nullptr; closingSince = 0;
-  host::close();
+  host::close(); keyboard::reset();
   hw::setActivity(a->name);
   if (isHomeApp(a) && homeBroken) { strcpy(argument, "!flat"); hasArgument = true; }
   else if (isHomeApp(a) && !hasArgument && from && from != a) { snprintf(argument, sizeof argument, "%s", from->id); hasArgument = true; }
@@ -133,6 +160,15 @@ static void drawBar() {
   const int icon = 34, width = gfx::textWidth(current->name, strlen(current->name), gfx::NORMAL), x = (hw::W - width - icon - 12) / 2;
   if (!failed) icons::draw(*current, x, (BAR - icon) / 2, icon);   // the error screen must work without the 3D renderer
   gfx::text(current->name, x + icon + 12, 10, PAPER, gfx::NORMAL);
+  if (!failed && hasClaude()) {   // a speech bubble with a little star in it
+    const float cx = CLAUDE_X + 24, cy = 24; if (pressedButton == 3) gfx::rect(CLAUDE_X - 6, 5, 60, BAR - 10, PRESSED, 12);
+    const gfx::Color coral = rgb(217, 119, 87); gfx::rect(cx - 17, cy - 14, 34, 27, coral, 9); gfx::line(cx - 8, cy + 10, cx - 11, cy + 18, 6, coral);
+    for (int i = 0; i < 3; i++) { const float a = i * 1.0472f, x = cosf(a) * 7.5f, y = sinf(a) * 7.5f; gfx::line(cx - x, cy - 1 - y, cx + x, cy - 1 + y, 2.6f, PAPER); }
+  }
+  if (net::state() != net::OFF || net::cable()) {   // the Wi-Fi: three bars, as many of them bright as it is strong
+    const int s = net::cable() ? 3 : net::state() != net::ONLINE ? 0 : net::strength() > -62 ? 3 : net::strength() > -74 ? 2 : 1;
+    for (int i = 0; i < 3; i++) gfx::rect(662 + i * 9, 32 - i * 7, 6, 8 + i * 7, i < s ? PAPER : PRESSED, 2);
+  }
   int64_t t = hw::clock();
   if (t) {
     char s[8]; snprintf(s, sizeof s, "%02d:%02d", (int)(t / 3600 % 24), (int)(t / 60 % 60));
@@ -154,11 +190,12 @@ static void drawError() {
     while (*s == ' ') s++;
     if (take == n && *s == '\n') s++;
   }
-  auto button = [](float x, const char *label, int id) {
-    gfx::rect(x, hw::H - 88, 350, 64, pressedButton == id ? PRESSED : BLUE, 14);
-    gfx::text(label, x + (350 - gfx::textWidth(label, strlen(label), gfx::NORMAL)) / 2, hw::H - 72, PAPER, gfx::NORMAL);
+  const int width = canEdit() ? 230 : 350;
+  auto button = [width](float x, const char *label, int id) {
+    gfx::rect(x, hw::H - 88, width, 64, pressedButton == id ? PRESSED : BLUE, 14);
+    gfx::text(label, x + (width - gfx::textWidth(label, strlen(label), gfx::NORMAL)) / 2, hw::H - 72, PAPER, gfx::NORMAL);
   };
-  button(40, "Home", 1); button(410, "Start again", 2);
+  if (canEdit()) { button(30, "Home", 1); button(285, "Start again", 2); button(540, "Edit", 4); } else { button(40, "Home", 1); button(410, "Start again", 2); }
 }
 
 // ---- Resting ----
@@ -181,7 +218,8 @@ static void sleepUntilTouched() {
   hw::setLight(false);
   Event e; bool woken = false;
   for (;;) {
-    hw::alive(); hw::sleep(20); dev::poll();
+    hw::alive(); hw::sleep(20); dev::poll(); web::step();
+    if (alerts::step(0.02f)) { stayAwake(); if (light) hw::setLight(true); return; }   // a timer, or a message from the PC
     if (woken || !longAgo()) break;   // a command over USB also wakes, but leaves the light as it was
     events::pollTouch();
     while (events::pop(e)) if (e.kind == Event::TOUCH_DOWN || e.kind == Event::KEY_DOWN) { woken = true; if (e.kind == Event::TOUCH_DOWN) owner[e.finger] = SYSTEM; }   // this touch only wakes, it presses nothing
@@ -207,6 +245,8 @@ static void keepPace(uint32_t workUs) {
 static void picture() {
   hw::alive();
   if (longAgo() && !next) { sleepUntilTouched(); last = hw::micros(); }
+  web::step();
+  if (fresh[0] && !next) { host::close(); keyboard::reset(); current = nullptr; failed = false; openingSince = closingSince = 0; apps::begin(); next = apps::find(fresh); if (!next) next = apps::find("home"); fresh[0] = 0; }
   if (next) {
     bool animate = !hurry && current && current != next && !failed && host::running() && !isHome();
     if (animate && !closingSince) closingSince = now();
@@ -226,6 +266,7 @@ static void picture() {
     if (lit && e.kind == Event::TOUCH_DOWN) { owner[e.finger] = SYSTEM; continue; }   // it only switched the light on
     if (!next) handle(e);   // nothing can be pressed while an app closes
   }
+  keyboard::step(dt > 0.1f ? 0.1f : dt); if (alerts::step(dt > 0.1f ? 0.1f : dt)) stayAwake();
   uint32_t t1 = hw::micros();
   if (next && (!closingSince || !host::running())) return;
   if (!failed && !host::update(dt > 0.1f ? 0.1f : dt)) fail();
@@ -233,6 +274,8 @@ static void picture() {
   if (!failed) { gfx::area(0, appTop(), hw::W, hw::H - appTop()); if (!host::draw()) fail(); }
   if (failed) drawError();
   if (barShown()) drawBar();
+  if (!failed) keyboard::draw();
+  alerts::draw();
   if (closingSince || openingSince) {
     float t = closingSince ? 1 - (hw::millis() - closingSince) / (float)CLOSING : (hw::millis() - openingSince) / (float)OPENING;
     if (openingSince && (t >= 1 || failed)) openingSince = 0;
@@ -267,10 +310,12 @@ void run() {
   if (!hw::touchWorks()) log("The touch chip does not answer");
   if (hw::secondCoreStarts()) log("Warning: the second processor runs by itself. Use the command 'm4 off' once");
   storage::begin();
+  zone::begin(); alerts::begin(); system_api::begin();
   files::begin();
   if (files::problem()) log("%s", files::problem());
   apps::begin();
   host::begin();
+  web::begin();
   home();
   if (hw::lastCrash()) {   // tell what happened before going on
     current = next; next = nullptr; failed = true;

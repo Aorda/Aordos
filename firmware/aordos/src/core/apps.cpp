@@ -12,7 +12,7 @@
 namespace apps {
 
 static const int MAX = 96;
-static App list[MAX];
+static App *list = nullptr;
 static int n = 0;
 
 // An app describes itself in comments at the top of its file:
@@ -112,8 +112,10 @@ void unreadable(const App &a, char *error, int errorSize) { snprintf(error, erro
 void giveBack(Content &c) { hw::slowFree(c.loaded); c.loaded = nullptr; }
 
 // ---- The list ----
+static bool isOld = false;
 void begin() {
-  int kept = 0;
+  int kept = 0; isOld = false;
+  if (!list) { list = (App *)hw::slowAlloc(MAX * sizeof(App)); memset(list, 0, MAX * sizeof(App)); }
   for (int i = 0; i < n; i++) {   // only the pushed ones stay
     const bool pushed = list[i].from == App::PUSHED;
     if (pushed && !list[i].outdated) { if (kept != i) list[kept] = list[i]; kept++; }
@@ -124,6 +126,9 @@ void begin() {
   addFolder(App::SYSTEM); addFolder(App::MINE);
   qsort(list, n, sizeof *list, [](const void *a, const void *b) { return strcmp(((const App *)a)->id, ((const App *)b)->id); });
 }
+void change() { isOld = true; }
+bool changed() { return isOld; }
+bool trusted(const App &a) { return a.from != App::MINE; }
 int count() { return n; }
 App *at(int i) { return &list[i]; }
 App *find(const char *id) {

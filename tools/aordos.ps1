@@ -6,6 +6,8 @@
 #   aordos.ps1 put my-level.rbxl     keeps your own app, game or level in the folder "mine" on the chip. NAME.luau and NAME.rbxl beside each other go together
 #   aordos.ps1 push my-app.luau      runs an app on the GIGA at once, until the next restart
 #   aordos.ps1 shot picture.png      saves what is on the screen
+#   aordos.ps1 online                gives Aordos the internet of this PC through the cable, until Ctrl+C. Also inside do: "online; open claude; wait 5000"
+#   aordos.ps1 notify "Build done"  shows a message on Aordos
 #   aordos.ps1 test [apps|games|cycles|levels|files]   runs the apps in firmware/aordos/tests, which misbehave on purpose, opens and closes apps many times, plays every level (half a minute each; with a second word only that one), and restarts the GIGA suddenly while it writes files
 #   aordos.ps1 do "open pong; wait 500; shot a.png; stat; log"
 #     profile 3 shows where the time goes, for 3 seconds
@@ -80,6 +82,47 @@ function Open-Giga {
   $p.Open(); $script:port = $p; Start-Sleep -Milliseconds 80; $p.DiscardInBuffer(); $p.ReadTimeout = 2500; try { $p.WriteLine('ping'); $r = $p.ReadLine() } catch { $p.Close(); throw }; $p.ReadTimeout = 12000   # closed, or the next try would find the port taken
   if ($r -notlike 'AORDOS*') { $p.Close(); throw "Unexpected answer: $r" }
 }
+# ---- Internet through the cable ----
+# Aordos encrypts everything itself. The PC only opens the connection to the server and passes the bytes on, so it cannot read them.
+# Lines that begin with ~ belong to that, see src/hw/net.cpp. "pretend" is a made-up server for tests, tests/pc/pretend.py
+$script:relay = $null
+function Start-Relay {
+  if (-not ('AordosRelay' -as [type])) { Add-Type -TypeDefinition @'
+using System; using System.Collections.Generic; using System.IO.Ports; using System.Net.Sockets; using System.Text; using System.Threading;
+public class AordosRelay {
+  readonly SerialPort port; TcpClient to; readonly StringBuilder line = new StringBuilder(); readonly Queue<string> lines = new Queue<string>(); readonly byte[] part = new byte[768];
+  int waiting; public int Opened; public long In, Out; public string Last = "";   // waiting: sent to the GIGA, but not read there yet. It has room for 16 KB
+  public AordosRelay(SerialPort p) { port = p; port.WriteLine("~+"); }
+  void Close() { if (to != null) { try { to.Close(); } catch {} to = null; } }
+  public void Stop() { Close(); try { port.WriteLine("~-"); } catch {} }
+  void Take(string s) {
+    if (s.StartsWith("~o ")) {
+      Close(); waiting = 0; string[] w = s.Split(' '); Last = w[1];
+      try {
+        bool pretend = w[1] == "pretend"; var c = new TcpClient(); var r = c.BeginConnect(pretend ? "127.0.0.1" : w[1], pretend ? 8765 : int.Parse(w[2]), null, null);
+        if (!r.AsyncWaitHandle.WaitOne(8000)) { c.Close(); throw new Exception("no answer"); }
+        c.EndConnect(r); c.NoDelay = true; to = c; Opened++; port.WriteLine("~o");
+      } catch { port.WriteLine("~e"); }
+    } else if (s.StartsWith("~s ")) { if (to != null) try { byte[] b = Convert.FromBase64String(s.Substring(3)); to.GetStream().Write(b, 0, b.Length); Out += b.Length; } catch { Close(); port.WriteLine("~c"); } }
+    else if (s.StartsWith("~a ")) waiting -= int.Parse(s.Substring(3));
+    else if (s.StartsWith("~c")) Close();
+  }
+  public bool Step() {   // true: something happened
+    bool any = false;
+    while (port.BytesToRead > 0) { int c = port.ReadByte(); any = true; if (c != 10) { if (c != 13) line.Append((char)c); continue; } string s = line.ToString(); line.Length = 0; if (s.StartsWith("~")) { Take(s); } else lines.Enqueue(Encoding.UTF8.GetString(Encoding.GetEncoding(28591).GetBytes(s))); if (lines.Count > 0) return true; }
+    if (to != null && waiting <= 16384 - part.Length) try {
+      if (to.Available > 0) { int n = to.GetStream().Read(part, 0, part.Length); waiting += n; In += n; port.WriteLine("~r " + Convert.ToBase64String(part, 0, n)); any = true; }
+      else if (to.Client.Poll(0, SelectMode.SelectRead) && to.Available == 0) { Close(); port.WriteLine("~c"); any = true; }
+    } catch { Close(); port.WriteLine("~c"); }
+    return any;
+  }
+  public string ReadLine() { var end = DateTime.UtcNow.AddMilliseconds(port.ReadTimeout); while (lines.Count == 0) { if (!Step()) { if (DateTime.UtcNow > end) throw new TimeoutException("The GIGA does not answer."); Thread.Sleep(1); } } return lines.Dequeue(); }
+  public void Wait(int ms) { var end = DateTime.UtcNow.AddMilliseconds(ms); while (DateTime.UtcNow < end) if (!Step()) Thread.Sleep(2); }
+}
+'@ }
+  $script:relay = New-Object AordosRelay $port
+}
+function Read-Line { if ($relay) { $relay.ReadLine() } else { $port.ReadLine() } }
 function Read-Bytes([int]$n) { $b = New-Object byte[] $n; $k = 0; while ($k -lt $n) { $k += $port.Read($b, $k, $n - $k) }; , $b }
 function Save-Shot([string]$file) {
   Add-Type -AssemblyName System.Drawing
@@ -90,7 +133,7 @@ public static class AordosShot { public static int Read(System.IO.Ports.SerialPo
 '@ }
   for ($try = 1; ; $try++) {   # now and then the USB line loses a few bytes of a picture; then ask again
     try {
-      $port.ReadTimeout = 2500; $port.WriteLine('shot'); $head = $port.ReadLine(); if ($head -notmatch '^SHOT (\d+) (\d+)') { throw "Unexpected answer: $head" }
+      $port.ReadTimeout = 2500; $port.WriteLine('shot'); $head = Read-Line; if ($head -notmatch '^SHOT (\d+) (\d+)') { throw "Unexpected answer: $head" }
       $w = [int]$Matches[1]; $h = [int]$Matches[2]
       $px = New-Object int[] ($w * $h); [void][AordosShot]::Read($port, $px); break
     } catch { if ($try -eq 4) { throw }; for ($i = 0; $i -lt 30; $i++) { $port.DiscardInBuffer(); Start-Sleep -Milliseconds 300; if (-not $port.BytesToRead) { break } } }   # wait until the rest of the damaged one has arrived
@@ -103,9 +146,9 @@ public static class AordosShot { public static int Read(System.IO.Ports.SerialPo
 function Send-App([string]$file) {
   $bytes = [IO.File]::ReadAllBytes($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($file)); $id = [IO.Path]::GetFileNameWithoutExtension($file).ToLower() -replace '[^a-z0-9_-]', ''
   if ($id.Length -gt 15) { $id = $id.Substring(0, 15) }
-  $port.WriteLine("push $id $($bytes.Length)"); $r = $port.ReadLine(); if ($r -ne 'READY') { throw $r }
+  $port.WriteLine("push $id $($bytes.Length)"); $r = Read-Line; if ($r -ne 'READY') { throw $r }
   for ($k = 0; $k -lt $bytes.Length; $k += 128) { $port.Write($bytes, $k, [Math]::Min(128, $bytes.Length - $k)); [void]$port.ReadByte() }
-  [void]$port.ReadLine(); "$id`: $($port.ReadLine())"
+  [void](Read-Line); "$id`: $(Read-Line)"
 }
 # ---- Files on the chip ----
 function Get-Sum([byte[]]$bytes) {   # CRC-32, the same as in src/core/files.cpp
@@ -116,16 +159,17 @@ function Get-SystemFiles {   # what the folder "system" should hold
   $all = [ordered]@{}
   foreach ($f in Get-ChildItem "$sketch\apps\*.luau", "$sketch\games\*.luau") { if ($f.BaseName -notin $BUILT_IN) { $all["system/$($f.Name)"] = [Text.Encoding]::UTF8.GetBytes((Get-Text $f.FullName)) } }
   foreach ($f in Get-ChildItem "$sketch\games\*.rbxl") { $all["system/$($f.Name)"] = Get-PackedPlace $f.FullName }
+  foreach ($f in Get-ChildItem "$sketch\lib\*.*") { $all["system/lib/$($f.Name)"] = [Text.Encoding]::UTF8.GetBytes((Get-Text $f.FullName)) }
   foreach ($f in Get-ChildItem "$sketch\pictures\*.jpg") { $all["system/pictures/$($f.Name)"] = [IO.File]::ReadAllBytes($f.FullName) }
   $all['system/CLASSIC-LEVELS.md'] = [IO.File]::ReadAllBytes("$sketch\games\CLASSIC-LEVELS.md")   # the licence and the makers' names belong to the levels
   foreach ($n in $all.Keys) { $leaf = Split-Path $n -Leaf; if ($leaf -notmatch $(if ($leaf -match '\.(luau|rbxl)$') { '^[a-z0-9_-]{1,15}\.\w+$' } else { '^[a-z0-9_-][a-z0-9._-]{0,38}$' })) { throw "$leaf`: the name may only have letters, digits, - and _, and up to 15 of them for an app or a game" } }
   $all
 }
-function Get-FileList { $port.WriteLine('files list'); while (($r = $port.ReadLine()) -ne 'END') { if ($r -notmatch '^(\S+) (\d+) ([0-9a-f]{8}) (good|damaged)$') { throw "Unexpected answer: $r" }; [pscustomobject]@{ Name = $Matches[1]; Size = [int]$Matches[2]; Sum = $Matches[3]; Good = $Matches[4] -eq 'good' } } }
+function Get-FileList { $port.WriteLine('files list'); while (($r = Read-Line) -ne 'END') { if ($r -notmatch '^(\S+) (\d+) ([0-9a-f]{8}) (good|damaged)$') { throw "Unexpected answer: $r" }; [pscustomobject]@{ Name = $Matches[1]; Size = [int]$Matches[2]; Sum = $Matches[3]; Good = $Matches[4] -eq 'good' } } }
 function Send-File([string]$name, [byte[]]$bytes) {
-  $port.WriteLine("files send $name $($bytes.Length) $(Get-Sum $bytes)"); $r = $port.ReadLine(); if ($r -ne 'READY') { throw "$name`: $r" }
+  $port.WriteLine("files send $name $($bytes.Length) $(Get-Sum $bytes)"); $r = Read-Line; if ($r -ne 'READY') { throw "$name`: $r" }
   for ($k = 0; $k -lt $bytes.Length; $k += 128) { $port.Write($bytes, $k, [Math]::Min(128, $bytes.Length - $k)); [void]$port.ReadByte() }
-  [void]$port.ReadLine(); $r = $port.ReadLine(); if ($r -ne 'OK') { throw "$name`: $r" }
+  [void](Read-Line); $r = Read-Line; if ($r -ne 'OK') { throw "$name`: $r" }
 }
 function Invoke-Sync {
   $r = Get-Answer 'files'; if ($r -notmatch '^The files work|aordos\.ps1 sync$' -or $r -match 'files setup') { "No files were sent. $r"; return }
@@ -169,8 +213,8 @@ function Show-Profile([int]$seconds) {
   $starts = New-Object Collections.Generic.List[long]; $names = New-Object Collections.Generic.List[string]
   foreach ($l in & "$tools\arm-none-eabi-nm.exe" -C -n $elf) { if ($l -match '^(08[0-9a-f]{6}) [tTwW] (.+)') { $starts.Add([Convert]::ToInt64($Matches[1], 16)); $names.Add($Matches[2]) } }
   $port.ReadTimeout = $seconds * 1000 + 8000; $port.WriteLine("profile $seconds")
-  $head = $port.ReadLine(); if ($head -notmatch '^PROFILE (\d+)') { throw "Unexpected answer: $head" }; $all = [int]$Matches[1]
-  $places = @(); while (($r = $port.ReadLine()) -ne 'END') { $a, $n = $r -split ' '; $places += [pscustomobject]@{ At = [Convert]::ToInt64($a, 16); Count = [int]$n } }
+  $head = Read-Line; if ($head -notmatch '^PROFILE (\d+)') { throw "Unexpected answer: $head" }; $all = [int]$Matches[1]
+  $places = @(); while (($r = Read-Line) -ne 'END') { $a, $n = $r -split ' '; $places += [pscustomobject]@{ At = [Convert]::ToInt64($a, 16); Count = [int]$n } }
   $sums = @{}
   foreach ($p in $places) { $i = $starts.BinarySearch($p.At + 16); if ($i -lt 0) { $i = (-bnot $i) - 1 }; $sums[$names[$i]] += $p.Count }
   $sums.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 22 | ForEach-Object { '{0,6:P1}  {1}' -f ($_.Value / $all), $_.Key }
@@ -183,24 +227,25 @@ function Show-Profile([int]$seconds) {
 function Send-Line([string]$line) {
   $w = $line -split '\s+'
   switch ($w[0]) {
-    'wait' { Start-Sleep -Milliseconds ([int]$w[1]); return }
+    'wait' { if ($relay) { $relay.Wait([int]$w[1]) } else { Start-Sleep -Milliseconds ([int]$w[1]) }; return }
+    'online' { if (-not $relay) { Start-Relay }; return }
     'shot' { Save-Shot $line.Substring(5); return }
     'push' { Send-App $line.Substring(5); return }
     'tap' { Send-Line "down 0 $($w[1]) $($w[2])"; Start-Sleep -Milliseconds 120; Send-Line 'up 0'; return }
     'profile' { Show-Profile ([int]$w[1]); return }
     'files' { if ($w[1] -eq 'list') { Get-FileList | ForEach-Object { '{0,10:N0}  {1}{2}' -f $_.Size, $_.Name, $(if ($_.Good) { '' } else { '   DAMAGED' }) }; return } }
-    'log' { $port.WriteLine('log'); while (($r = $port.ReadLine()) -ne 'END') { "  $r" }; return }
-    'time' { if ($w.Count -eq 1) { $line = 'time ' + [int64](New-TimeSpan ([datetime]'1970-01-01') (Get-Date)).TotalSeconds } }   # or: time SECONDS, to see another time of day
+    'log' { $port.WriteLine('log'); while (($r = Read-Line) -ne 'END') { "  $r" }; return }
+    'time' { if ($w.Count -eq 1) { $line = 'time {0} {1}' -f [int64](New-TimeSpan ([datetime]'1970-01-01') (Get-Date)).TotalSeconds, [int][TimeZoneInfo]::Local.GetUtcOffset((Get-Date)).TotalMinutes } }   # or: time SECONDS, to see another time of day
   }
   $port.WriteLine($line)
-  try { if ($w[0] -in 'state', 'stat', 'game', 'ping') { $port.ReadTimeout = 2500 }; if ($w[0] -eq 'files') { $port.ReadTimeout = 60000 }; $r = $port.ReadLine() }
-  catch { if ($port.ReadTimeout -ne 2500) { throw }; $port.DiscardInBuffer(); $port.WriteLine($line); $r = $port.ReadLine() }   # once in a while a question gets lost
+  try { if ($w[0] -in 'state', 'stat', 'game', 'ping') { $port.ReadTimeout = 2500 }; if ($w[0] -eq 'files') { $port.ReadTimeout = 60000 }; $r = Read-Line }
+  catch { if ($port.ReadTimeout -ne 2500) { throw }; $port.DiscardInBuffer(); $port.WriteLine($line); $r = Read-Line }   # once in a while a question gets lost
   finally { $port.ReadTimeout = 12000 }
   if ($r -ne 'OK') { $r }
 }
 
-function Get-Answer([string]$line) { $port.WriteLine($line); $port.ReadLine() }
-function Get-Log { $port.WriteLine('log'); while (($r = $port.ReadLine()) -ne 'END') { $r } }
+function Get-Answer([string]$line) { $port.WriteLine($line); Read-Line }
+function Get-Log { $port.WriteLine('log'); while (($r = Read-Line) -ne 'END') { $r } }
 function Wait-Giga {   # after a restart. Late answers to earlier tries are thrown away, or every later answer would belong to the question before
   try { $port.Close() } catch {}
   for ($i = 0; ; $i++) { Start-Sleep -Milliseconds 300; try { Open-Giga; Start-Sleep -Milliseconds 200; $port.DiscardInBuffer(); return } catch { if ($i -eq 50) { throw 'The GIGA did not come back.' } } }
@@ -293,8 +338,13 @@ switch ($Command) {
   'sync' { Open-Giga; try { Invoke-Sync } finally { $port.Close() } }
   'put' { Open-Giga; try { Send-Own $Argument } finally { $port.Close() } }
   'test' { Open-Giga; try { Invoke-Test $Argument } finally { $port.Close() } }
+  'online' {
+    Open-Giga; try { Start-Relay; 'Aordos uses the internet of this PC. Ctrl+C stops it.'; $seen = 0; while ($true) { $relay.Wait(1000); if ($relay.Opened -ne $seen) { $seen = $relay.Opened; '{0:HH:mm:ss}  {1}' -f (Get-Date), $relay.Last } } }
+    finally { if ($relay) { $relay.Stop() }; $port.Close() }
+  }
+  'notify' { Open-Giga; try { Send-Line "notify $($Argument -replace '[\r\n]+', ' ')" } finally { $port.Close() } }
   default {
     $lines = if ($Command -eq 'do') { $Argument -split ';' | ForEach-Object Trim | Where-Object { $_ } } else { , "$Command $Argument".Trim() }
-    Open-Giga; try { foreach ($l in $lines) { Send-Line $l } } finally { $port.Close() }
+    Open-Giga; try { foreach ($l in $lines) { Send-Line $l } } finally { if ($relay) { $relay.Stop() }; $port.Close() }
   }
 }

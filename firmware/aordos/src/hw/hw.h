@@ -16,6 +16,7 @@ uint32_t waited();          // microseconds spent waiting for the screen since t
 uint32_t longestCopy();     // microseconds, of all show3d() since the last question
 void setLight(bool on);    // the light behind the screen. It stays off through a restart, but not without power
 bool lightOn();
+void setBrightness(float amount);   // of that light, 0.05 to 1
 void setPace(int refreshes);        // 1 = a picture at every refresh, 2 = every second one, ...
 const uint32_t REFRESH_US = 19642;  // the screen refreshes 50.9 times a second
 
