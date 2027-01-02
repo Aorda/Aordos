@@ -1,6 +1,8 @@
 // Wi-Fi and encrypted connections, with Mbed's own network parts. Arduino's WiFi library is not used: when something is
 // wrong with the files of the radio, it stops the whole program and waits for ever.
 #include <mbed.h>
+#include <Arduino.h>
+#include "rtx_os.h"
 #include <stdio.h>
 #include <string.h>
 #include "TLSSocketWrapper.h"
@@ -30,6 +32,30 @@ static bool radioFiles = true;
 void wiced_filesystem_mount_error() { radioFiles = false; }      // Mbed's own versions of these only print something
 void wiced_filesystem_firmware_error() { radioFiles = false; }
 
+// ---- A cure for the radio's driver ----
+// Now and then a transfer to the radio does not begin. The driver (ready-made in libmbed.a) then gives up after 50 ms, but leaves the
+// interface as it is, and from then on every transfer fails: the radio hangs until the next restart. So each transfer goes through
+// here (see --wrap in libraries/LuauCompiler/library.properties). When one fails, the interface is reset and it is tried again.
+static struct { uint32_t count, lost, at; } stalls;
+extern "C" {
+uint32_t __real_cyhal_sdio_bulk_transfer(void *sdio, int direction, uint32_t argument, const uint32_t *data, uint16_t length, uint32_t *response);
+uint32_t cyhal_sdio_send_cmd(const void *sdio, int direction, int command, uint32_t argument, uint32_t *response);
+uint32_t __wrap_cyhal_sdio_bulk_transfer(void *sdio, int direction, uint32_t argument, const uint32_t *data, uint16_t length, uint32_t *response) {
+  uint32_t r = 1;
+  for (int i = 0; i < 5; i++) {
+    r = __real_cyhal_sdio_bulk_transfer(sdio, direction, argument, data, length, response);
+    if (!r) return 0;
+    stalls.count++; stalls.at = ::millis();
+    const uint32_t power = SDMMC1->POWER, clock = SDMMC1->CLKCR, mask = SDMMC1->MASK;
+    HAL_NVIC_DisableIRQ(SDMMC1_IRQn); __HAL_RCC_SDMMC1_FORCE_RESET(); __DSB(); delayMicroseconds(2); __HAL_RCC_SDMMC1_RELEASE_RESET(); __DSB(); delayMicroseconds(2);
+    SDMMC1->CLKCR = clock; SDMMC1->POWER = power; SDMMC1->MASK = mask; delayMicroseconds(20);
+    HAL_NVIC_ClearPendingIRQ(SDMMC1_IRQn); HAL_NVIC_EnableIRQ(SDMMC1_IRQn);
+    uint32_t answer; cyhal_sdio_send_cmd(sdio, 1, 52, 1u << 31 | 6u << 9 | (argument >> 28 & 7), &answer);   // the radio, too, forgets the half transfer
+  }
+  stalls.lost++; return r;
+}
+}
+
 namespace net {
 
 static const char NO_FILES[] = "The files of the radio are missing on the built-in chip";
@@ -47,7 +73,7 @@ struct Pipe {
 
 static rtos::EventFlags todo;
 enum Todo : uint32_t { SCAN = 1, JOIN = 2, LEAVE = 4, OPEN = 8, ANY = 15 };
-static rtos::Thread *thread = nullptr;
+static rtos::Thread *thread = nullptr, *talker = nullptr;   // one for the radio, and one for the connection: joining a network can take half a minute
 static Pipe arrived;                                    // what the server sent, already decrypted
 static volatile State status = OFF;
 static volatile bool looking = false, wanted = false;   // wanted: it should be connected
@@ -150,7 +176,9 @@ static void askTime() {
   u.close();
 }
 static bool link() { return wifi().get_connection_status() == NSAPI_STATUS_GLOBAL_UP; }
+static const char *volatile doing = "nothing";          // for describe()
 static void doScan() {
+  doing = "scan";
   WiFiAccessPoint *found = new (std::nothrow) WiFiAccessPoint[40]; int k = 0;
   const int n = found ? wifi().scan(found, 40) : 0;
   if (!radioFiles) trouble = NO_FILES;
@@ -167,16 +195,23 @@ static void doScan() {
   for (int i = 1; i < k; i++) for (int j = i; j > 0 && list[j].strength > list[j - 1].strength; j--) { const Network t = list[j]; list[j] = list[j - 1]; list[j - 1] = t; }
   listed = k; looking = false;
 }
+static char attempts[120];                             // how joining went, for describe()
+static void note(const char *format, ...) { const size_t n = strlen(attempts) > 70 ? 0 : strlen(attempts); va_list a; va_start(a, format); vsnprintf(attempts + n, sizeof attempts - n, format, a); va_end(a); }
+static volatile bool before = false;                    // this network has worked already, before the restart
 static void doJoin() {
+  doing = "join";
   status = JOINING; trouble = "";
   wifi().disconnect(); wifi().set_timeout(20000);
-  // Right after a restart the router often refuses once, which looks like a wrong password. So it is tried more than once
+  // The radio's driver already tries 5 times. Right after a restart some routers still refuse, which looks like a wrong password
   static uint32_t proven = 0; uint32_t sum = 5381; for (const char *s = wantedName; *s; s++) sum = sum * 33 + *s; for (const char *s = wantedPassword; *s; s++) sum = sum * 33 + *s;
   nsapi_error_t e = 0;
-  for (int i = 0; i < (proven == sum ? 4 : 3) && wanted; i++) {
-    if (i && plugged && todo.get() & OPEN) { todo.set(JOIN); return; }   // the cable does not have to wait for this
-    if (i) { wifi().disconnect(); rtos::ThisThread::sleep_for(std::chrono::milliseconds(700)); }
+  for (int i = 0; i < (proven == sum || before ? 3 : 1) && wanted; i++) {
+    if (i) {   // now and then the radio starts in a state in which it reaches no network at all. Only switching it off and on helps then
+      WHD_EMAC &radio = WHD_EMAC::get_instance(); radio.power_down(); rtos::ThisThread::sleep_for(std::chrono::milliseconds(300)); const bool up = radio.power_up(); note("radio %s, ", up ? "restarted" : "gone");
+    }
+    const uint32_t t = hw::millis();
     e = wifi().connect(wantedName, wantedPassword, wantedPassword[0] ? NSAPI_SECURITY_WPA_WPA2 : NSAPI_SECURITY_NONE);
+    note("%d after %lu ms, ", e, (unsigned long)(hw::millis() - t));
     if (!e || e == NSAPI_ERROR_IS_CONNECTED) { proven = sum; break; }
   }
   if (!wanted) return;
@@ -220,6 +255,7 @@ static bool connected(Socket &s) {
   return true;
 }
 static void doOpen() {
+  while (!plugged && wanted && status == JOINING && !stopping) rtos::ThisThread::sleep_for(std::chrono::milliseconds(50));
   if (plugged) {
     Cable s; fromPc.empty(); toPc.empty(); tellClose = false; line = ASKED; tellOpen = true;
     for (int i = 0; i < 3000 && line == ASKED && !stopping; i++) rtos::ThisThread::sleep_for(std::chrono::milliseconds(5));
@@ -237,15 +273,14 @@ static void doOpen() {
   }
   __DMB(); over = true;
 }
+static void talkAll() { for (;;) { todo.wait_any(OPEN); doOpen(); } }
 static void work() {
   for (uint32_t last = hw::millis(); ; ) {
-    const uint32_t f = todo.wait_any_for(ANY, std::chrono::milliseconds(1000)), t = hw::millis();
+    doing = "nothing"; const uint32_t f = todo.wait_any_for(SCAN | JOIN | LEAVE, std::chrono::milliseconds(1000)), t = hw::millis();
     if (!(f & osFlagsError)) {
       if (f & LEAVE) { wifi().disconnect(); status = OFF; trouble = ""; signal = 0; }
       if (f & SCAN) doScan();
-      const bool quick = f & OPEN && plugged; if (quick) doOpen();
       if (f & JOIN && wanted) { doJoin(); last = hw::millis(); }
-      if (f & OPEN && !quick) doOpen();
       continue;
     }
     if (!wanted || t - last < (status == ONLINE ? 5000u : 30000u)) continue;   // is it still there? After a failure it tries again every 30 seconds
@@ -259,16 +294,17 @@ static bool awake() {
   if (thread) return true;
   if (!list) list = (Network *)hw::slowAlloc(MOST * sizeof *list);
   if (!list || !arrived.open(32768) || !fromPc.open(WINDOW) || !toPc.open(4096)) return false;
-  thread = new (std::nothrow) rtos::Thread(osPriorityNormal, 12 * 1024, nullptr, "net");
-  if (thread && thread->start(work) == osOK) return true;
-  delete thread; thread = nullptr;
+  thread = new (std::nothrow) rtos::Thread(osPriorityNormal, 6 * 1024, nullptr, "net"); talker = new (std::nothrow) rtos::Thread(osPriorityNormal, 8 * 1024, nullptr, "talk");
+  if (thread && talker && thread->start(work) == osOK && talker->start(talkAll) == osOK) return true;
+  delete thread; delete talker; thread = talker = nullptr;
   return false;
 }
 void scan() { if (!looking && awake()) { looking = true; todo.set(SCAN); } }
 bool scanning() { return looking; }
 int networks(Network *to, int most) { if (looking) return 0; const int n = listed < most ? listed : most; for (int i = 0; i < n; i++) to[i] = list[i]; return n; }
-void join(const char *name, const char *password) {
+void join(const char *name, const char *password, bool known) {
   if (!awake()) return;
+  before = known;
   snprintf(wantedName, sizeof wantedName, "%s", name); snprintf(wantedPassword, sizeof wantedPassword, "%s", password);
   wanted = true; status = JOINING; trouble = ""; todo.set(JOIN);
 }
@@ -292,10 +328,22 @@ bool closed() { return over && (!arrived.data || !arrived.used()); }
 const char *failure() { return why; }
 void stop() { if (!over) stopping = true; changed(); }
 
+// Where a task of Mbed waits: the addresses on its stack that lie in the program. addr2line tells the lines
+void whereIs(const char *name, char *to, size_t size) {
+  to[0] = 0; size_t n = 0; osThreadId_t all[24]; const uint32_t count = osThreadEnumerate(all, 24);
+  for (uint32_t i = 0; i < count; i++) {
+    const osRtxThread_t *t = (const osRtxThread_t *)all[i];
+    if (name[0] ? !t->name || strcmp(t->name, name) : true) { if (!name[0] && n < size) n += snprintf(to + n, size - n, "%s state %d prio %d | ", t->name ? t->name : "?", t->state, t->priority); continue; }
+    const uint32_t *p = (const uint32_t *)t->sp, *end = (const uint32_t *)((const uint8_t *)t->stack_mem + t->stack_size);
+    for (int k = 0; p < end && k < 30 && n + 10 < size; p++) if (*p > 0x08040000 && *p < 0x081F0000 && *p & 1) { n += snprintf(to + n, size - n, "%lx ", (unsigned long)*p); k++; }
+  }
+}
 void describe(char *to, size_t size) {
   static const char *const STATES[] = { "off", "connecting", "online", "failed" };
   mbed_stats_heap_t h; mbed_stats_heap_get(&h);
-  snprintf(to, size, "Wi-Fi %s%s%s%s%s, signal %d | cable %s | stack %lu of %lu bytes | fast memory free %u KB", STATES[status], status == ONLINE ? ", address " : "", address(), trouble[0] ? ": " : "", trouble, strength(), plugged ? "on" : "off",
-    (unsigned long)(thread ? thread->max_stack() : 0), (unsigned long)(thread ? thread->stack_size() : 0), (unsigned)(hw::fastFree() / 1024));
+  snprintf(to, size, "Wi-Fi %s%s%s%s%s, signal %d | cable %s | stacks %lu of 6144 and %lu of 8192 bytes | fast memory free %u KB", STATES[status], status == ONLINE ? ", address " : "", address(), trouble[0] ? ": " : "", trouble, strength(), plugged ? "on" : "off",
+    (unsigned long)(thread ? thread->max_stack() : 0), (unsigned long)(talker ? talker->max_stack() : 0), (unsigned)(hw::fastFree() / 1024));
+  const size_t n = strlen(to); static const char *const LINES[] = { "none", "asked", "open", "gone", "refused" };
+  if (n < size) snprintf(to + n, size - n, " | connection %s%s, over the cable: %s, %lu bytes came, waiting to do: %lx, at %s | joining: %s| transfers that hung: %lu, %lu of them for good, the last at %lu ms", over ? "none" : "open", stopping ? ", stopping" : "", LINES[line], (unsigned long)arrived.in, (unsigned long)(todo.get() & ANY), doing, attempts, stalls.count, stalls.lost, stalls.at);
 }
 }

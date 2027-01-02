@@ -13,7 +13,7 @@ enum State : uint8_t { OFF, JOINING, ONLINE, FAILED };
 void scan();                                            // looks for networks, which takes some seconds
 bool scanning();
 int networks(Network *to, int most);                    // what the last scan found, the strongest first, every name once
-void join(const char *name, const char *password);      // and from then on again whenever the connection is lost
+void join(const char *name, const char *password, bool known = false);   // known: it has worked before. And from then on again whenever the connection is lost
 void leave();
 State state();
 const char *problem();                                  // for the user, or ""
@@ -40,4 +40,5 @@ bool cableOut(char *line, size_t size);                 // the next line for the
 
 // For "aordos.ps1 do net"
 void describe(char *to, size_t size);
+void whereIs(const char *task, char *to, size_t size);  // for finding faults: "" lists all tasks
 }

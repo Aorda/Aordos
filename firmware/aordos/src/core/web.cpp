@@ -33,7 +33,7 @@ bool keepKey(const char *key) { const size_t n = strlen(key); return n < 300 && 
 bool hasKey() { size_t n; return storage::load(OWNER, "key", n) != nullptr; }
 void begin() {
   size_t n; const char *v = (const char *)storage::load(OWNER, "network", n);
-  if (v && n > 2 && !v[n - 1] && strlen(v) + 2 <= n) net::join(v, v + strlen(v) + 1);
+  if (v && n > 2 && !v[n - 1] && strlen(v) + 2 <= n) net::join(v, v + strlen(v) + 1, true);
 }
 
 // ---- Requests, one after the other ----

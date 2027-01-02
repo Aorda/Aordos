@@ -145,7 +145,7 @@ static void checkTrial() {   // now: the step that the restart cut. The one befo
   const bool goodA = a == lastA || (now % 3 == 0 && a == now - 3), goodB = now % 3 == 1 ? b == now || !b : now % 3 == 2 ? b == now - 1 || !b : !b;
   say("%s step %u cut %s | A is from step %u, B from %u", goodA && goodB && files::work() ? "good" : "BAD", (unsigned)now, now % 3 == 2 ? "removing B" : now % 3 ? "saving B" : "saving A", (unsigned)a, (unsigned)b);
 }
-// Many files in one folder: then LittleFS has to tidy up its list often, and that must not take long
+// Many files in one folder: then LittleFS has to tidy up its list often, and that must not take long. While the radio starts, about 2.7 s
 static void testMany() {
   const int MANY = 50, SAVES = 150; uint32_t last[MANY] = {}, longest = 0; unsigned bad = 0; char name[40];
   uint32_t *p = (uint32_t *)hw::slowAlloc(4000);
@@ -162,7 +162,7 @@ static void testMany() {
     hw::slowFree(q); bad += !good; files::remove(name);
   }
   hw::slowFree(p);
-  say("%s %d saves in %d files: %u mistakes, longest %u ms", p && !bad && longest < 2500 ? "good" : "BAD", SAVES, MANY, bad, (unsigned)longest);
+  say("%s %d saves in %d files: %u mistakes, longest %u ms", p && !bad && longest < 3500 ? "good" : "BAD", SAVES, MANY, bad, (unsigned)longest);
 }
 static void measureFiles() {
   const size_t SIZE = 1024 * 1024; uint32_t seed = 7, t, sum; const char *name = "mine/trial-a.bin";
@@ -329,7 +329,9 @@ static void run(char *line) {
       t.fps, t.inputMs, t.updateMs, t.drawMs, t.showMs, (unsigned)(host::memoryUsed() / 1024), (unsigned)(hw::slowUsed() / 1024), (unsigned)(hw::slowTotal() / 1024), (unsigned)(hw::slowLargest() / 1024),
       (unsigned)(hw::fastFree() / 1024), (unsigned)hw::mainStackPeak(), (unsigned)hw::mainStackSize());
   }
-  else if (!strcmp(line, "net")) { char t[330]; net::describe(t, sizeof t); say("%s", t); }
+  else if (sscanf(line, "peek %x %d", (unsigned *)&x, &y) == 2) { char t[390]; size_t n = 0; for (int i = 0; i < y && i < 40; i++) n += snprintf(t + n, sizeof t - n, "%08lx ", *(volatile unsigned long *)(x + i * 4)); say("%s", t); }   // for finding faults: reads the memory or registers at an address
+  else if (!strncmp(line, "where", 5)) { char t[390]; net::whereIs(line[5] ? line + 6 : "", t, sizeof t); say("%s", t); }   // where a task waits: "where net"
+  else if (!strcmp(line, "net")) { static char t[700]; net::describe(t, sizeof t); hw::usbWrite(t, strlen(t)); hw::usbWrite("\n", 1); }
   else if (!strncmp(line, "net join ", 9)) { char a[40], b[80]; const char *two = strchr(line + 9, ' '); const bool ok = decode(line + 9, a, sizeof a) && decode(two ? two + 1 : "", b, sizeof b) && web::useNetwork(a, b); memset(b, 0, sizeof b); memset(line, 0, strlen(line)); say(ok ? "OK" : "ERR the name or the password is too long"); }   // both in base64, see tools/wifi.ps1
   else if (!strcmp(line, "net forget")) { web::useNetwork("", ""); say("OK"); }
   else if (!strncmp(line, "claude key ", 11)) { char k[300]; const bool ok = decode(line + 11, k, sizeof k) && web::keepKey(k); memset(k, 0, sizeof k); memset(line, 0, strlen(line)); say(ok ? "OK" : "ERR it is too long"); }   // see tools/claude-key.ps1

@@ -21,7 +21,7 @@ extern "C" uint32_t __end__;   // where the fast memory for new data begins, fro
 // Arduino reserves that bank for talking to the M4 core, so move the note if the M4 is ever used.
 struct Note { uint32_t magic, crashes; char activity[24], reason[110]; uint32_t dark, kept[4]; };
 static Note &note = *(Note *)0x3800F000;
-static const uint32_t MAGIC = 0xA02D0528;
+static const uint32_t MAGIC = 0xA02D052A;
 static char activity[24] = "starting", crashText[160];
 static volatile uint32_t lastAlive = 0;
 static bool safe = false;
@@ -93,6 +93,8 @@ void begin() {
   display.begin();   // also starts the slow memory
   heap::begin((void *)dsi_getFramebufferEnd(), slowTotal());   // all of it that is behind the two screen pictures
   __HAL_RCC_DMA2D_CLK_ENABLE(); __HAL_RCC_D2SRAM1_CLK_ENABLE(); __HAL_RCC_D2SRAM2_CLK_ENABLE();
+  // Arduino puts the network's buffers into the third block of this memory (see lwip_ram_heap), but does not switch it on
+  __HAL_RCC_D2SRAM3_CLK_ENABLE(); __DSB();
   touchStart.begin();
   Wire1.setClock(400000);   // the library sets this too early, so it would stay at 100000
   for (uint8_t a : { 0x5D, 0x14 }) {
