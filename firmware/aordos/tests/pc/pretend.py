@@ -3,7 +3,7 @@
 It checks every request as the real server would, and answers as a stream. What it answers depends on a word in the question."""
 import hashlib, http.server, json, sys, time
 PORT = 8765
-NEXT = [0]
+NEXT = [0]; BUSY = [0]
 APP = open(__file__.replace("pretend.py", "pretend_app.luau"), encoding="utf-8").read()
 def sign(req, upto):  # the signature of a thinking block stands for everything that came before it
     return hashlib.sha256(json.dumps([req["system"], req["tools"], req["messages"][:upto]], sort_keys=True).encode()).hexdigest()
@@ -44,7 +44,7 @@ class Server(http.server.BaseHTTPRequestHandler):
         problem = check(req) or ("key" if not self.headers.get("x-api-key") else None) or ("version" if self.headers.get("anthropic-version") != "2026-10-21" else None)
         print(f"{len(raw)} bytes, {len(req['messages'])} messages, {asked[-40:]!r}, results {[(r['content'][:60], r.get('is_error')) for r in results]} -> {problem or 'good'}", flush=True)
         if problem: return self.plain(400, "invalid_request_error", problem)
-        if "busy" in asked and NEXT[0] < 2: NEXT[0] += 1; return self.plain(529, "overloaded_error", "Overloaded")
+        if "busy" in asked and BUSY[0] < 2: BUSY[0] += 1; return self.plain(529, "overloaded_error", "Overloaded")
         if "wrong key" in asked: return self.plain(401, "authentication_error", "invalid x-api-key")
         self.send_response(200); self.send_header("content-type", "text/event-stream"); self.send_header("transfer-encoding", "chunked"); self.send_header("connection", "close"); self.end_headers()
         self.out = 0; self.index = -1

@@ -55,9 +55,9 @@ static int messages(lua_State *L) {
   return 1;
 }
 
-static float light = 1;
+static float light = 1, kept = 1;       // now, and what is remembered
 static int brightness(lua_State *L) {
-  if (!lua_isnoneornil(L, 1)) { own(L); light = (float)fmin(1, fmax(0.05, luaL_checknumber(L, 1))); hw::setBrightness(light); if (lua_toboolean(L, 2)) storage::save("!light", "light", &light, sizeof light); }   // the second argument: remember it
+  if (!lua_isnoneornil(L, 1)) { own(L); light = (float)fmin(1, fmax(0.05, luaL_checknumber(L, 1))); hw::setBrightness(light); if (lua_toboolean(L, 2)) { kept = light; storage::save("!light", "light", &light, sizeof light); } }   // the second argument: remember it
   lua_pushnumber(L, light); return 1;
 }
 static int timeZone(lua_State *L) {
@@ -75,8 +75,9 @@ static int lastError(lua_State *L) { own(L); const char *id, *text = shell::last
 static int stayAwake(lua_State *L) { own(L); shell::stayAwake(); return 0; }
 static int rest(lua_State *) { shell::rest(); return 0; }
 
-void begin() { size_t n; const uint8_t *v = storage::load("!light", "light", n); if (v && n == 4) memcpy(&light, v, 4); if (!(light >= 0.05f && light <= 1)) light = 1; hw::setBrightness(light); }
+void begin() { size_t n; const uint8_t *v = storage::load("!light", "light", n); if (v && n == 4) memcpy(&light, v, 4); if (!(light >= 0.05f && light <= 1)) light = 1; kept = light; hw::setBrightness(light); }
 void add(lua_State *L, const App &app) {
+  if (light != kept) { light = kept; hw::setBrightness(light); }   // the app before may have dimmed it
   trusted = apps::trusted(app);
   static const luaL_Reg F[] = { { "library", library }, { "keyboard", keyboardShow }, { "keyboardHeight", keyboardHeight }, { "notify", notify }, { "timer", timer }, { "cancelTimer", cancelTimer }, { "timers", timers },
     { "messages", messages }, { "brightness", brightness }, { "zone", timeZone }, { "check", check }, { "lastError", lastError }, { "stayAwake", stayAwake }, { "rest", rest }, { nullptr, nullptr } };
