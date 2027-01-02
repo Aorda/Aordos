@@ -9,6 +9,7 @@ namespace gfx {
 // The panel stands upright, so one column of the picture is one run of memory, from bottom to top.
 // Every shape is therefore drawn column by column.
 static float ax, ay;                     // where the area begins on the screen
+static int bx0, by0, bx1, by1;           // the same, without clip()
 static int cx0, cy0, cx1, cy1;           // its limits, in pixels of the picture that is drawn into
 static int perColumn = hw::H;               // pixels in one column of that picture
 static float scale = 1;                  // 0.5 while drawing into the 3D picture
@@ -23,7 +24,10 @@ void area(int x, int y, int w, int h) {
   strength = 32; perColumn = hw::H; scale = 1;
   ax = x; ay = y;
   cx0 = imax(x, 0); cy0 = imax(y, 0); cx1 = imin(x + w, hw::W); cy1 = imin(y + h, hw::H);
+  bx0 = cx0; by0 = cy0; bx1 = cx1; by1 = cy1;
 }
+void clip(float x, float y, float w, float h) { cx0 = imax(bx0, (int)(ax + x)); cy0 = imax(by0, (int)(ay + y)); cx1 = imax(cx0, imin(bx1, (int)(ax + x + w))); cy1 = imax(cy0, imin(by1, (int)(ay + y + h))); }
+void noClip() { cx0 = bx0; cy0 = by0; cx1 = bx1; cy1 = by1; }
 
 void areaIn3D() { strength = 32; perColumn = hw::H3; scale = 0.5f; ax = ay = 0; cx0 = cy0 = 0; cx1 = hw::W3; cy1 = hw::H3; }
 bool isIn3D() { return scale != 1; }

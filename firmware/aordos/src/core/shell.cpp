@@ -70,11 +70,14 @@ static bool barShown() { return failed || !current->fullscreen || (int32_t)(barU
 static int appTop() { return current->fullscreen ? 0 : BAR; }
 
 static char title[50], message[700];                        // what went wrong, for the error screen
+static char lastFailed[16] = "";
+const char *lastError(const char *&id) { id = lastFailed; return message; }
 static void fail() {
   failed = true;
   if (isHome()) homeBroken = true;
   snprintf(title, sizeof title, "%s stopped", current->name);
   snprintf(message, sizeof message, "%s", host::error());   // closing the app clears it
+  snprintf(lastFailed, sizeof lastFailed, "%s", current->id);
   log("%s stopped: %s", current->name, message);
   host::close();
 }
@@ -271,15 +274,15 @@ static void picture() {
   if (next && (!closingSince || !host::running())) return;
   if (!failed && !host::update(dt > 0.1f ? 0.1f : dt)) fail();
   uint32_t t2 = hw::micros();
-  if (!failed) { gfx::area(0, appTop(), hw::W, hw::H - appTop()); if (!host::draw()) fail(); }
-  if (failed) drawError();
+  if (!failed) { gfx::area(0, appTop(), hw::W, hw::H - appTop() - keyboard::ready()); if (!host::draw()) fail(); }
+  if (failed) { keyboard::spoil(); drawError(); }
   if (barShown()) drawBar();
   if (!failed) keyboard::draw();
   alerts::draw();
   if (closingSince || openingSince) {
     float t = closingSince ? 1 - (hw::millis() - closingSince) / (float)CLOSING : (hw::millis() - openingSince) / (float)OPENING;
     if (openingSince && (t >= 1 || failed)) openingSince = 0;
-    else { gfx::area(0, 0, hw::W, hw::H); gfx::around(hw::W / 2, hw::H / 2, (t < 0 ? 0 : t * t) * 470, closingSince ? current->color : curtain); }
+    else { keyboard::spoil(); gfx::area(0, 0, hw::W, hw::H); gfx::around(hw::W / 2, hw::H / 2, (t < 0 ? 0 : t * t) * 470, closingSince ? current->color : curtain); }
   }
   uint32_t t3 = hw::micros();
   uint32_t waited = hw::waited();

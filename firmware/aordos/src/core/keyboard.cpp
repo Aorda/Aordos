@@ -60,7 +60,8 @@ static void press(const Place &k) {
 static bool repeats(const Place &k) { return !strcmp(k.face, "back") || !strcmp(k.face, "left") || !strcmp(k.face, "right"); }
 
 void show(bool on) { if (on && !wanted) { page = 0; upper = locked = false; stale = true; } wanted = on; if (!on) for (int &p : pressed) p = -1; }
-void reset() { wanted = false; shown = 0; repeating = -1; for (int &p : pressed) p = -1; }
+void spoil();
+void reset() { spoil(); wanted = false; shown = 0; repeating = -1; for (int &p : pressed) p = -1; }
 int height() { return (int)(shown * HEIGHT + 0.5f); }
 bool covers(int, int y) { return shown > 0 && y >= hw::H - height(); }
 static int keyAt(int x, int y) {
@@ -88,7 +89,13 @@ void step(float dt) {
 static void arrow(float x, float y, float dx, float dy, gfx::Color c) {   // a small triangle's outline, pointing to (dx, dy)
   gfx::line(x - dx * 7 - dy * 8, y - dy * 7 - dx * 8, x + dx * 6, y + dy * 6, 3, c); gfx::line(x - dx * 7 + dy * 8, y - dy * 7 + dx * 8, x + dx * 6, y + dy * 6, 3, c);
 }
+static struct { const void *picture; uint32_t look; } done[2];   // what the two pictures of the screen hold; they take turns
+static uint32_t look() { if (shown < 1) return 0; uint32_t v = 1 + page * 4 + upper * 2 + locked; for (int p : pressed) v = v * 53 + p + 2; return v | 0x80000000u; }
+void spoil() { done[0].look = done[1].look = 0; }
+int ready() { const void *f = hw::frame(); const uint32_t l = look(); for (auto &d : done) if (l && !stale && d.picture == f && d.look == l) return HEIGHT; return 0; }
 void draw() {
+  if (ready()) return;
+  { const void *f = hw::frame(); auto &d = done[0].picture == f || !done[0].picture ? done[0] : done[1]; d.picture = f; d.look = look(); }
   if (shown <= 0) return;
   if (stale) build();
   const int top = hw::H - height();

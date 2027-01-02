@@ -6,6 +6,7 @@
 #include "../engine/scene/shapes.h"
 #include "../hw/hw.h"
 #include "apps.h"
+#include "keyboard.h"
 #include "pictures.h"
 #include "shell.h"
 #include "types.h"
@@ -259,7 +260,7 @@ static int setBackdrop(lua_State *L) {
   render::useBackdrop(s.backdrop);
   return 0;
 }
-static int draw(lua_State *L) { get(L); arrange(); render::drawSharp(stage->scene, lua_toboolean(L, 1)); return 0; }
+static int draw(lua_State *L) { get(L); keyboard::spoil(); arrange(); render::drawSharp(stage->scene, lua_toboolean(L, 1)); return 0; }
 // stage.find(group, position?) -> x, y, distance on the screen, or nil when it is behind the camera
 static int find(lua_State *L) {
   int i = groupAt(L, 1); V3 v = optVec(L, 2, { 0, 0, 0 });

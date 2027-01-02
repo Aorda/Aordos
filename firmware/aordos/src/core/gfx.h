@@ -13,6 +13,8 @@ void area(int x, int y, int w, int h);   // everything is clipped to this part o
 // of the work, which is good for large see-through shapes. Text and icons are only for the full screen.
 void areaIn3D();
 bool isIn3D();
+void clip(float x, float y, float w, float h);   // only this part of the area, until noClip() or the next area()
+void noClip();
 void clear(Color c);
 void setAlpha(float a);                  // for everything after it: 0 = invisible, 1 = solid
 void rect(float x, float y, float w, float h, Color c, float radius = 0);

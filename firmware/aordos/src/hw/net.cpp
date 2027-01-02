@@ -170,7 +170,14 @@ static void doScan() {
 static void doJoin() {
   status = JOINING; trouble = "";
   wifi().disconnect(); wifi().set_timeout(20000);
-  const nsapi_error_t e = wifi().connect(wantedName, wantedPassword, wantedPassword[0] ? NSAPI_SECURITY_WPA_WPA2 : NSAPI_SECURITY_NONE);
+  // Right after a restart the router often refuses once, which looks like a wrong password. So it is tried more than once
+  static uint32_t proven = 0; uint32_t sum = 5381; for (const char *s = wantedName; *s; s++) sum = sum * 33 + *s; for (const char *s = wantedPassword; *s; s++) sum = sum * 33 + *s;
+  nsapi_error_t e = 0;
+  for (int i = 0; i < (proven == sum ? 4 : 3) && wanted; i++) {
+    if (i) { wifi().disconnect(); rtos::ThisThread::sleep_for(std::chrono::milliseconds(700)); }
+    e = wifi().connect(wantedName, wantedPassword, wantedPassword[0] ? NSAPI_SECURITY_WPA_WPA2 : NSAPI_SECURITY_NONE);
+    if (!e || e == NSAPI_ERROR_IS_CONNECTED) { proven = sum; break; }
+  }
   if (!wanted) return;
   if (e && e != NSAPI_ERROR_IS_CONNECTED) {
     status = FAILED;

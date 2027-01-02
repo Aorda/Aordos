@@ -43,6 +43,7 @@ static const char *const SIZES[] = { "small", "normal", "large", "huge", nullptr
 static const char *const ALIGNS[] = { "left", "center", "right", nullptr };
 
 static int screenClear(lua_State *S) { gfx::clear(color(S, 1)); return 0; }
+static int screenClip(lua_State *S) { if (gfx::isIn3D()) return 0; if (lua_isnoneornil(S, 1)) gfx::noClip(); else gfx::clip(num(S, 1), num(S, 2), num(S, 3), num(S, 4)); return 0; }
 static int screenAlpha(lua_State *S) { gfx::setAlpha(num(S, 1)); return 0; }
 static int screenRect(lua_State *S) { gfx::rect(num(S, 1), num(S, 2), num(S, 3), num(S, 4), color(S, 5), (float)luaL_optnumber(S, 6, 0)); return 0; }
 static int screenCircle(lua_State *S) { gfx::circle(num(S, 1), num(S, 2), num(S, 3), color(S, 4)); return 0; }
@@ -160,7 +161,7 @@ static int print(lua_State *S) {
   return 0;
 }
 
-static const luaL_Reg SCREEN[] = { { "clear", screenClear }, { "alpha", screenAlpha }, { "rect", screenRect }, { "circle", screenCircle }, { "around", screenAround }, { "line", screenLine },
+static const luaL_Reg SCREEN[] = { { "clear", screenClear }, { "clip", screenClip }, { "alpha", screenAlpha }, { "rect", screenRect }, { "circle", screenCircle }, { "around", screenAround }, { "line", screenLine },
   { "text", screenText }, { "textSize", screenTextSize }, { "icon", screenIcon }, { nullptr, nullptr } };
 static const luaL_Reg SYSTEM[] = { { "open", systemOpen }, { "home", systemHome }, { "clock", systemClock }, { "apps", systemApps }, { "games", systemGames },
   { "info", systemInfo }, { "save", systemSave }, { "load", systemLoad }, { "notice", systemNotice }, { nullptr, nullptr } };

@@ -67,6 +67,14 @@ static int timeZone(lua_State *L) {
   if (!lua_isnoneornil(L, 1)) { own(L); const int m = luaL_checkinteger(L, 1); luaL_argcheck(L, m >= -720 && m <= 840, 1, "minutes from -720 to 840"); zone::set(m, lua_toboolean(L, 2)); }
   lua_pushinteger(L, zone::minutes()); lua_pushboolean(L, zone::summer()); return 2;
 }
+// system.check(text): true, or false and what is wrong with this script, such as "12: Expected 'end'"
+static int check(lua_State *L) {
+  size_t n, size; const char *s = luaL_checklstring(L, 1, &n), *problem = nullptr; char *code = compiler::compile(s, n, &size, &problem);
+  if (!code) { lua_pushboolean(L, 0); lua_pushstring(L, problem); return 2; }
+  if (size && !code[0]) { char t[200]; const int k = size - 1 < sizeof t - 1 ? size - 1 : sizeof t - 1; memcpy(t, code + 1, k); t[k] = 0; free(code); lua_pushboolean(L, 0); lua_pushstring(L, t[0] == ':' ? t + 1 : t); return 2; }   // a compiler that found a mistake gives a zero and the message
+  free(code); lua_pushboolean(L, 1); return 1;
+}
+static int lastError(lua_State *L) { own(L); const char *id, *text = shell::lastError(id); if (!id[0]) return 0; lua_pushstring(L, id); lua_pushstring(L, text); return 2; }
 static int stayAwake(lua_State *L) { own(L); shell::stayAwake(); return 0; }
 static int rest(lua_State *) { shell::rest(); return 0; }
 
@@ -74,7 +82,7 @@ void begin() { size_t n; const uint8_t *v = storage::load("!light", "light", n);
 void add(lua_State *L, const App &app) {
   trusted = apps::trusted(app);
   static const luaL_Reg F[] = { { "library", library }, { "keyboard", keyboardShow }, { "keyboardHeight", keyboardHeight }, { "notify", notify }, { "timer", timer }, { "cancelTimer", cancelTimer }, { "timers", timers },
-    { "messages", messages }, { "brightness", brightness }, { "zone", timeZone }, { "stayAwake", stayAwake }, { "rest", rest }, { nullptr, nullptr } };
+    { "messages", messages }, { "brightness", brightness }, { "zone", timeZone }, { "check", check }, { "lastError", lastError }, { "stayAwake", stayAwake }, { "rest", rest }, { nullptr, nullptr } };
   luaL_register(L, "system", F); lua_pop(L, 1);
 }
 }

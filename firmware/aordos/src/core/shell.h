@@ -8,6 +8,7 @@ void run();                      // never returns
 void runSafely();                // after repeated crashes: no apps, only a message and the USB commands
 // Switches app before the next picture; false if there is no such app. The argument goes to app.start.
 bool open(const char *id, const char *argument = nullptr);
+const char *lastError(const char *&id);   // what the error screen said last, and for which app ("" = none yet)
 void home();
 void reload();                   // closes the app, makes the list of apps again and goes home: after files have changed
 const char *appId();             // the app on the screen, or about to be

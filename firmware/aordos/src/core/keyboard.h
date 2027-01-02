@@ -10,6 +10,8 @@ int height();                             // how much of the screen it covers no
 bool covers(int x, int y);
 void touch(const Event &e);               // a finger that went down on it, until it goes up
 void step(float dt);                      // repeats a key that is held
+int ready();                              // drawing it takes long. If this picture still holds it as it should look, its height: then nobody draws there
+void spoil();                             // something was drawn over it
 void draw();
 void reset();                             // another app opens: away with it, at once
 }
