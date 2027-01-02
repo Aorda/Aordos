@@ -47,7 +47,7 @@ No, even with the compiler on board. The sketch has 1,792 KB of usable storage (
 | 4 pictures | 21 KB |
 | All 43 files, as the chip counts them (whole blocks of 4 KB) | 880 of 7,168 KB |
 
-**With Wi-Fi, encrypted connections and the everyday apps, 2 January 2027:** 1,367,564 bytes (1,336 KB, 87% of 1,536 KB). Wi-Fi and encryption alone are about 270 KB. About 110 KB are left before the limit, so new things belong on the chip. All files of Aordos are 901 KB there.
+**With Wi-Fi, encrypted connections and the everyday apps, 2 January 2027:** 1,369,676 bytes (1,338 KB, 87% of 1,536 KB). Wi-Fi and encryption alone are about 270 KB. About 110 KB are left before the limit, so new things belong on the chip. All files of Aordos are 901 KB there.
 
 **Speed of files on the chip** (measured with `do "files speed"`): 1 MB is loaded in 0.19 s. Saving 1 MB takes 2.5 s where the chip is still empty and about 20 s where older files were, because the chip needs 68 ms to erase 4 KB. So plan 5 to 40 s for a level of 2 MB, *worked out, not tried*. Before 1 January 2027 it was 13.4 and 30.8 s for 1 MB. Details in `prototypes/chip-test/README.md`. With 50 files in one folder a small save now and then takes up to 1.5 s, because LittleFS then tidies up the list of the folder.
 

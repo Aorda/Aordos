@@ -206,18 +206,17 @@ static void doJoin() {
   static uint32_t proven = 0; uint32_t sum = 5381; for (const char *s = wantedName; *s; s++) sum = sum * 33 + *s; for (const char *s = wantedPassword; *s; s++) sum = sum * 33 + *s;
   nsapi_error_t e = 0;
   for (int i = 0; i < (proven == sum || before ? 3 : 1) && wanted; i++) {
-    if (i) {   // now and then the radio starts in a state in which it reaches no network at all. Only switching it off and on helps then
-      WHD_EMAC &radio = WHD_EMAC::get_instance(); radio.power_down(); rtos::ThisThread::sleep_for(std::chrono::milliseconds(300)); const bool up = radio.power_up(); note("radio %s, ", up ? "restarted" : "gone");
-    }
+    if (i) { wifi().disconnect(); for (int k = 0; k < i * 30 && wanted; k++) rtos::ThisThread::sleep_for(std::chrono::milliseconds(100)); }   // 3 seconds, then 6. Do not switch the radio off and on here: the driver crashes when it starts twice
     const uint32_t t = hw::millis();
     e = wifi().connect(wantedName, wantedPassword, wantedPassword[0] ? NSAPI_SECURITY_WPA_WPA2 : NSAPI_SECURITY_NONE);
     note("%d after %lu ms, ", e, (unsigned long)(hw::millis() - t));
     if (!e || e == NSAPI_ERROR_IS_CONNECTED) { proven = sum; break; }
+    if (e == NSAPI_ERROR_NO_SSID) break;                  // it has looked for it for 20 seconds
   }
   if (!wanted) return;
   if (e && e != NSAPI_ERROR_IS_CONNECTED) {
     status = FAILED;
-    trouble = !radioFiles ? NO_FILES : e == NSAPI_ERROR_NO_SSID ? "This network is not in reach" : e == NSAPI_ERROR_AUTH_FAILURE ? "The password is not right" : e == NSAPI_ERROR_DHCP_FAILURE ? "The router gives no address" : e == NSAPI_ERROR_CONNECTION_TIMEOUT ? "The router does not answer" : "It did not work. Is the password right?";
+    trouble = !radioFiles ? NO_FILES : stalls.lost ? "The radio does not answer. Please restart Aordos" : e == NSAPI_ERROR_NO_SSID ? "This network is not in reach" : e == NSAPI_ERROR_AUTH_FAILURE ? "The password is not right" : e == NSAPI_ERROR_DHCP_FAILURE ? "The router gives no address" : e == NSAPI_ERROR_CONNECTION_TIMEOUT ? "The router does not answer" : "It did not work. Is the password right?";
     return;
   }
   SocketAddress a; if (!wifi().get_ip_address(&a)) snprintf(ip, sizeof ip, "%s", a.get_ip_address());

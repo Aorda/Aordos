@@ -11,7 +11,14 @@ Added on 2 January 2027. What apps can use is in `docs/apps.md`; this is how it 
 
 - Tested on the board: real requests to Anthropic, Roblox and Open-Meteo. Servers with an expired certificate, a self-made one or the name of another server were refused before anything was sent.
 - Expiry dates are not checked (Mbed is built without that). The expired server was refused for another reason.
-- With Wi-Fi about 80 KB of fast memory stay free, and a connection takes 1 to 2 seconds.
+- With Wi-Fi about 82 KB of fast memory stay free, and a connection takes 1 to 2 seconds. Joining is done 7 to 10 seconds after the start.
+- Not tested: what Settings says to a wrong password, and other routers than Arda's.
+- **The radio's driver is ready-made (`libmbed.a`) and needed three cures**, all found on 2 January 2027. Before them, 1 of 20 starts reached the network when apps were opened in the first seconds; afterwards 44 of 44 did.
+  1. Arduino puts the network's buffers into the third block of the D2 memory (`lwip_ram_heap`, 0x30044000) without switching that block on. `hw::begin` does it now.
+  2. When a transfer to the radio hangs, the driver leaves the interface as it is, and every later transfer fails. `__wrap_cyhal_sdio_bulk_transfer` in `net.cpp` resets it and tries again. `do net` counts such cases.
+  3. Joining can take half a minute inside the driver. So the tasks `net` (the radio) and `talk` (the connection) are separate.
+- Do not switch the radio off and on again (`WHD_EMAC::power_down` and `power_up`): the driver crashes when it starts twice.
+- Take the events away from the line (`sigio(nullptr)`) before deleting the `TLSSocketWrapper` above it. Otherwise the end of a connection crashes the GIGA. Through the cable it worked, so test both ways.
 - A router that was not told about a restart refuses the GIGA for up to half a minute. So `restart` and uploads say goodbye first, and joining is tried several times.
 - The Wi-Fi password and the key lie unencrypted in the GIGA's program memory. No app and no USB command gives them out, but somebody who has the GIGA and knows how can read them. So use a key of its own with a spending limit.
 
@@ -47,4 +54,4 @@ The GIGA starts once more and then is also a USB keyboard, until its next restar
 Letters follow the American layout, so on a German keyboard `y` and `z` are swapped.
 
 ## USB commands for all this
-`net`, `net scan`, `net forget`, `online` (inside `do`), `notify TEXT`, `type TEXT` (up to 60 letters, only while an app wants text), `claude pretend on|off`.
+`net`, `net scan`, `net forget`, `net try` (joins without remembering), `where TASK` (the places on a task's stack, for finding out where it hangs; `where` lists the tasks), `peek ADDRESS COUNT` (reads registers), `online` (inside `do`), `notify TEXT`, `type TEXT` (up to 60 letters, only while an app wants text), `claude pretend on|off`.
