@@ -2,6 +2,7 @@
 #include "SDRAM.h"
 #include "Arduino_H7_Video.h"
 #include "Arduino_GigaDisplayTouch.h"
+#include <PluggableUSBHID.h>
 #include <Luau.h>
 #include <LuauCompiler.h>
 #include "src/core/shell.h"

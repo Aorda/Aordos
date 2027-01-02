@@ -317,7 +317,8 @@ void run() {
   apps::begin();
   host::begin();
   web::begin();
-  home();
+  size_t n; const char *first = (const char *)storage::load("!shell", "open", n);   // the restart was only to become a keyboard
+  if (first && apps::find(first)) { char id[16]; snprintf(id, sizeof id, "%s", first); storage::save("!shell", "open", nullptr, 0); open(id); } else home();
   if (hw::lastCrash()) {   // tell what happened before going on
     current = next; next = nullptr; failed = true;
     snprintf(title, sizeof title, "Aordos restarted");

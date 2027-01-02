@@ -43,6 +43,7 @@ extern "C" void mbed_error_hook(const mbed_error_ctx *e) {
     while (core_util_in_critical_section()) core_util_critical_section_exit();   // Mbed had switched the interrupts off
     hw::onAssert();
   }
+  if ((uint32_t)e->error_status == 0x8003010D) return;   // the network has waited in vain, which is normal
   static char text[72];
   snprintf(text, sizeof text, "error %08lx at %08lx", (unsigned long)e->error_status, (unsigned long)e->error_address);
   if (__get_IPSR()) crash(text);   // the processor itself has found something impossible

@@ -112,7 +112,7 @@ bool chipErase(size_t at);              // one block of 4 KB: about 68 ms, or 0.
 // Arduino's LittleFS stops the whole program when it finds nonsense on a damaged chip. If this is set, it is called first and may jump away
 extern void (*onAssert)();
 // Three numbers that survive a restart, but not without power
-enum Kept { CHIP_STARTING, CHIP_HIDDEN, TRIAL };
+enum Kept { CHIP_STARTING, CHIP_HIDDEN, TRIAL, KEYBOARD };
 void keep(Kept what, uint32_t number);
 uint32_t kept(Kept what);
 void restartIn(uint32_t us);            // for tests: suddenly, whatever the GIGA is doing then

@@ -11,6 +11,7 @@
 #include "files_api.h"
 #include "icons.h"
 #include "json.h"
+#include "keys_api.h"
 #include "pictures.h"
 #include "shell.h"
 #include "stage_api.h"
@@ -277,7 +278,7 @@ bool open(App *a, int width, int height, const char *argument) {
   engine_api::add(S);
   stage_api::add(S);
   lua_settop(S, 0);
-  json::add(S); web::add(S, *a); files_api::add(S, *a); system_api::add(S, *a);
+  json::add(S); web::add(S, *a); files_api::add(S, *a); system_api::add(S, *a); keys_api::add(S, *a);
   lua_settop(S, 0);
   bool ok = prelude && luau_load(S, "=Aordos", prelude, preludeSize, 0) == 0 && lua_pcall(S, 0, 1, 0) == 0;
   if (!ok) {
