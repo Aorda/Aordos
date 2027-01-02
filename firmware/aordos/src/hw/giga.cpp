@@ -44,8 +44,11 @@ extern "C" void mbed_error_hook(const mbed_error_ctx *e) {
     hw::onAssert();
   }
   if ((uint32_t)e->error_status == 0x8003010D) return;   // the network has waited in vain, which is normal
-  static char text[72];
-  snprintf(text, sizeof text, "error %08lx at %08lx", (unsigned long)e->error_status, (unsigned long)e->error_address);
+  static char text[110]; const osRtxThread_t *who = (const osRtxThread_t *)osThreadGetId(); size_t n = snprintf(text, sizeof text, "error %08lx at %08lx in %s", (unsigned long)e->error_status, (unsigned long)e->error_address, who && who->name ? who->name : "?");
+  if (__get_IPSR()) {   // the addresses of the program that lie on top of the stack: addr2line tells how it got there
+    const uint32_t *p = (const uint32_t *)__get_PSP(), *end = who ? (const uint32_t *)((const uint8_t *)who->stack_mem + who->stack_size) : p;
+    if (who && p >= (const uint32_t *)who->stack_mem) for (int k = 0; p < end && k < 6 && n + 10 < sizeof text; p++) if (*p > 0x08040000 && *p < 0x081C0000 && *p & 1) { n += snprintf(text + n, sizeof text - n, " %lx", (unsigned long)*p); k++; }
+  }
   if (__get_IPSR()) crash(text);   // the processor itself has found something impossible
   writeNote(text);
 }

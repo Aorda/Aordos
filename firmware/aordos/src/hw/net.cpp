@@ -251,7 +251,7 @@ static bool connected(Socket &s) {
   if (!e) { t->set_timeout(20000); e = t->connect(); }
   if (e && e != NSAPI_ERROR_IS_CONNECTED) fail(!roots ? "The list of trusted certificates is missing" : e == NSAPI_ERROR_AUTH_FAILURE ? "The server could not prove who it is, so nothing was sent" : e == NSAPI_ERROR_NO_MEMORY ? "There is not enough memory for the connection" : "No encrypted connection was possible");
   else { t->set_timeout(200); talk(*t, 0); }
-  t->close(); delete t;
+  t->close(); s.sigio(nullptr); delete t;                // in this order: the line below still reports events to it
   return true;
 }
 static void doOpen() {
@@ -260,7 +260,7 @@ static void doOpen() {
     Cable s; fromPc.empty(); toPc.empty(); tellClose = false; line = ASKED; tellOpen = true;
     for (int i = 0; i < 3000 && line == ASKED && !stopping; i++) rtos::ThisThread::sleep_for(std::chrono::milliseconds(5));
     if (line == YES) connected(s); else fail("The PC could not reach the server");
-    s.sigio(nullptr); s.close();
+    s.close();
   } else if (status != ONLINE) fail(wanted ? "Wi-Fi is not connected at the moment" : "Aordos is not connected to the internet. Choose a network in Settings");
   else {
     TCPSocket s; SocketAddress a;
