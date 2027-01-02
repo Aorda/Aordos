@@ -25,7 +25,8 @@ static const char SKIPPED[] = "Aordos could not start with the files on the buil
 // ---- LittleFS and the chip ----
 Times times;
 static uint32_t began;                    // when the running call into LittleFS began
-static bool tooLong() { return hw::millis() - began > 4000; }   // on a damaged chip it could run in circles
+static uint32_t waited = 0;
+static bool tooLong() { return (int32_t)(hw::millis() - began - (hw::chipWaited() - waited)) > 4000; }   // on a damaged chip it could run in circles. Signed: both are rounded, so it can be -1
 static int readBlock(const lfs2_config *, lfs2_block_t b, lfs2_off_t at, void *to, lfs2_size_t n) { return !tooLong() && hw::chipRead(b * hw::CHIP_BLOCK + at, to, n) ? 0 : LFS2_ERR_IO; }
 static int writeBlock(const lfs2_config *, lfs2_block_t b, lfs2_off_t at, const void *from, lfs2_size_t n) {
   uint32_t t = hw::micros(); bool ok = !tooLong() && hw::chipWrite(b * hw::CHIP_BLOCK + at, from, n);
@@ -58,7 +59,7 @@ static void caught() { longjmp(way, 1); }
 template <class F> static int call(F f) {
   hw::alive();
   if (setjmp(way)) { hw::onAssert = nullptr; works = false; trouble = DAMAGED; return LFS2_ERR_CORRUPT; }
-  hw::onAssert = caught; began = hw::millis();
+  hw::onAssert = caught; began = hw::millis(); waited = hw::chipWaited();
   int r = f();
   hw::onAssert = nullptr;
   if (r == LFS2_ERR_IO) forget();

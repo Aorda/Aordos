@@ -109,6 +109,7 @@ bool chipRead(size_t at, void *to, size_t size);
 bool chipWrite(size_t at, const void *from, size_t size);   // only where it was erased before. 4 KB take 7.7 ms
 bool chipLook(size_t at, void *to, size_t size);   // reads anywhere on the chip, also in the parts of others: for the files of the radio, and for tests. There is nothing like it for writing
 bool chipErase(size_t at);              // one block of 4 KB: about 68 ms, or 0.5 when it was empty already
+uint32_t chipWaited();                  // milliseconds that were spent waiting, because the radio was reading its files from the chip
 // Arduino's LittleFS stops the whole program when it finds nonsense on a damaged chip. If this is set, it is called first and may jump away
 extern void (*onAssert)();
 // Three numbers that survive a restart, but not without power

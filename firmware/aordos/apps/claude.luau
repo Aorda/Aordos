@@ -247,6 +247,9 @@ local function fail(why)
 	view.stick = true
 	save()
 end
+local function takeBack(r) -- what an unfinished answer has shown
+	for _, item in r.items or {} do local i = table.find(chat.items, item) if i then table.remove(chat.items, i) end end
+end
 local function addCost(u, model)
 	local cost = 0
 	for _, p in PRICES do
@@ -304,7 +307,7 @@ local function finish()
 	if stop == "refusal" then -- this question is taken out, or every later one would be refused too
 		while #chat.messages > chat.done do table.remove(chat.messages) end
 		for _, i in chat.items do if i.kind == "user" then i.over = true end end
-		for i = #chat.items, 1, -1 do if chat.items[i] == r.item then table.remove(chat.items, i) end end
+		takeBack(r)
 		fail("Claude cannot help with this. Please ask differently.")
 		return
 	end
@@ -346,13 +349,18 @@ local function line(s, status)
 		r.blocks[e.index + 1], r.part = b, {}
 		if b.type == "text" then
 			r.state = nil
-			r.item = show({ kind = "claude", text = b.text })
+			local before = r.blocks[e.index]
+			if before and before.type == "text" then r.item.text ..= b.text r.item.lines = nil -- where a source is given, a new block begins in the middle of a sentence
+			else
+				r.item = show({ kind = "claude", text = b.text })
+				table.insert(r.items, r.item)
+			end
 		elseif b.type == "thinking" then r.state = "Thinking ..."
 		elseif b.type == "tool_use" then r.state = if b.name == "write_app" then "Writing the app ..." elseif b.name == "read_guide" then "Reading how apps work ..." else "Working ..."
 		elseif b.type == "server_tool_use" then r.state = "Searching the web ..." end
 	elseif kind == "content_block_delta" then
 		local b, d = r.blocks[e.index + 1], e.delta
-		if d.type == "text_delta" then b.text ..= d.text r.item.text = b.text r.item.lines = nil
+		if d.type == "text_delta" then b.text ..= d.text r.item.text ..= d.text r.item.lines = nil
 		elseif d.type == "input_json_delta" then
 			table.insert(r.part, d.partial_json)
 			r.size = (r.size or 0) + #d.partial_json
@@ -382,7 +390,7 @@ local function done(a)
 	if not r or r.calls then return end
 	if r.complete then finish() return end
 	-- The half of an answer is not kept
-	for i = #chat.items, 1, -1 do if chat.items[i] == r.item then table.remove(chat.items, i) end end
+	takeBack(r)
 	local e = json.decode((r.problem or "") .. a.body)
 	local kind, message = nil, nil
 	if type(e) == "table" and type(e.error) == "table" then kind, message = e.error.type, e.error.message end
@@ -405,7 +413,7 @@ function send(more)
 	if steps > STEPS then fail("This took too many steps.") return end
 	local tries = if run and run.again then run.tries + 1 else 1
 	failed = nil
-	run = { steps = steps, tries = tries, blocks = {}, usage = {}, state = "Thinking ...", since = os.clock() }
+	run = { steps = steps, tries = tries, blocks = {}, items = {}, usage = {}, state = "Thinking ...", since = os.clock() }
 	local body = '{"model":"' .. MODEL .. '","max_tokens":32000,"stream":true,"fallbacks":"default","cache_control":{"type":"ephemeral"},"output_config":{"effort":"' .. effort .. '"},"system":' .. chat.system .. ',"tools":' .. chat.tools .. ',"messages":[' .. table.concat(chat.messages, ",") .. "]}"
 	local ok, id = pcall(web.request, { url = "https://api.anthropic.com/v1/messages", headers = HEADERS, body = body, key = "claude", line = line }, done)
 	if ok then run.id = id else fail(tostring(id)) end
@@ -413,7 +421,7 @@ end
 local function stop()
 	if not run then return end
 	if run.id then web.cancel(run.id) end
-	for i = #chat.items, 1, -1 do if chat.items[i] == run.item then table.remove(chat.items, i) end end
+	takeBack(run)
 	fail("Stopped.")
 end
 local function ask(question)

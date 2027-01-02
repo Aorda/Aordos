@@ -73,7 +73,8 @@ class Server(http.server.BaseHTTPRequestHandler):
         if "look up" in asked:
             self.block({"type": "server_tool_use", "id": "srvtoolu_1", "name": "web_search", "input": {}}, [{"type": "input_json_delta", "partial_json": '{"query": "aqu'}, {"type": "input_json_delta", "partial_json": 'atic birds"}'}], 0.5)
             self.block({"type": "web_search_tool_result", "tool_use_id": "srvtoolu_1", "content": [{"type": "web_search_result", "url": "https://example.com", "title": "Ducks", "encrypted_content": "secret+/=", "page_age": None}] * 3}, [])
-            self.block({"type": "text", "text": "", "citations": []}, [{"type": "text_delta", "text": "Ducks can swim."}, {"type": "citations_delta", "citation": {"type": "web_search_result_location", "url": "https://example.com", "title": "Ducks", "encrypted_index": "x", "cited_text": "Ducks can swim"}}])
+            self.say("I looked it up: "); cite = {"type": "citations_delta", "citation": {"type": "web_search_result_location", "url": "https://example.com", "title": "Ducks", "encrypted_index": "x", "cited_text": "Ducks can swim"}}
+            self.block({"type": "text", "text": "", "citations": []}, [{"type": "text_delta", "text": "ducks can swim"}, cite]); self.say(", and "); self.block({"type": "text", "text": "", "citations": []}, [{"type": "text_delta", "text": "they can fly"}, cite]); self.say(".")
             return "end_turn"
         if "long" in asked: self.say("\n\n".join(f"Paragraph {i}: the quick brown fox jumps over the lazy dog, and then it does so once more because it was fun." for i in range(1, 9))); return "end_turn"
         self.say("Hello! I am only the made-up Claude for tests, but the way here was real.\n- It came in pieces.\n- Each one was checked."); return "end_turn"

@@ -255,6 +255,7 @@ function Wait-Giga {   # after a restart. Late answers to earlier tries are thro
 function Get-Others { (Get-FileList | Where-Object Name -notlike 'mine/trial-*' | ForEach-Object { "$($_.Name) $($_.Size) $($_.Sum) $($_.Good)" }) -join "`n" }
 function Test-Files([int]$restarts) {   # gives a line for each test; those that begin with FAIL are counted by the caller
   if ((Get-Answer 'files') -notlike 'The files work*') { 'FAIL  the files do not work, so they were not tested'; return }
+  for ($i = 0; $i -lt 40 -and (Get-Answer 'net') -like '*connecting*'; $i++) { Start-Sleep 1 }   # while the radio starts, saving takes up to 3 seconds
   $before = Get-Others; if ($before -match 'False') { 'FAIL  a file is damaged already:'; $before; return }
   $port.ReadTimeout = 60000; $r = Get-Answer 'files many'; $port.ReadTimeout = 12000; "$(if ($r -like 'good*' -and (Get-Others) -eq $before) { 'ok  ' } else { 'FAIL' })  many files: $r"
   # Sudden restarts while files are saved and removed

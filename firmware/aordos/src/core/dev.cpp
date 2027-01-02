@@ -153,8 +153,8 @@ static void testMany() {
   for (uint32_t k = 1; p && k <= SAVES; k++) {
     const int i = k * 17 % MANY; const size_t n = k * 379 % 1000;
     for (size_t j = 0; j < n; j++) p[j] = trialWord(k, j);
-    uint32_t t = hw::millis(); if (files::save(call(i), p, n * 4)) last[i] = k; else bad++;
-    t = hw::millis() - t; if (t > longest) longest = t;
+    const uint32_t waited = hw::chipWaited(); uint32_t t = hw::millis(); if (files::save(call(i), p, n * 4)) last[i] = k; else bad++;
+    const int32_t took = hw::millis() - t - (hw::chipWaited() - waited); t = took > 0 ? took : 0; if (t > longest) longest = t;
   }
   for (int i = 0; i < MANY; i++) if (last[i]) {
     size_t n; uint32_t *q = (uint32_t *)files::load(call(i), n); bool good = q && n == last[i] * 379 % 1000 * 4;

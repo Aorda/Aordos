@@ -406,7 +406,9 @@ struct Chip : QSPIFBlockDevice {
 };
 static Chip &chip() { static Chip c; return c; }
 static rtos::Mutex chipInUse;       // the task of the network reads the radio's files from the same chip
-struct Alone { Alone() { chipInUse.lock(); } ~Alone() { chipInUse.unlock(); } };
+static uint32_t waitedForChip = 0;      // microseconds, all together
+uint32_t chipWaited() { return waitedForChip / 1000; }
+struct Alone { Alone() { if (chipInUse.trylock()) return; const uint32_t t = ::micros(); chipInUse.lock(); waitedForChip += ::micros() - t; } ~Alone() { chipInUse.unlock(); } };
 static bool chipWorks = false;
 bool chipBegin() {
   Alone a; if (chipWorks) return true;
